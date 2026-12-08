@@ -44,11 +44,14 @@ export const BRIDGE_SCRIPT =
   'shadow.addEventListener("error",report,true);' +
   'd.addEventListener("click",cancel,true);' +
   'if(x){x.addEventListener("click",function(e){e.preventDefault();post({type:"dismiss"})},false)}' +
-  'w.addEventListener("resize",report,false);' +
   'w.addEventListener("load",report,false);' +
   'if(r&&b&&r.getAttribute("data-modal")==="true"&&typeof b.focus==="function"){try{b.focus()}catch(e){}}' +
   'report()}' +
-  'if(d.readyState==="loading"){d.addEventListener("DOMContentLoaded",start,false)}else{start()}' +
+  'var started=false;' +
+  'function wide(){var e=d.documentElement;return w.innerWidth>0||!!(e&&e.clientWidth>0)}' +
+  'function begin(){if(!started&&wide()){started=true;start();return}report()}' +
+  'function boot(){w.addEventListener("resize",begin,false);begin()}' +
+  'if(d.readyState==="loading"){d.addEventListener("DOMContentLoaded",boot,false)}else{boot()}' +
   '})();'
 
-export const BRIDGE_SCRIPT_HASH = 'sha256-LvyRENtepCHgxCcQVDknQKA3osei/d1OJ2oNQ7C2d38='
+export const BRIDGE_SCRIPT_HASH = 'sha256-6+A5FSTYdjk7ULJWK65f0q/nWj3TzIekd+JMiIlKVA4='

@@ -927,7 +927,7 @@ URL は、HTML パーサーが作った値(文字参照をデコードしたも�
 
 - `<meta charset>`。ビューポートの `<meta>`(`width=device-width, initial-scale=1, viewport-fit=cover`)。Content-Security-Policy の `<meta>`: `default-src 'none'; img-src data: <asset origins>; style-src 'unsafe-inline'; script-src 'sha256-<hash of the bridge script>'; base-uri 'none'; form-action 'none'`。
 - 透明なページ、フレーム(背景の要素なし)とその CSS、作者のスタイルシートとマークアップを入れた `<template id="ayumi-template">`。
-- **ブリッジのスクリプト。** Ayumi が持つ固定の内容で、文書の中の唯一のスクリプトである。`<head>` に置き、作者のマークアップがまだ存在しないうちにホストとの通信路を確保し、作者のシャドウルートを付け、テンプレートをその中に移し、操作の取り決めを実装する。ES5 で書かれ、`ResizeObserver` も、Shadow DOM v1 より新しい API も必要としない。
+- **ブリッジのスクリプト。** Ayumi が持つ固定の内容で、文書の中の唯一のスクリプトである。`<head>` に置き、作者のマークアップがまだ存在しないうちにホストとの通信路を確保し、作者のシャドウルートを付け、テンプレートをその中に移し、操作の取り決めを実装する。ES5 で書かれ、`ResizeObserver` も、Shadow DOM v1 より新しい API も必要としない。文書の準備ができた時点でウィンドウにまだ幅がない(`innerWidth` も根要素の `clientWidth` も 0。アプリのウェブビューは、ホストが枠を与える前にこう返すことがある。幅が付いた直後も `innerWidth` だけしばらく 0 のことがある)ときは、空の枠の `ready` を先に送り(見せてから初めてウェブビューに大きさを与えるホストでも表示が始まるように)、幅が付いた最初の `resize` でシャドウルートを付けて、もう一度知らせる。こうして、作者のレイアウトが幅 0 で計算されることはない。
 - 作者のマークアップの中のリンクは、すべて `href="#"` と `data-ayumi-link="<index>"` に置き換える。検証済みの絶対 URL は `links` で返す。ブリッジは既定の動作をすべて取り消す。
 
 **ブリッジの通信の決まり。** ブリッジは、多くても 4,096 文字の JSON 文字列をホストに送る。

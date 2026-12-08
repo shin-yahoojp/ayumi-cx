@@ -67,6 +67,7 @@ class FakeNode {
 
   attachShadow(init: { mode: string }): FakeNode {
     if (init.mode !== 'open') throw new Error('the author layer must be an open shadow root')
+    if (this.shadow !== null) throw new Error('a shadow root is attached only once')
     this.shadow = new FakeNode('#shadow')
     this.shadow.nodeType = 11
     return this.shadow
@@ -92,6 +93,8 @@ interface Surface {
   click: (target: FakeNode) => FakeEvent
   fire: (type: string) => void
   start: () => void
+  setWidth: (width: number) => void
+  setRootWidth: (width: number) => void
 }
 
 interface SurfaceOptions {
@@ -100,6 +103,7 @@ interface SurfaceOptions {
   closeButton?: boolean
   readyState?: string
   author?: FakeNode[]
+  width?: number
 }
 
 function element(
@@ -138,6 +142,7 @@ function buildSurface(options: SurfaceOptions = {}): Surface {
   const documentListeners: Surface['documentListeners'] = []
   const windowListeners: Surface['windowListeners'] = []
   const document = {
+    documentElement: { clientWidth: options.width ?? 375 },
     readyState: options.readyState ?? 'complete',
     getElementById: (id: string) => byId.get(id) ?? null,
     addEventListener: (type: string, listener: Listener, capture: boolean) => {
@@ -147,6 +152,7 @@ function buildSurface(options: SurfaceOptions = {}): Surface {
   const post = { postMessage: (message: unknown) => posted.push(message as string) }
   const channel = options.channel ?? 'android'
   const window: Record<string, unknown> = {
+    innerWidth: options.width ?? 375,
     addEventListener: (type: string, listener: Listener, capture: boolean) => {
       windowListeners.push({ type, listener, capture })
     },
@@ -197,6 +203,13 @@ function buildSurface(options: SurfaceOptions = {}): Surface {
       for (const entry of documentListeners) {
         if (entry.type === 'DOMContentLoaded') entry.listener(new FakeEvent('DOMContentLoaded', body))
       }
+    },
+    setWidth: (width) => {
+      window.innerWidth = width
+      document.documentElement.clientWidth = width
+    },
+    setRootWidth: (width) => {
+      document.documentElement.clientWidth = width
     },
   }
 }
@@ -254,6 +267,39 @@ describe('bridge script behaviour', () => {
     expect(surface.posted).toEqual([])
     surface.start()
     expect(surface.messages()).toEqual([READY])
+  })
+
+  it('shows the empty frame at zero width and builds the author layer once there is a width', () => {
+    const paragraph = element('P')
+    const surface = buildSurface({ width: 0, author: [paragraph] })
+    surface.fire('resize')
+    expect(surface.messages()).toEqual([READY])
+    expect(surface.byId.get('ayumi-content')!.shadow).toBeNull()
+    surface.box.rect = { left: 16, top: 100, width: 343, height: 260 }
+    surface.setWidth(375)
+    surface.fire('resize')
+    expect(surface.shadow().childNodes).toEqual([paragraph])
+    expect(surface.messages()[1]).toEqual({ type: 'ready', x: 16, y: 100, width: 343, height: 260 })
+    surface.fire('resize')
+    expect(surface.posted).toHaveLength(2)
+  })
+
+  it('takes the width of the root element when the window still reports none', () => {
+    const surface = buildSurface({ width: 0 })
+    surface.setRootWidth(375)
+    surface.fire('resize')
+    expect(surface.byId.get('ayumi-content')!.shadow).not.toBeNull()
+  })
+
+  it('waits for the document, then for a width before it builds the author layer', () => {
+    const surface = buildSurface({ readyState: 'loading', width: 0 })
+    expect(surface.posted).toEqual([])
+    surface.start()
+    expect(surface.messages()).toEqual([READY])
+    expect(surface.byId.get('ayumi-content')!.shadow).toBeNull()
+    surface.setWidth(375)
+    surface.fire('resize')
+    expect(surface.byId.get('ayumi-content')!.shadow).not.toBeNull()
   })
 
   it('reports again only when the rectangle changes', () => {

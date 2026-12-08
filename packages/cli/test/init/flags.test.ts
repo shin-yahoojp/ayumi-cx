@@ -60,7 +60,7 @@ describe('argument parsing', () => {
     const io = new MemoryIo()
     expect(await run(['--help'], io)).toBe(0)
     expect(await run(['--version'], io)).toBe(0)
-    expect(io.stdout).toContain('0.1.0')
+    expect(io.stdout).toContain('0.1.1')
     expect(await run(['init', '--help'], io)).toBe(0)
     expect(io.stdout.join('\n')).toContain('--certificate-arn')
     expect(await run([], io)).toBe(2)
