@@ -1,0 +1,191 @@
+[
+  {
+    "name": "first page view ever",
+    "input": {
+      "lastEventAtMs": null,
+      "nowMs": 1796117400000,
+      "eventType": "page_view"
+    },
+    "expected": true
+  },
+  {
+    "name": "first screen view ever",
+    "input": {
+      "lastEventAtMs": null,
+      "nowMs": 1796117400000,
+      "eventType": "screen_view"
+    },
+    "expected": true
+  },
+  {
+    "name": "first custom event ever",
+    "input": {
+      "lastEventAtMs": null,
+      "nowMs": 1796117400000,
+      "eventType": "custom"
+    },
+    "expected": true
+  },
+  {
+    "name": "a leave event never starts a session, even without one",
+    "input": {
+      "lastEventAtMs": null,
+      "nowMs": 1796117400000,
+      "eventType": "page_leave"
+    },
+    "expected": false
+  },
+  {
+    "name": "one millisecond after the last event",
+    "input": {
+      "lastEventAtMs": 1796117399999,
+      "nowMs": 1796117400000,
+      "eventType": "custom"
+    },
+    "expected": false
+  },
+  {
+    "name": "29 minutes 59.999 seconds after the last event",
+    "input": {
+      "lastEventAtMs": 1796115600001,
+      "nowMs": 1796117400000,
+      "eventType": "page_view"
+    },
+    "expected": false
+  },
+  {
+    "name": "exactly 30 minutes after the last event",
+    "input": {
+      "lastEventAtMs": 1796115600000,
+      "nowMs": 1796117400000,
+      "eventType": "page_view"
+    },
+    "expected": true
+  },
+  {
+    "name": "30 minutes and one millisecond",
+    "input": {
+      "lastEventAtMs": 1796115599999,
+      "nowMs": 1796117400000,
+      "eventType": "screen_view"
+    },
+    "expected": true
+  },
+  {
+    "name": "a custom event after two hours",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "custom"
+    },
+    "expected": true
+  },
+  {
+    "name": "setUser after two hours",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "user_link"
+    },
+    "expected": true
+  },
+  {
+    "name": "setProfile after two hours",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "profile_set"
+    },
+    "expected": true
+  },
+  {
+    "name": "returning to the foreground after two hours",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "app_foreground"
+    },
+    "expected": true
+  },
+  {
+    "name": "returning to the foreground after five minutes",
+    "input": {
+      "lastEventAtMs": 1796117100000,
+      "nowMs": 1796117400000,
+      "eventType": "app_foreground"
+    },
+    "expected": false
+  },
+  {
+    "name": "page_leave after two hours stays in its session",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "page_leave"
+    },
+    "expected": false
+  },
+  {
+    "name": "screen_leave after two hours stays in its session",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "screen_leave"
+    },
+    "expected": false
+  },
+  {
+    "name": "going to the background after two hours",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "app_background"
+    },
+    "expected": false
+  },
+  {
+    "name": "an impression after two hours",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "campaign_impression"
+    },
+    "expected": false
+  },
+  {
+    "name": "an exposure after two hours",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "campaign_exposure"
+    },
+    "expected": false
+  },
+  {
+    "name": "a click after two hours",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "campaign_click"
+    },
+    "expected": false
+  },
+  {
+    "name": "a dismissal after two hours",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "campaign_dismiss"
+    },
+    "expected": false
+  },
+  {
+    "name": "the clock went backwards",
+    "input": {
+      "lastEventAtMs": 1796118000000,
+      "nowMs": 1796117400000,
+      "eventType": "page_view"
+    },
+    "expected": false
+  }
+]

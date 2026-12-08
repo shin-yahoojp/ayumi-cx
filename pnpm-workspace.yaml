@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+  - packages/clients/web
+  - e2e
+
+minimumReleaseAge: 4320
+
+allowBuilds:
+  classic-level: false
+  esbuild: false
+  protobufjs: false

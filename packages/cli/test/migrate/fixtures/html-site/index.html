@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Example shop</title>
+    <script src="https://tags.example.com/loader.js" async></script>
+  </head>
+  <body>
+    <button id="buy">Buy</button>
+    <script>
+      document.getElementById('buy').addEventListener('click', function () {
+        beacon.logEvent('Buy Pressed', { position: 'hero' })
+      })
+      beacon.setUserId(window.accountId)
+    </script>
+  </body>
+</html>

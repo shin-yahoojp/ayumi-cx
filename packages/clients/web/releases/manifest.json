@@ -1,0 +1,11 @@
+{
+  "current": "1.0.0",
+  "files": {
+    "1.0.0": {
+      "file": "ayumi-1.0.0.js",
+      "integrity": "sha384-jCt9BCfHmZaRUEJ7WeMe2LR0jIdbIZ9BfvYT+NkHcazjs7u324Idf0eTYHwResKN",
+      "bytes": 12584,
+      "gzipBytes": 6047
+    }
+  }
+}

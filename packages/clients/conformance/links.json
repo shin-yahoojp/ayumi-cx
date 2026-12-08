@@ -1,0 +1,485 @@
+[
+  {
+    "name": "https",
+    "input": {
+      "url": "https://shop.example.com/sale?from=message#top",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": true
+  },
+  {
+    "name": "https with an upper-case scheme",
+    "input": {
+      "url": "HTTPS://shop.example.com/",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": true
+  },
+  {
+    "name": "https with a port",
+    "input": {
+      "url": "https://shop.example.com:8443/a",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": true
+  },
+  {
+    "name": "http is not followed by default",
+    "input": {
+      "url": "http://shop.example.com/",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "http when the option allows it",
+    "input": {
+      "url": "http://shop.example.com/",
+      "linkSchemes": [],
+      "allowHttpLinks": true
+    },
+    "expected": true
+  },
+  {
+    "name": "mailto",
+    "input": {
+      "url": "mailto:support@example.com",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": true
+  },
+  {
+    "name": "tel",
+    "input": {
+      "url": "tel:+81-3-0000-0000",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": true
+  },
+  {
+    "name": "a listed app scheme",
+    "input": {
+      "url": "exampleapp://orders/42",
+      "linkSchemes": [
+        "exampleapp",
+        "app+v1.x-y"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": true
+  },
+  {
+    "name": "a listed app scheme in another case",
+    "input": {
+      "url": "ExampleApp://orders/42",
+      "linkSchemes": [
+        "exampleapp",
+        "app+v1.x-y"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": true
+  },
+  {
+    "name": "a listed scheme with punctuation",
+    "input": {
+      "url": "app+v1.x-y://open",
+      "linkSchemes": [
+        "exampleapp",
+        "app+v1.x-y"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": true
+  },
+  {
+    "name": "an app scheme that is not listed",
+    "input": {
+      "url": "otherapp://orders/42",
+      "linkSchemes": [
+        "exampleapp",
+        "app+v1.x-y"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "an app scheme with nothing listed",
+    "input": {
+      "url": "exampleapp://orders/42",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "javascript is never followed",
+    "input": {
+      "url": "javascript:alert(1)",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "javascript is never followed, even when listed",
+    "input": {
+      "url": "javascript:alert(1)",
+      "linkSchemes": [
+        "javascript"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "data is never followed, even when listed",
+    "input": {
+      "url": "data:text/html,hello",
+      "linkSchemes": [
+        "data"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "file is never followed, even when listed",
+    "input": {
+      "url": "file:///etc/hosts",
+      "linkSchemes": [
+        "file"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "intent is never followed, even when listed",
+    "input": {
+      "url": "intent://scan/#Intent;end",
+      "linkSchemes": [
+        "intent"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "about is never followed, even when listed",
+    "input": {
+      "url": "about:blank",
+      "linkSchemes": [
+        "about"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "blob is never followed, even when listed",
+    "input": {
+      "url": "blob:https://shop.example.com/1",
+      "linkSchemes": [
+        "blob"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "content is never followed, even when listed",
+    "input": {
+      "url": "content://media/1",
+      "linkSchemes": [
+        "content"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "vbscript is never followed, even when listed",
+    "input": {
+      "url": "vbscript:msgbox",
+      "linkSchemes": [
+        "vbscript"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "view-source is never followed, even when listed",
+    "input": {
+      "url": "view-source:https://example.com/",
+      "linkSchemes": [
+        "view-source"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "ws is never followed, even when listed",
+    "input": {
+      "url": "ws://shop.example.com/live",
+      "linkSchemes": [
+        "ws"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "wss is never followed, even when listed",
+    "input": {
+      "url": "wss://shop.example.com/live",
+      "linkSchemes": [
+        "wss"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "ftp is never followed, even when listed",
+    "input": {
+      "url": "ftp://files.example.com/a.txt",
+      "linkSchemes": [
+        "ftp"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "WSS in upper case is never followed, even when listed",
+    "input": {
+      "url": "WSS://shop.example.com/live",
+      "linkSchemes": [
+        "wss"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "ws is not followed without a listing",
+    "input": {
+      "url": "ws://shop.example.com/live",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "https without slashes",
+    "input": {
+      "url": "https:shop.example.com",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "https with one slash",
+    "input": {
+      "url": "https:/shop.example.com",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "https without a host",
+    "input": {
+      "url": "https:///path",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "https with credentials",
+    "input": {
+      "url": "https://user@shop.example.com/",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "https with a password",
+    "input": {
+      "url": "https://user:pw@shop.example.com/",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "an at sign in the path is fine",
+    "input": {
+      "url": "https://shop.example.com/@user",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": true
+  },
+  {
+    "name": "an at sign in the query is fine",
+    "input": {
+      "url": "https://shop.example.com/?to=a@example.com",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": true
+  },
+  {
+    "name": "a space inside",
+    "input": {
+      "url": "https://shop.example.com/a b",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "a leading space",
+    "input": {
+      "url": " https://shop.example.com/",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "a tab inside the scheme",
+    "input": {
+      "url": "java\tscript:alert(1)",
+      "linkSchemes": [
+        "java"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "a line break inside",
+    "input": {
+      "url": "https://shop.example.com/\n",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "a backslash",
+    "input": {
+      "url": "https:\\\\shop.example.com/",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "a control character",
+    "input": {
+      "url": "https://shop.example.com/\u0001",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "a C1 control character",
+    "input": {
+      "url": "https://shop.example.com/",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "a path without a scheme",
+    "input": {
+      "url": "/products/shoes",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "a host without a scheme",
+    "input": {
+      "url": "shop.example.com/sale",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "a colon first",
+    "input": {
+      "url": "://shop.example.com",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "a scheme that starts with a digit",
+    "input": {
+      "url": "1app://open",
+      "linkSchemes": [
+        "1app"
+      ],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "full-width letters are not a scheme",
+    "input": {
+      "url": "ｈｔｔｐｓ://shop.example.com/",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "empty",
+    "input": {
+      "url": "",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  },
+  {
+    "name": "2048 units",
+    "input": {
+      "url": "https://shop.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": true
+  },
+  {
+    "name": "2049 units",
+    "input": {
+      "url": "https://shop.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "linkSchemes": [],
+      "allowHttpLinks": false
+    },
+    "expected": false
+  }
+]

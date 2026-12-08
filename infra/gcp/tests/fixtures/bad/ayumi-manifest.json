@@ -1,0 +1,11 @@
+{
+  "current": "9.9.9",
+  "files": {
+    "9.9.9": {
+      "file": "../evil.js",
+      "integrity": "sha256-short",
+      "bytes": 1,
+      "gzipBytes": 1
+    }
+  }
+}

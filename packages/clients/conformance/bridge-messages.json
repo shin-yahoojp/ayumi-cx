@@ -1,0 +1,290 @@
+[
+  {
+    "name": "ready",
+    "input": {
+      "json": "{\"type\":\"ready\",\"x\":16,\"y\":120.5,\"width\":343,\"height\":212}",
+      "linkCount": 0
+    },
+    "expected": {
+      "type": "ready",
+      "x": 16,
+      "y": 120.5,
+      "width": 343,
+      "height": 212
+    }
+  },
+  {
+    "name": "ready with zero size",
+    "input": {
+      "json": "{\"type\":\"ready\",\"x\":0,\"y\":0,\"width\":0,\"height\":0}",
+      "linkCount": 0
+    },
+    "expected": {
+      "type": "ready",
+      "x": 0,
+      "y": 0,
+      "width": 0,
+      "height": 0
+    }
+  },
+  {
+    "name": "ready with an unknown field",
+    "input": {
+      "json": "{\"type\":\"ready\",\"x\":1,\"y\":2,\"width\":3,\"height\":4,\"extra\":true}",
+      "linkCount": 0
+    },
+    "expected": {
+      "type": "ready",
+      "x": 1,
+      "y": 2,
+      "width": 3,
+      "height": 4
+    }
+  },
+  {
+    "name": "ready at the upper bound",
+    "input": {
+      "json": "{\"type\":\"ready\",\"x\":0,\"y\":0,\"width\":100000,\"height\":100000}",
+      "linkCount": 0
+    },
+    "expected": {
+      "type": "ready",
+      "x": 0,
+      "y": 0,
+      "width": 100000,
+      "height": 100000
+    }
+  },
+  {
+    "name": "ready above the upper bound",
+    "input": {
+      "json": "{\"type\":\"ready\",\"x\":0,\"y\":0,\"width\":100001,\"height\":10}",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "ready with a negative number",
+    "input": {
+      "json": "{\"type\":\"ready\",\"x\":-1,\"y\":0,\"width\":10,\"height\":10}",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "ready with a missing number",
+    "input": {
+      "json": "{\"type\":\"ready\",\"x\":1,\"y\":2,\"width\":3}",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "ready with a numeric string",
+    "input": {
+      "json": "{\"type\":\"ready\",\"x\":\"1\",\"y\":2,\"width\":3,\"height\":4}",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "click on a link",
+    "input": {
+      "json": "{\"type\":\"click\",\"label\":\"cta\",\"link\":0}",
+      "linkCount": 2
+    },
+    "expected": {
+      "type": "click",
+      "label": "cta",
+      "link": 0
+    }
+  },
+  {
+    "name": "click on the last link",
+    "input": {
+      "json": "{\"type\":\"click\",\"label\":null,\"link\":1}",
+      "linkCount": 2
+    },
+    "expected": {
+      "type": "click",
+      "label": null,
+      "link": 1
+    }
+  },
+  {
+    "name": "click without a link",
+    "input": {
+      "json": "{\"type\":\"click\",\"label\":\"more\",\"link\":null}",
+      "linkCount": 2
+    },
+    "expected": {
+      "type": "click",
+      "label": "more",
+      "link": null
+    }
+  },
+  {
+    "name": "click with fields left out",
+    "input": {
+      "json": "{\"type\":\"click\"}",
+      "linkCount": 2
+    },
+    "expected": {
+      "type": "click",
+      "label": null,
+      "link": null
+    }
+  },
+  {
+    "name": "click with a link index out of range",
+    "input": {
+      "json": "{\"type\":\"click\",\"label\":null,\"link\":2}",
+      "linkCount": 2
+    },
+    "expected": null
+  },
+  {
+    "name": "click with a negative link index",
+    "input": {
+      "json": "{\"type\":\"click\",\"label\":null,\"link\":-1}",
+      "linkCount": 2
+    },
+    "expected": null
+  },
+  {
+    "name": "click with a fractional link index",
+    "input": {
+      "json": "{\"type\":\"click\",\"label\":null,\"link\":0.5}",
+      "linkCount": 2
+    },
+    "expected": null
+  },
+  {
+    "name": "click with a link when there are none",
+    "input": {
+      "json": "{\"type\":\"click\",\"label\":null,\"link\":0}",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "click with a URL instead of an index",
+    "input": {
+      "json": "{\"type\":\"click\",\"label\":null,\"link\":\"https://example.com/\"}",
+      "linkCount": 2
+    },
+    "expected": null
+  },
+  {
+    "name": "click with a 64-unit label",
+    "input": {
+      "json": "{\"type\":\"click\",\"label\":\"llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll\",\"link\":null}",
+      "linkCount": 0
+    },
+    "expected": {
+      "type": "click",
+      "label": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+      "link": null
+    }
+  },
+  {
+    "name": "click with a 65-unit label",
+    "input": {
+      "json": "{\"type\":\"click\",\"label\":\"lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll\",\"link\":null}",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "click with a numeric label",
+    "input": {
+      "json": "{\"type\":\"click\",\"label\":7,\"link\":null}",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "dismiss",
+    "input": {
+      "json": "{\"type\":\"dismiss\"}",
+      "linkCount": 0
+    },
+    "expected": {
+      "type": "dismiss"
+    }
+  },
+  {
+    "name": "dismiss with an unknown field",
+    "input": {
+      "json": "{\"type\":\"dismiss\",\"reason\":\"x\"}",
+      "linkCount": 0
+    },
+    "expected": {
+      "type": "dismiss"
+    }
+  },
+  {
+    "name": "unknown type",
+    "input": {
+      "json": "{\"type\":\"resize\",\"height\":10}",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "missing type",
+    "input": {
+      "json": "{\"x\":1}",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "not an object",
+    "input": {
+      "json": "\"ready\"",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "an array",
+    "input": {
+      "json": "[{\"type\":\"dismiss\"}]",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "null",
+    "input": {
+      "json": "null",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "not JSON",
+    "input": {
+      "json": "{type:ready}",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "empty string",
+    "input": {
+      "json": "",
+      "linkCount": 0
+    },
+    "expected": null
+  },
+  {
+    "name": "longer than 4096 characters",
+    "input": {
+      "json": "{\"type\":\"dismiss\",\"pad\":\"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"}",
+      "linkCount": 0
+    },
+    "expected": null
+  }
+]

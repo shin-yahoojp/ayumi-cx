@@ -1,0 +1,331 @@
+@import 'tailwindcss';
+
+@theme inline {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Noto Sans CJK JP', 'BIZ UDPGothic', Meiryo,
+    sans-serif;
+  --font-mono:
+    ui-monospace, 'SF Mono', 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, 'Noto Sans Mono', monospace;
+  --color-canvas: var(--ay-canvas);
+  --color-surface: var(--ay-surface);
+  --color-raised: var(--ay-raised);
+  --color-subtle: var(--ay-subtle);
+  --color-line: var(--ay-line);
+  --color-line-strong: var(--ay-line-strong);
+  --color-ink: var(--ay-ink);
+  --color-muted: var(--ay-muted);
+  --color-faint: var(--ay-faint);
+  --color-accent: var(--ay-accent);
+  --color-accent-strong: var(--ay-accent-strong);
+  --color-accent-soft: var(--ay-accent-soft);
+  --color-on-accent: var(--ay-on-accent);
+  --color-focus: var(--ay-focus);
+  --color-danger: var(--ay-danger);
+  --color-danger-soft: var(--ay-danger-soft);
+  --color-warning: var(--ay-warning);
+  --color-warning-soft: var(--ay-warning-soft);
+  --color-success: var(--ay-success);
+  --color-success-soft: var(--ay-success-soft);
+  --color-chart-1: var(--ay-chart-1);
+  --color-chart-2: var(--ay-chart-2);
+  --color-chart-3: var(--ay-chart-3);
+  --color-chart-ref: var(--ay-chart-ref);
+  --color-interval-track: var(--ay-interval-track);
+  --color-interval-band: var(--ay-interval-band);
+  --color-env-production: var(--ay-env-production);
+  --color-env-staging: var(--ay-env-staging);
+  --color-env-test: var(--ay-env-test);
+  --color-env-development: var(--ay-env-development);
+  --color-on-env-production: #ffffff;
+  --color-on-env-staging: #1c1300;
+  --color-on-env-test: #ffffff;
+  --color-on-env-development: #ffffff;
+}
+
+:root {
+  color-scheme: light dark;
+  --ay-canvas: #f4f3ef;
+  --ay-surface: #fdfdfb;
+  --ay-raised: #ffffff;
+  --ay-subtle: #eceae4;
+  --ay-line: #e2e0d9;
+  --ay-line-strong: #827f76;
+  --ay-ink: #1c1b18;
+  --ay-muted: #5a5850;
+  --ay-faint: #69665e;
+  --ay-accent: #0a6b74;
+  --ay-accent-strong: #07525a;
+  --ay-accent-soft: #dff0f1;
+  --ay-on-accent: #ffffff;
+  --ay-focus: #0a6b74;
+  --ay-danger: #b3261e;
+  --ay-danger-soft: #fbeae8;
+  --ay-warning: #855400;
+  --ay-warning-soft: #fbf1d5;
+  --ay-success: #1f6b3b;
+  --ay-success-soft: #e4f3e8;
+  --ay-chart-1: #008c9c;
+  --ay-chart-2: #c8571b;
+  --ay-chart-3: #6a4ce2;
+  --ay-chart-ref: #827f76;
+  --ay-interval-track: #c9c6bd;
+  --ay-interval-band: #008c9c;
+  --ay-env-production: #b91c1c;
+  --ay-env-staging: #f5b301;
+  --ay-env-test: #6d28d9;
+  --ay-env-development: #1d4ed8;
+  --ay-code-tag: #00727f;
+  --ay-code-attribute: #935600;
+  --ay-code-string: #b2391f;
+  --ay-code-comment: #69665e;
+  --ay-code-keyword: #5b3fc4;
+  --ay-code-number: #855400;
+  --ay-shadow-pop:
+    0 0 0 1px rgb(28 27 24 / 0.05), 0 1px 2px rgb(28 27 24 / 0.06), 0 8px 24px -4px rgb(28 27 24 / 0.12);
+  --ay-shadow-modal:
+    0 0 0 1px rgb(28 27 24 / 0.06), 0 4px 8px rgb(28 27 24 / 0.06), 0 24px 64px -8px rgb(28 27 24 / 0.24);
+  --ay-scrim: rgb(28 27 24 / 0.32);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --ay-canvas: #131312;
+    --ay-surface: #1a1a18;
+    --ay-raised: #242421;
+    --ay-subtle: #2a2a26;
+    --ay-line: #33322d;
+    --ay-line-strong: #827f76;
+    --ay-ink: #edece7;
+    --ay-muted: #aba89e;
+    --ay-faint: #a09d93;
+    --ay-accent: #5cc5d0;
+    --ay-accent-strong: #8ad8e0;
+    --ay-accent-soft: #11373b;
+    --ay-on-accent: #04262a;
+    --ay-focus: #7fd3db;
+    --ay-danger: #f28b82;
+    --ay-danger-soft: #3b1c19;
+    --ay-warning: #eec25c;
+    --ay-warning-soft: #33290f;
+    --ay-success: #7fd19c;
+    --ay-success-soft: #16321f;
+    --ay-chart-1: #2fa7b4;
+    --ay-chart-2: #dc7434;
+    --ay-chart-3: #9887ef;
+    --ay-chart-ref: #7d7a71;
+    --ay-interval-track: #4f4d47;
+    --ay-interval-band: #1f8f9b;
+    --ay-env-production: #b91c1c;
+    --ay-env-staging: #f5b301;
+    --ay-env-test: #6d28d9;
+    --ay-env-development: #1d4ed8;
+    --ay-code-tag: #5cc5d0;
+    --ay-code-attribute: #eec25c;
+    --ay-code-string: #f0a394;
+    --ay-code-comment: #9a978d;
+    --ay-code-keyword: #b3a6f5;
+    --ay-code-number: #eec25c;
+    --ay-shadow-pop: 0 0 0 1px #3d3c36, 0 8px 24px -4px rgb(0 0 0 / 0.5);
+    --ay-shadow-modal: 0 0 0 1px #3d3c36, 0 24px 64px -8px rgb(0 0 0 / 0.6);
+    --ay-scrim: rgb(0 0 0 / 0.55);
+  }
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ay-canvas: #131312;
+  --ay-surface: #1a1a18;
+  --ay-raised: #242421;
+  --ay-subtle: #2a2a26;
+  --ay-line: #33322d;
+  --ay-line-strong: #827f76;
+  --ay-ink: #edece7;
+  --ay-muted: #aba89e;
+  --ay-faint: #a09d93;
+  --ay-accent: #5cc5d0;
+  --ay-accent-strong: #8ad8e0;
+  --ay-accent-soft: #11373b;
+  --ay-on-accent: #04262a;
+  --ay-focus: #7fd3db;
+  --ay-danger: #f28b82;
+  --ay-danger-soft: #3b1c19;
+  --ay-warning: #eec25c;
+  --ay-warning-soft: #33290f;
+  --ay-success: #7fd19c;
+  --ay-success-soft: #16321f;
+  --ay-chart-1: #2fa7b4;
+  --ay-chart-2: #dc7434;
+  --ay-chart-3: #9887ef;
+  --ay-chart-ref: #7d7a71;
+  --ay-interval-track: #4f4d47;
+  --ay-interval-band: #1f8f9b;
+  --ay-env-production: #b91c1c;
+  --ay-env-staging: #f5b301;
+  --ay-env-test: #6d28d9;
+  --ay-env-development: #1d4ed8;
+  --ay-code-tag: #5cc5d0;
+  --ay-code-attribute: #eec25c;
+  --ay-code-string: #f0a394;
+  --ay-code-comment: #9a978d;
+  --ay-code-keyword: #b3a6f5;
+  --ay-code-number: #eec25c;
+  --ay-shadow-pop: 0 0 0 1px #3d3c36, 0 8px 24px -4px rgb(0 0 0 / 0.5);
+  --ay-shadow-modal: 0 0 0 1px #3d3c36, 0 24px 64px -8px rgb(0 0 0 / 0.6);
+  --ay-scrim: rgb(0 0 0 / 0.55);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    line-break: strict;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  :lang(ja) {
+    word-break: auto-phrase;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ay-pop {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+
+  @keyframes ay-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  @keyframes ay-appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ay-skeleton {
+    50% {
+      opacity: 0.5;
+    }
+  }
+
+  @keyframes ay-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+
+  .ay-pop {
+    animation: ay-pop 160ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
+  .ay-rise {
+    animation: ay-rise 240ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
+  .ay-delayed {
+    animation: ay-appear 120ms linear 300ms backwards;
+  }
+
+  .ay-skeleton {
+    animation: ay-skeleton 1.6s ease-in-out infinite;
+  }
+
+  .ay-steps-draw {
+    stroke-dasharray: 1;
+    animation: ay-draw 900ms cubic-bezier(0.3, 0, 0.2, 1) both;
+  }
+
+  .ay-steps-dot {
+    animation: ay-appear 240ms cubic-bezier(0.3, 0, 0.2, 1) backwards;
+  }
+
+  .ay-steps-dot-1 {
+    animation-delay: 200ms;
+  }
+
+  .ay-steps-dot-2 {
+    animation-delay: 400ms;
+  }
+
+  .ay-steps-dot-3 {
+    animation-delay: 600ms;
+  }
+
+  @keyframes ay-publish-node {
+    from {
+      fill: var(--color-raised);
+      stroke: var(--color-line-strong);
+    }
+  }
+
+  @keyframes ay-publish-goal {
+    from {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+  }
+
+  @keyframes ay-publish-ring {
+    from {
+      opacity: 0.6;
+      transform: scale(0.6);
+    }
+    to {
+      opacity: 0;
+      transform: scale(2.1);
+    }
+  }
+
+  .ay-publish-path {
+    stroke-dasharray: 1;
+    animation: ay-draw 800ms cubic-bezier(0.3, 0, 0.2, 1) both;
+  }
+
+  .ay-publish-node-1 {
+    animation: ay-publish-node 1ms linear 270ms backwards;
+  }
+
+  .ay-publish-node-2 {
+    animation: ay-publish-node 1ms linear 530ms backwards;
+  }
+
+  .ay-publish-goal {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ay-publish-goal 200ms cubic-bezier(0.3, 0, 0.2, 1) 700ms backwards;
+  }
+
+  .ay-publish-ring {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ay-publish-ring 250ms ease-out 750ms;
+  }
+
+  .ay-publish-check {
+    stroke-dasharray: 1;
+    animation: ay-draw 200ms ease-out 800ms both;
+  }
+}

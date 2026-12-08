@@ -1,0 +1,16 @@
+node_modules
+dist
+build
+coverage
+.turbo
+pnpm-lock.yaml
+playwright-report
+test-results
+environments
+infra
+packages/clients/ios
+packages/clients/android
+packages/clients/flutter
+*.md
+packages/clients/conformance
+packages/clients/web/releases

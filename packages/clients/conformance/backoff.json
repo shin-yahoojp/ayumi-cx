@@ -1,0 +1,233 @@
+[
+  {
+    "name": "first failure, lowest jitter",
+    "input": {
+      "failures": 1,
+      "retryAfter": null,
+      "random": 0
+    },
+    "expected": {
+      "delayMs": 800
+    }
+  },
+  {
+    "name": "first failure, middle jitter",
+    "input": {
+      "failures": 1,
+      "retryAfter": null,
+      "random": 0.5
+    },
+    "expected": {
+      "delayMs": 1000
+    }
+  },
+  {
+    "name": "first failure, highest jitter",
+    "input": {
+      "failures": 1,
+      "retryAfter": null,
+      "random": 0.999
+    },
+    "expected": {
+      "delayMs": 1200
+    }
+  },
+  {
+    "name": "second failure",
+    "input": {
+      "failures": 2,
+      "retryAfter": null,
+      "random": 0.5
+    },
+    "expected": {
+      "delayMs": 2000
+    }
+  },
+  {
+    "name": "third failure",
+    "input": {
+      "failures": 3,
+      "retryAfter": null,
+      "random": 0.25
+    },
+    "expected": {
+      "delayMs": 3600
+    }
+  },
+  {
+    "name": "fifth failure",
+    "input": {
+      "failures": 5,
+      "retryAfter": null,
+      "random": 0.75
+    },
+    "expected": {
+      "delayMs": 17600
+    }
+  },
+  {
+    "name": "ninth failure is below the cap",
+    "input": {
+      "failures": 9,
+      "retryAfter": null,
+      "random": 0.5
+    },
+    "expected": {
+      "delayMs": 256000
+    }
+  },
+  {
+    "name": "tenth failure reaches the cap",
+    "input": {
+      "failures": 10,
+      "retryAfter": null,
+      "random": 0.5
+    },
+    "expected": {
+      "delayMs": 300000
+    }
+  },
+  {
+    "name": "twentieth failure stays at the cap",
+    "input": {
+      "failures": 20,
+      "retryAfter": null,
+      "random": 0
+    },
+    "expected": {
+      "delayMs": 240000
+    }
+  },
+  {
+    "name": "fortieth failure stays at the cap",
+    "input": {
+      "failures": 40,
+      "retryAfter": null,
+      "random": 0.999
+    },
+    "expected": {
+      "delayMs": 359880
+    }
+  },
+  {
+    "name": "Retry-After in seconds",
+    "input": {
+      "failures": 1,
+      "retryAfter": "30",
+      "random": 0
+    },
+    "expected": {
+      "delayMs": 30000
+    }
+  },
+  {
+    "name": "Retry-After with jitter",
+    "input": {
+      "failures": 1,
+      "retryAfter": "30",
+      "random": 0.5
+    },
+    "expected": {
+      "delayMs": 33000
+    }
+  },
+  {
+    "name": "Retry-After replaces a longer computed delay",
+    "input": {
+      "failures": 10,
+      "retryAfter": "5",
+      "random": 0
+    },
+    "expected": {
+      "delayMs": 5000
+    }
+  },
+  {
+    "name": "Retry-After with surrounding spaces",
+    "input": {
+      "failures": 2,
+      "retryAfter": " 12 ",
+      "random": 0.25
+    },
+    "expected": {
+      "delayMs": 12600
+    }
+  },
+  {
+    "name": "Retry-After at its upper limit",
+    "input": {
+      "failures": 1,
+      "retryAfter": "600",
+      "random": 0.999
+    },
+    "expected": {
+      "delayMs": 719880
+    }
+  },
+  {
+    "name": "Retry-After above the limit is ignored",
+    "input": {
+      "failures": 3,
+      "retryAfter": "601",
+      "random": 0.5
+    },
+    "expected": {
+      "delayMs": 4000
+    }
+  },
+  {
+    "name": "Retry-After of zero is ignored",
+    "input": {
+      "failures": 3,
+      "retryAfter": "0",
+      "random": 0.5
+    },
+    "expected": {
+      "delayMs": 4000
+    }
+  },
+  {
+    "name": "Retry-After as a date is ignored",
+    "input": {
+      "failures": 2,
+      "retryAfter": "Wed, 02 Dec 2026 09:30:00 GMT",
+      "random": 0.5
+    },
+    "expected": {
+      "delayMs": 2000
+    }
+  },
+  {
+    "name": "Retry-After with a fraction is ignored",
+    "input": {
+      "failures": 2,
+      "retryAfter": "1.5",
+      "random": 0.5
+    },
+    "expected": {
+      "delayMs": 2000
+    }
+  },
+  {
+    "name": "Retry-After with a sign is ignored",
+    "input": {
+      "failures": 2,
+      "retryAfter": "+5",
+      "random": 0.5
+    },
+    "expected": {
+      "delayMs": 2000
+    }
+  },
+  {
+    "name": "empty Retry-After is ignored",
+    "input": {
+      "failures": 4,
+      "retryAfter": "",
+      "random": 0.5
+    },
+    "expected": {
+      "delayMs": 8000
+    }
+  }
+]

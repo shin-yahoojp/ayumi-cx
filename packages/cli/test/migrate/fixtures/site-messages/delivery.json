@@ -1,0 +1,36 @@
+{
+  "messages": [
+    {
+      "name": "Welcome back",
+      "url": "/shop/*",
+      "exclude_url": "/shop/checkout",
+      "delay_ms": 5000,
+      "frequency": 3,
+      "once_per_session": true,
+      "start_date": "2026-12-10T00:00:00Z",
+      "end_date": "2026-12-31T00:00:00Z",
+      "logged_in": true,
+      "devices": ["sp", "pc"],
+      "position": "bottom-right",
+      "overlay": false,
+      "owner": "growth team",
+      "variants": [
+        { "name": "control", "weight": 20 },
+        {
+          "name": "Bold",
+          "weight": 40,
+          "html": "<p>Welcome back, #{nickname}!</p>",
+          "css": "p { font-weight: bold; }"
+        },
+        { "name": "Calm", "weight": 40, "html": "<p>Nice to see you again.</p>", "tone": "soft" }
+      ]
+    },
+    {
+      "title": "Scroll offer",
+      "paths": ["/blog", "https://www.example.com/news"],
+      "scroll_depth": 60,
+      "html": "<p>Read more stories</p>"
+    }
+  ],
+  "updatedBy": "someone"
+}

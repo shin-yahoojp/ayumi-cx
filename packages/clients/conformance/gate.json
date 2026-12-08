@@ -1,0 +1,760 @@
+[
+  {
+    "name": "one exclusive variant",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression"
+    ]
+  },
+  {
+    "name": "a trigger that fires twice exposes once",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "ignore"
+    ]
+  },
+  {
+    "name": "a second exclusive variant is discarded",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_b",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "bottom"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "discard"
+    ]
+  },
+  {
+    "name": "a discarded message stays discarded at this location",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_b",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "bottom"
+          }
+        },
+        {
+          "op": "close",
+          "campaignId": "cmp_a"
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_b",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "bottom"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "discard",
+      "closed",
+      "ignore"
+    ]
+  },
+  {
+    "name": "closing an exclusive variant does not free the location",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        },
+        {
+          "op": "close",
+          "campaignId": "cmp_a"
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_b",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "bottom"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "closed",
+      "discard"
+    ]
+  },
+  {
+    "name": "an exclusive holdout blocks an exclusive variant",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_h",
+            "variantId": null,
+            "coexistence": "exclusive",
+            "position": null
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "exposure",
+      "discard"
+    ]
+  },
+  {
+    "name": "an exclusive variant blocks an exclusive holdout",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_h",
+            "variantId": null,
+            "coexistence": "exclusive",
+            "position": null
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "discard"
+    ]
+  },
+  {
+    "name": "a holdout that fires twice is exposed once",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_p",
+            "variantId": null,
+            "coexistence": "parallel",
+            "position": null
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_p",
+            "variantId": null,
+            "coexistence": "parallel",
+            "position": null
+          }
+        }
+      ]
+    },
+    "expected": [
+      "exposure",
+      "ignore"
+    ]
+  },
+  {
+    "name": "parallel variants at different positions",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_d",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "bottom-right"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "impression"
+    ]
+  },
+  {
+    "name": "parallel variants at the same position",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_e",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "occupied"
+    ]
+  },
+  {
+    "name": "an occupied variant is not retried after the position is free",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_e",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        },
+        {
+          "op": "close",
+          "campaignId": "cmp_c"
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_e",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "occupied",
+      "closed",
+      "ignore"
+    ]
+  },
+  {
+    "name": "a freed position can be used by another message",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        },
+        {
+          "op": "close",
+          "campaignId": "cmp_c"
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_e",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "closed",
+      "impression"
+    ]
+  },
+  {
+    "name": "exclusive then parallel",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "impression"
+    ]
+  },
+  {
+    "name": "parallel then exclusive",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "impression"
+    ]
+  },
+  {
+    "name": "an exclusive variant whose position is occupied still claims the location",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_f",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "top"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "occupied",
+      "discard"
+    ]
+  },
+  {
+    "name": "a parallel holdout is exposed while its campaign position would be occupied",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_p",
+            "variantId": null,
+            "coexistence": "parallel",
+            "position": null
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "exposure"
+    ]
+  },
+  {
+    "name": "a variant that cannot be rendered",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          },
+          "renders": false
+        }
+      ]
+    },
+    "expected": [
+      "failed"
+    ]
+  },
+  {
+    "name": "a failed variant does not occupy its position",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          },
+          "renders": false
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_e",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "failed",
+      "impression"
+    ]
+  },
+  {
+    "name": "a failed exclusive variant still claims the location",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          },
+          "renders": false
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_b",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "bottom"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "failed",
+      "discard"
+    ]
+  },
+  {
+    "name": "a system message bypasses the gate",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "ayumi:pairing",
+            "variantId": "system",
+            "coexistence": "parallel",
+            "position": "top",
+            "system": true
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "ayumi:pairing",
+            "variantId": "system",
+            "coexistence": "parallel",
+            "position": "top",
+            "system": true
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "system",
+      "system"
+    ]
+  },
+  {
+    "name": "a system message does not occupy its position",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "ayumi:pairing",
+            "variantId": "system",
+            "coexistence": "parallel",
+            "position": "top",
+            "system": true
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "system",
+      "impression"
+    ]
+  },
+  {
+    "name": "closing a message that is not visible",
+    "input": {
+      "steps": [
+        {
+          "op": "close",
+          "campaignId": "cmp_a"
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_p",
+            "variantId": null,
+            "coexistence": "parallel",
+            "position": null
+          }
+        },
+        {
+          "op": "close",
+          "campaignId": "cmp_p"
+        }
+      ]
+    },
+    "expected": [
+      "none",
+      "exposure",
+      "none"
+    ]
+  },
+  {
+    "name": "several messages in one decision",
+    "input": {
+      "steps": [
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_c",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_h",
+            "variantId": null,
+            "coexistence": "exclusive",
+            "position": null
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_d",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "bottom-right"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_a",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "center"
+          }
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_e",
+            "variantId": "var_1",
+            "coexistence": "parallel",
+            "position": "top"
+          }
+        },
+        {
+          "op": "close",
+          "campaignId": "cmp_d"
+        },
+        {
+          "op": "fire",
+          "message": {
+            "campaignId": "cmp_b",
+            "variantId": "var_1",
+            "coexistence": "exclusive",
+            "position": "bottom"
+          }
+        }
+      ]
+    },
+    "expected": [
+      "impression",
+      "exposure",
+      "impression",
+      "discard",
+      "occupied",
+      "closed",
+      "discard"
+    ]
+  }
+]

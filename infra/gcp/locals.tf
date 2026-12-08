@@ -1,0 +1,217 @@
+data "google_project" "this" {
+  project_id = var.gcp_project_id
+}
+
+locals {
+  prefix = "${var.project}-${var.env}"
+
+  waf_enabled = var.enable_edge && (var.waf_policy_id != "" || (var.enable_waf != null ? var.enable_waf : var.env_kind == "production"))
+  waf_owned   = local.waf_enabled && var.waf_policy_id == ""
+  waf_policy  = local.waf_owned ? google_compute_security_policy.edge[0].id : (local.waf_enabled ? var.waf_policy_id : null)
+  suffix      = substr(sha256("${var.gcp_project_id}/${var.project}/${var.env}"), 0, 8)
+
+  names = {
+    service         = "${local.prefix}-api"
+    database        = "${local.prefix}-db"
+    registry        = "${local.prefix}-images-${local.suffix}"
+    service_account = length("${local.prefix}-api") <= 30 ? "${local.prefix}-api" : "${substr(local.prefix, 0, 17)}-${substr(local.suffix, 0, 4)}-api"
+    log_bucket      = "${local.prefix}-logs"
+    log_sink        = "${local.prefix}-api-logs"
+    log_exclusion   = "${local.prefix}-api-request-logs"
+    edge_address    = "${local.prefix}-edge-ip"
+    edge_neg        = "${local.prefix}-api-neg"
+    edge_api        = "${local.prefix}-edge-api"
+    edge_static     = "${local.prefix}-edge-static"
+    edge_url_map    = "${local.prefix}-edge"
+    edge_redirect   = "${local.prefix}-edge-redirect"
+    edge_cert       = "${local.prefix}-edge-cert-"
+    edge_tls_policy = "${local.prefix}-edge-tls"
+    edge_https      = "${local.prefix}-edge-https"
+    edge_http       = "${local.prefix}-edge-http"
+    edge_https_fr   = "${local.prefix}-edge-https-fr"
+    edge_http_fr    = "${local.prefix}-edge-http-fr"
+    edge_waf        = "${local.prefix}-edge-waf"
+  }
+
+  secret_ids = {
+    master            = "${local.prefix}-master-secret"
+    token             = "${local.prefix}-token-secret"
+    identity          = "${local.prefix}-identity-secret"
+    edge              = "${local.prefix}-edge-secret"
+    admin_password    = "${local.prefix}-admin-password-hash"
+    recovery_password = "${local.prefix}-recovery-password-hash"
+  }
+
+  bootstrap_requested = var.admin_email != ""
+  recovery_requested  = var.recovery_owner_email != ""
+
+  secrets = merge(
+    {
+      master   = local.secret_ids.master
+      token    = local.secret_ids.token
+      identity = local.secret_ids.identity
+    },
+    local.bootstrap_requested ? { admin_password = local.secret_ids.admin_password } : {},
+    var.enable_edge ? { edge = local.secret_ids.edge } : {},
+    local.recovery_requested ? { recovery_password = local.secret_ids.recovery_password } : {},
+  )
+
+  secret_versions = merge(
+    { token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1 },
+    var.secret_versions,
+  )
+
+  edge_generations = var.enable_edge ? toset(compact([
+    tostring(local.secret_versions.edge),
+    local.secret_versions.edge > 1 ? tostring(local.secret_versions.edge - 1) : "",
+  ])) : toset([])
+
+  labels = merge(var.labels, {
+    application = "ayumi"
+    project     = var.project
+    env         = var.env
+    env-kind    = var.env_kind
+    managed-by  = "terraform"
+  })
+
+  firestore_collection  = "ayumi"
+  container_port        = 8080
+  cpu_limit             = "1"
+  request_timeout       = "60s"
+  health_path           = "/v1/health"
+  edge_header_name      = "X-Ayumi-Edge-Auth"
+  client_address_header = "X-Ayumi-Client-Address"
+  registry_keep_count   = 10
+  registry_expire_after = "7776000s"
+  api_log_filter        = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${local.names.service}\""
+
+  project_number = data.google_project.this.number
+
+  run_default_url = "https://${local.names.service}-${local.project_number}.${var.region}.run.app"
+  public_url      = var.custom_domain != "" ? "https://${var.custom_domain}" : local.run_default_url
+
+  image_repository = var.create_registry ? "${var.region}-docker.pkg.dev/${var.gcp_project_id}/${local.names.registry}/api" : null
+  image = (
+    var.api_image != "" ? var.api_image :
+    (var.create_registry && var.api_image_tag != "" ? "${local.image_repository}:${var.api_image_tag}" : "")
+  )
+
+  manifest_path    = "${var.static_dir}/ayumi-manifest.json"
+  manifest         = jsondecode(file(local.manifest_path))
+  manifest_current = try(local.manifest.files[local.manifest.current], null)
+
+  edge_secret_current  = var.enable_edge ? random_bytes.edge[tostring(local.secret_versions.edge)].base64 : null
+  edge_secret_previous = var.enable_edge && local.secret_versions.edge > 1 ? random_bytes.edge[tostring(local.secret_versions.edge - 1)].base64 : null
+  edge_secret_value = var.enable_edge ? (
+    local.edge_secret_previous == null ? local.edge_secret_current : "${local.edge_secret_current},${local.edge_secret_previous}"
+  ) : null
+
+  plain_env = merge(
+    {
+      AYUMI_ENV                     = var.env
+      AYUMI_ENV_KIND                = var.env_kind
+      AYUMI_CLOUD                   = "gcp"
+      AYUMI_REGION                  = var.region
+      AYUMI_PUBLIC_URL              = local.public_url
+      AYUMI_STORAGE                 = "firestore"
+      AYUMI_FIRESTORE_DATABASE      = local.names.database
+      AYUMI_FIRESTORE_COLLECTION    = local.firestore_collection
+      AYUMI_IDENTITY_VERIFICATION   = var.identity_verification
+      AYUMI_EDGE                    = var.enable_edge ? "required" : "none"
+      AYUMI_MFA                     = var.mfa
+      AYUMI_PUBLISH_APPROVAL        = var.publish_approval
+      AYUMI_TIMEZONE                = var.timezone
+      AYUMI_EVENT_RETENTION_DAYS    = tostring(var.event_retention_days)
+      AYUMI_PROFILE_RETENTION_DAYS  = tostring(var.profile_retention_days)
+      AYUMI_COUNTER_SHARDS          = tostring(var.counter_shards)
+      AYUMI_LIVE_FEED               = var.live_feed
+      AYUMI_LOG_LEVEL               = "info"
+      AYUMI_ALLOWED_ORIGINS         = join(",", var.allowed_origins)
+      AYUMI_ADMIN_ALLOWED_ADDRESSES = join(",", var.admin_allowed_addresses)
+      AYUMI_ASSET_ORIGINS           = join(",", var.asset_origins)
+      AYUMI_LINK_SCHEMES            = join(",", var.link_schemes)
+      AYUMI_PII_KEYS                = join(",", var.pii_keys)
+      AYUMI_PII_PLAIN_KEYS          = join(",", var.pii_plain_keys)
+      AYUMI_URL_QUERY_ALLOWLIST     = join(",", var.url_query_allowlist)
+      AYUMI_URL_PATH_REDACT         = join(",", var.url_path_redact)
+      SECRETS_REVISION              = local.secrets_revision
+    },
+    var.enable_edge ? { AYUMI_CLIENT_ADDRESS_HEADER = local.client_address_header } : { AYUMI_TRUSTED_PROXY_HOPS = "1" },
+    { for platform, key in var.client_keys : "AYUMI_CLIENT_KEY_${upper(platform)}" => key },
+    local.bootstrap_requested ? { AYUMI_BOOTSTRAP_ADMIN_EMAIL = var.admin_email } : {},
+    local.recovery_requested ? { AYUMI_RECOVERY_OWNER_EMAIL = var.recovery_owner_email } : {},
+  )
+
+  secret_env = merge(
+    {
+      AYUMI_MASTER_SECRET   = "master"
+      AYUMI_TOKEN_SECRET    = "token"
+      AYUMI_IDENTITY_SECRET = "identity"
+    },
+    local.bootstrap_requested ? { AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH = "admin_password" } : {},
+    var.enable_edge ? { AYUMI_EDGE_SECRET = "edge" } : {},
+    local.recovery_requested ? { AYUMI_RECOVERY_PASSWORD_HASH = "recovery_password" } : {},
+  )
+
+  secrets_revision = join("-", [
+    "t${local.secret_versions.token}",
+    "i${local.secret_versions.identity}",
+    "e${local.secret_versions.edge}",
+    "a${local.secret_versions.admin_password}",
+    "r${local.secret_versions.recovery_password}",
+  ])
+
+  always_billed = concat(
+    [
+      "Secret Manager (${join(", ", [for key in sort(keys(local.secrets)) : local.secrets[key]])}): every active secret version is billed per month while it exists.",
+      "Firestore database ${local.names.database}: stored documents, index entries and the point-in-time-recovery history are billed by size while they exist.",
+      "Cloud Logging bucket ${local.names.log_bucket}: stored logs beyond the free allotment are billed by size until the retention period ends.",
+    ],
+    var.create_registry ? ["Artifact Registry repository ${local.names.registry}: stored image layers are billed by size."] : [],
+    var.enable_edge ? [
+      "Global external Application Load Balancer (forwarding rules ${local.names.edge_https_fr} and ${local.names.edge_http_fr}): charged by the hour while it exists, with or without traffic.",
+    ] : [],
+    local.waf_owned ? ["Cloud Armor policy ${local.names.edge_waf}: the policy and its rules are billed per month with or without traffic."] : [],
+  )
+
+  warnings = concat(
+    [
+      "Firestore has no operator-set throughput ceiling (SEC-37): database spend is bounded only by max_instances (${var.max_instances}) times max_request_concurrency (${var.max_request_concurrency}) and the per-request storage budget of the API. Set a billing budget alert on project ${var.gcp_project_id}; this stack cannot create one.",
+    ],
+    var.enable_edge ? [] : [
+      "No edge: the Cloud Run service is public under its default run.app host name. Google decides the TLS policy of that host name (SEC-41), no web application firewall is possible and client addresses come from X-Forwarded-For (AYUMI_TRUSTED_PROXY_HOPS=1).",
+    ],
+    var.enable_edge && !local.waf_enabled ? [
+      "Cloud Armor is off: the only per-client limit is the in-memory limiter of each instance; set enable_waf = true for a rate limit at the edge.",
+    ] : [],
+    var.waf_policy_id == "" ? [] : [
+      "SEC-49: the Cloud Armor policy in waf_policy_id is managed outside this module; the limit per client depends on its rules, and waf_requests_per_minute is not used.",
+    ],
+    var.enable_edge ? [
+      "The edge secret is part of the load balancer configuration and therefore of the Terraform state: handle the state as a secret.",
+      "The managed certificate for ${var.custom_domain} becomes active only after the DNS record of the dns_records output exists; HTTPS fails until then.",
+    ] : [],
+    length(var.admin_allowed_addresses) > 0 ? [] : [
+      "SEC-26: admin_allowed_addresses is empty, so the admin API, sign-in included, accepts requests from every address; list the networks the console is used from to restrict it.",
+    ],
+    var.deletion_protection ? [] : [
+      "deletion_protection is false: the database, the service and the secrets can be deleted by one apply.",
+    ],
+    var.env_kind == "production" && !var.enable_edge ? [
+      "A production environment without an edge has no cache, no custom domain and no Cloud Armor option.",
+    ] : [],
+  )
+}
+
+locals {
+  secret_version_numbers = merge(
+    {
+      master   = google_secret_manager_secret_version.master.version
+      token    = data.google_secret_manager_secret_version.rotatable["token"].version
+      identity = data.google_secret_manager_secret_version.rotatable["identity"].version
+    },
+    local.bootstrap_requested ? { admin_password = google_secret_manager_secret_version.admin_password[0].version } : {},
+    var.enable_edge ? { edge = google_secret_manager_secret_version.edge[0].version } : {},
+    local.recovery_requested ? { recovery_password = google_secret_manager_secret_version.recovery_password[0].version } : {},
+  )
+}

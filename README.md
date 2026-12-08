@@ -1,0 +1,469 @@
+# Ayumi
+
+[日本語](README.ja.md)
+
+Ayumi is an open-source platform for first-party behavioral measurement and on-site / in-app engagement (pop-ups, banners and in-app messages). It runs entirely inside your own cloud account — AWS, Google Cloud or Azure — and depends on no third-party SaaS: page views, taps and customer attributes are never sent outside your account. The software is free; what you pay is your cloud provider's bill.
+
+> **Status: 0.1.0, a beta.** The behaviour is fixed by the specification and covered by the tests described in [Development](#development), but the project has not yet run in production. The AWS stack has been applied to one development account; the Google Cloud and Azure stacks pass their offline Terraform tests only. The iOS and Android clients are tested on simulators and with unit tests, not yet on physical devices. Expect changes before 1.0. If Ayumi is useful to you, a star on [GitHub](https://github.com/shin-yahoojp/ayumi-cx) helps other teams find it.
+
+The normative specification is [SPEC.md](SPEC.md) ([日本語](SPEC.ja.md)). Where this README and the specification disagree, the specification wins.
+
+## Contents
+
+- [Why Ayumi](#why-ayumi)
+- [What it offers](#what-it-offers)
+- [Principles and security](#principles-and-security)
+- [Architecture](#architecture)
+- [Guided setup with a coding agent](#guided-setup-with-a-coding-agent)
+- [Quick start on your own machine](#quick-start-on-your-own-machine)
+- [Deploying to a cloud](#deploying-to-a-cloud)
+- [Installing the clients](#installing-the-clients)
+- [Identity proof](#identity-proof)
+- [Reaching people through your own channels](#reaching-people-through-your-own-channels)
+- [Migrating existing instrumentation](#migrating-existing-instrumentation)
+- [Rotation and recovery](#rotation-and-recovery)
+- [Estimated monthly cloud cost](#estimated-monthly-cloud-cost)
+- [Development](#development)
+- [Reporting a security issue](#reporting-a-security-issue)
+- [License](#license)
+
+## Why Ayumi
+
+Almost every website and app measures behavior and talks to its visitors through messages. In practice that usually means embedding a third-party SaaS and sending it every page view and customer attribute. That arrangement has three structural problems:
+
+- **Data sovereignty and security.** Behavioral data and personal information are continuously copied to an external system. A breach, an outage or a policy change on the other side becomes your incident.
+- **Cost that scales with success.** Charges tied to monthly active users or event volume grow exactly when your product grows, for work that is mostly storage and simple arithmetic.
+- **Native SDK maintenance.** Binary SDKs for iOS, Android and Flutter collide with other dependencies, drop old OS versions on their own schedule and are opaque when an event does not fire.
+
+Ayumi answers with three ideas:
+
+- **Bring your own cloud.** Everything runs serverless in your account.
+- **One file instead of an SDK.** Each client platform is a single source file that your team owns and reads.
+- **AI-native integration.** Setup, client embedding and migration are driven by an interactive CLI and by coding agents, with a person approving every change.
+
+**Origin of the name.** _Ayumi_ (あゆみ, 歩み) means "steps" or "the path one has walked". In Japanese elementary schools it is also the traditional name of the report booklet in which a teacher records each child's growth over the year — not a surveillance file, but a careful record kept by someone responsible for the child. Ayumi takes that stance toward the people who use your service: follow each visitor's steps honestly, keep the record inside your own house, and use it only to offer a better experience. That is why the client API says `record`, not "track".
+
+## What it offers
+
+- **Behavioral measurement** — events, page and screen views, sessions, profiles with properties, identity resolution with a server-signed identity proof, retention limits, consent and opt-out.
+- **Segments and campaigns** — a rule language without regular expressions (glob matching instead), targeting, schedules, triggers (immediately, after a dwell time, on scroll, on an event), frequency caps, variants with a holdout, goals and attribution.
+- **Safe message content** — operator-written HTML and CSS pass a strict allow-list sanitizer and are rendered in an isolated surface (two shadow roots on the web, a locked-down web view in apps).
+- **Works with your own delivery channels** — your backend asks which of its users belong to which segments and sends push notifications or e-mail through its own channels; Ayumi itself sends nothing out.
+- **Change control** — roles and permissions, publishing approval, an audit log with a hash chain.
+- **Admin console** — a single-page application served from the same origin as the API.
+- **Four single-file clients** — Web (TypeScript), iOS (Swift), Android (Kotlin) and Flutter (Dart), sharing behavior through conformance vectors.
+- **CLI `ayumi-cx`** — `init` writes one environment's configuration and client files; `migrate` reads existing instrumentation and prepares its move to Ayumi.
+- **Terraform** — one self-contained module per cloud, one isolated stack per environment.
+
+Version 1 deliberately has no push notifications, e-mail or SMS, no outbound webhooks or exports to other services, no operator-supplied script in messages, and no cross-site identifiers (SPEC §1.5). [Reaching people through your own channels](#reaching-people-through-your-own-channels) shows how to use such channels next to Ayumi.
+
+## Principles and security
+
+In plain words:
+
+- **Your data stays in your account.** No component sends visitor or operator data anywhere outside your cloud account. The clients talk only to your Ayumi endpoint; the API talks only to your database and your secret store. No analytics beacons, no remote fonts, no update checks. The CLI makes no network requests.
+- **Less personal data in the first place.** Identifiers are pseudonymized, IP addresses and raw user-agent strings are never stored, URLs are cleaned of query parameters you have not allowed, and opt-out signals are honored. Profile properties that hold direct identifiers (e-mail, phone, name and the keys you add) are pseudonymized, and e-mail addresses and payment-card numbers found in text are redacted.
+- **Safe by default.** The safest setting is the default: the second factor is required for operators, publishing needs a second person's approval, and identity proofs are required. Weakening any of these needs an explicit setting.
+- **Operators.** Passwords are hashed with scrypt, the second factor is TOTP (time-based one-time codes) with single-use recovery codes, sessions are server-side, and every change is written to an audit log.
+- **Admin networks.** The admin API, sign-in included, can be limited to the networks you list (`--admin-allowed-addresses`, address ranges such as `203.0.113.0/24`); other addresses get `403 address_not_allowed` and the console says so. A `production` environment cannot be created or started without a list; to allow every address you write `0.0.0.0/0,::/0` yourself. Measurement and delivery are never limited by it.
+- **Message content.** What operators write is sanitized and rendered in isolation; it cannot run script or restyle the host page.
+- **Public API.** Every input is validated against strict schemas with explicit size limits; secrets and tokens are compared in constant time; errors fail closed.
+- **Infrastructure.** Least-privilege identities, private storage, TLS 1.2 or newer where the stack controls it, secrets generated inside Terraform and kept out of the plan and state where the provider allows it, point-in-time recovery and deletion protection on the database, and spend ceilings (`SEC-37`) that an attacker cannot raise.
+
+The full list of security and privacy requirements is in SPEC §16 and §17.
+
+## Architecture
+
+```
+ Visitor device                         Your own cloud account (one stack per environment)
+┌───────────────┐   HTTPS   ┌──────────────────────────────────────────────────────────────┐
+│ web client /  │──────────▶│ Edge (CDN, optional on Google Cloud and Azure)                 │
+│ app client    │           │   /v1/*                        ──▶ API (function or container) │
+└───────────────┘           │   /admin/*, /ayumi*.js         ──▶ static files               │
+                            │                                        │                       │
+ Operator browser ─────────▶│                                        ▼                       │
+ (admin console)            │                              document database, secret store   │
+                            └──────────────────────────────────────────────────────────────┘
+```
+
+| Component      | Location                                     | Role                                                                                                              |
+| -------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Core           | `packages/core`                              | Domain model, validation, rule engine, experiments, sanitizer, surfaces, pseudonymization, tokens, statistics.    |
+| API            | `packages/api`                               | HTTP API (Hono) with storage drivers for memory, SQLite, DynamoDB, Firestore and Cosmos DB.                       |
+| Admin console  | `packages/admin`                             | Single-page application (React).                                                                                  |
+| CLI            | `packages/cli`                               | `ayumi-cx init` and `ayumi-cx migrate`.                                                                           |
+| Clients        | `packages/clients/{web,ios,android,flutter}` | Single-file clients and their shared conformance vectors.                                                         |
+| Infrastructure | `infra/{aws,gcp,azure}`                      | Terraform modules.                                                                                                |
+
+| Cloud        | Edge                                     | API                                     | Database                                  | Secrets                    |
+| ------------ | ---------------------------------------- | --------------------------------------- | ----------------------------------------- | -------------------------- |
+| AWS          | CloudFront (always)                      | API Gateway HTTP API → Lambda (arm64)   | DynamoDB on demand                        | SSM Parameter Store        |
+| Google Cloud | Application Load Balancer + Cloud CDN (optional) | Cloud Run (scale to zero)        | Firestore (Native mode)                   | Secret Manager             |
+| Azure        | Front Door Standard (optional)           | Container Apps (scale to zero)          | Cosmos DB serverless                      | Key Vault                  |
+| Local        | none                                     | one Node.js process                     | SQLite or memory                          | environment file           |
+
+## Guided setup with a coding agent
+
+The repository ships setup instructions for AI coding agents such as Claude Code and Codex, the skill `ayumi-setup` (SPEC §20.3). The agent reads your application's source to propose the configuration and asks only for what it cannot work out. You can change an earlier answer or ask what a choice means at any point. The configuration files are still generated by `ayumi-cx init`, the command of the next section.
+
+1. Start the agent in the root of this repository.
+2. Start the skill: type `/ayumi-setup` in Claude Code or `$ayumi-setup` in Codex. In another agent, ask it to "set up Ayumi following `AGENTS.md`".
+3. Answer its questions. The agent shows the list of files to be written (the result of `--dry-run`) and runs the command only after your approval.
+
+The agent follows these rules:
+
+- **Secrets stay out of the conversation.** It does not read `.env.*`, `initial-password.txt` or the Terraform state, and it does not ask for passwords or credentials. The administrator's password is generated by `init` or typed into your own terminal.
+- **Changes outside `environments/` need approval.** A change to your application's source is shown before it is made. Commands that change cloud resources, such as `terraform apply`, are approved one by one.
+- **Secure defaults stay.** The defaults of the second factor, the publication approval and identity verification change only on your instruction.
+
+To move from another measurement tool, start the skill `ayumi-migrate` the same way (`/ayumi-migrate` in Claude Code, `$ayumi-migrate` in Codex); see [Migrating existing instrumentation](#migrating-existing-instrumentation).
+
+> **What reaches the agent's provider.** What you type, and what the agent reads of this repository and of your application's source, is processed by the provider of that agent. Visitor and operator data is not included: none exists at setup time. To avoid this, run the CLI yourself as described in the next section; the CLI makes no network requests.
+
+## Quick start on your own machine
+
+Requirements: Node.js 24 and pnpm 12 (`corepack enable` provides the version pinned in `package.json`). Run everything from the repository root.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+node packages/cli/dist/index.js init --cloud local --env dev
+```
+
+`init` asks for the remaining choices (clients, allowed web origins, time zone, the first administrator's e-mail and password). For a scripted run:
+
+```sh
+node packages/cli/dist/index.js init --non-interactive --cloud local --env dev \
+  --clients web --allowed-origins http://localhost:3000 \
+  --admin-email owner@example.com --timezone Asia/Tokyo
+```
+
+Without `--admin-password-stdin`, a non-interactive run generates the password and writes it to `environments/dev/initial-password.txt` (readable only by you); delete the file after signing in. Then start the server and open the console:
+
+```sh
+node --env-file=environments/dev/.env.dev packages/api/dist/server/index.mjs
+```
+
+Open <http://localhost:8787/admin/>, sign in, and enroll the second factor when the console offers it (on `local` the second factor and publishing approval default to `optional` and `off`).
+
+`init` writes everything under `environments/<env>/`. Only `ayumi.json` and `*.tfvars` contain no secret and may be committed; everything else there is ignored by Git.
+
+## Deploying to a cloud
+
+> **Status.** The three Terraform stacks pass `terraform fmt`, `terraform validate` and their `terraform test` suites, which run offline against stand-in providers and create nothing. **The project has applied only the AWS stack, to one development account; the Google Cloud and Azure stacks have never been applied to a real account.** Try a non-production environment first, read the plan before every `apply`, and set a billing budget alert on the account.
+
+Before a production environment goes live on Azure, check the two points that could not be verified without a real account (from [infra/azure/README.md](infra/azure/README.md)):
+
+1. **Client address header.** Send a request through the edge with a forged `X-Azure-ClientIP` header and confirm in the API (for example through the per-address rate limit) that the address it sees is the connection's address, not the forged one. If Front Door does not let the rule set overwrite `X-Azure-ClientIP`, change the rule so that it sets a header of Ayumi's own (for example `X-Ayumi-Client-Address`) to `{socket_ip}` and set `address_header` in `locals.tf` to that header.
+2. **Container-scoped data role.** Confirm that the API starts and reads and writes data with the custom Cosmos DB data role assigned at the scope of the one container. If the client fails at start-up because it cannot read the account, assign a second role with `readMetadata` alone at the scope of the account; do not widen the item actions.
+
+### Common steps
+
+You need Terraform 1.11 or newer and credentials for the target account in your shell (Ayumi never signs in for you). On Google Cloud and Azure you also need Docker to build the API image.
+
+1. Build: `pnpm install --frozen-lockfile && pnpm build`.
+2. Configure the environment: `node packages/cli/dist/index.js init --cloud <aws|gcp|azure> --env <env>`. It writes `environments/<env>/<cloud>.tfvars` (no secrets) and `environments/<env>/.env.<env>` (only the password hash for Terraform) and prints the exact next commands for the chosen cloud.
+3. Load the environment and initialize Terraform with this environment's own state and working directory:
+
+   ```sh
+   set -a; . environments/<env>/.env.<env>; set +a
+   export TF_DATA_DIR="$PWD/environments/<env>/.terraform"
+   terraform -chdir=infra/<cloud> init -backend-config="path=$PWD/environments/<env>/terraform.tfstate"
+   ```
+
+4. Google Cloud and Azure only: create the image registry first, then build and push the API image (below).
+5. Apply: `terraform -chdir=infra/<cloud> apply -var-file="$PWD/environments/<env>/<cloud>.tfvars"` (Google Cloud and Azure add `-var api_image_tag=<tag>`). With a custom domain, create the records of the `dns_records` output.
+6. Write the final client snippets: `node packages/cli/dist/index.js init --env <env> --public-url <the public_url output>`.
+7. Sign in at the `admin_url` output and enroll the second factor.
+
+**Upgrade:** repeat steps 1, 3, 4 and 5 with a new image tag.
+
+**State.** Each environment has its own local state file. The state holds the edge secret, so treat it as a secret. For a `production` environment keep it in an encrypted remote backend (an S3 bucket, a Cloud Storage bucket or an Azure storage account with encryption, versioning, no public access and a short access list) by passing the backend settings to `terraform init -backend-config`, as each module's README describes.
+
+**Admin networks.** A `production` environment needs `--admin-allowed-addresses` (Terraform: `admin_allowed_addresses`): the networks your operators use, in CIDR notation, or `0.0.0.0/0,::/0` for every address. The check uses the client address the API derives from the edge or the trusted proxy (SEC-36), so on Azure it depends on the first check above. In other environments the list is optional, and the `warnings` output says when the admin API is open to every address.
+
+**Environments.** Any number of environments (`dev`, `stg`, `prod`, …) can live in one account; every resource name starts with `<project>-<env>` and globally unique names carry a hashed suffix. Environments never share data.
+
+### AWS
+
+```sh
+node packages/cli/dist/index.js init --cloud aws --env prod --domain ayumi.example.com \
+  --certificate-arn <ACM certificate in us-east-1> --admin-allowed-addresses 203.0.113.0/24
+terraform -chdir=infra/aws apply -var-file="$PWD/environments/prod/aws.tfvars"
+```
+
+The edge (CloudFront) is always present. A `production` environment requires a custom domain and an ACM certificate. Only the certificate lives in `us-east-1` (N. Virginia), because CloudFront accepts certificates from that region alone; the API, the database and the static bucket are created in the region set by `region` (default `ap-northeast-1`, Tokyo). Details, variables and outputs: [infra/aws/README.md](infra/aws/README.md).
+
+### Google Cloud
+
+```sh
+node packages/cli/dist/index.js init --cloud gcp --env prod --gcp-project <project id> \
+  --edge on --domain ayumi.example.com --admin-allowed-addresses 203.0.113.0/24
+gcloud services enable cloudresourcemanager.googleapis.com serviceusage.googleapis.com --project <project id>
+terraform -chdir=infra/gcp apply -var-file="$PWD/environments/prod/gcp.tfvars" \
+  -target='google_artifact_registry_repository.images[0]'
+gcloud auth configure-docker <region>-docker.pkg.dev
+docker build --platform linux/amd64 -f packages/api/Dockerfile -t "<image_repository output>:<tag>" .
+docker push "<image_repository output>:<tag>"
+terraform -chdir=infra/gcp apply -var-file="$PWD/environments/prod/gcp.tfvars" -var api_image_tag=<tag>
+```
+
+The edge is optional (`--edge on|off`; on by default for `production`) and requires a custom domain. Without it the Cloud Run service is public on its `run.app` address. Details: [infra/gcp/README.md](infra/gcp/README.md).
+
+### Azure
+
+```sh
+node packages/cli/dist/index.js init --cloud azure --env prod --azure-subscription <subscription id> --edge on \
+  --admin-allowed-addresses 203.0.113.0/24
+terraform -chdir=infra/azure apply -var-file="$PWD/environments/prod/azure.tfvars" \
+  -target=azurerm_container_registry.api
+docker build --platform linux/amd64 -f packages/api/Dockerfile -t "<image_repository output>:<tag>" .
+docker push "<image_repository output>:<tag>"   # after signing in to the registry with the Azure CLI
+terraform -chdir=infra/azure apply -var-file="$PWD/environments/prod/azure.tfvars" -var api_image_tag=<tag>
+```
+
+The edge (Front Door Standard) is optional; a custom domain requires it. The first full apply waits about three minutes for role assignments to propagate. Details: [infra/azure/README.md](infra/azure/README.md).
+
+### Recovery window of each database
+
+Erased data remains restorable from the database's point-in-time recovery until its window has passed (SPEC §12.4):
+
+| Cloud        | Database             | Recovery window                                                                 |
+| ------------ | -------------------- | ------------------------------------------------------------------------------- |
+| AWS          | DynamoDB PITR        | 35 days (the AWS default; the module does not set a shorter period)             |
+| Google Cloud | Firestore PITR       | 7 days                                                                          |
+| Azure        | Cosmos DB continuous | 7 days (`Continuous7Days`)                                                      |
+| Local        | SQLite               | none; back up the file yourself                                                 |
+
+## Installing the clients
+
+`init` writes, under `environments/<env>/clients/`, the single-file client and the installation snippet for each platform you selected; the console's Settings page shows the same snippets.
+
+| Platform           | Files                                       | Setup                                                                                                                                                           |
+| ------------------ | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web                | `snippet.html` (`ayumi.mjs`, `ayumi.d.mts`) | Paste `snippet.html` into the page. It loads the versioned client file with its integrity value; keep both together. Allow the endpoint in your Content-Security-Policy (SPEC §14.3). Bundled applications can import `ayumi.mjs`. |
+| iOS 15+            | `Ayumi.swift`, `AyumiSetup.swift`           | Add both to the app target and call `AyumiSetup.start()` at launch.                                                                                             |
+| Android (minSdk 23) | `Ayumi.kt`, `AyumiSetup.kt`                | Add both to the app module and call `AyumiSetup.start(this)` in `Application.onCreate`.                                                                         |
+| Flutter 3.22+      | `ayumi.dart`, `ayumi_setup.dart`            | Add both, add `AyumiNavigatorObserver` to the navigator observers, and do not await `start` before `runApp`. Follow the backup exclusion printed at the top of `ayumi_setup.dart`. The client runs on iOS and Android, counts as that platform and uses its client key. |
+
+The client API uses Ayumi's own names: `record` for events, `page` / `screen` for views, `setUser` to identify a signed-in user (with an identity proof), and `setProfile` for profile properties. The public API of every client is in SPEC §14.9.
+
+## Identity proof
+
+Unless the environment's identity verification is `unverified`, `setUser` needs a proof issued by your application's backend for the signed-in user (SPEC §5.4):
+
+```
+expiry = epoch seconds, at most 24 hours ahead
+proof  = "v1." + expiry + "." + base64url(HMAC-SHA-256(identitySecret,
+           "ayumi:identity:v1\n" + environment + "\n" + userId + "\n" + expiry + "\n" + binding))
+```
+
+- The HMAC key is the **decoded bytes** of the identity secret (standard base64 with padding), never its text. The message is UTF-8. `environment` is the environment name (`AYUMI_ENV`); `binding` is empty or the `visitorId` the proof is restricted to.
+- The backend reads the identity secret from the location in the `identity_secret_ref` output (on `local`, from `.env.<env>`), and signs with its first value when it holds two.
+
+**Test vector:** secret `AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=`, environment `prod`, user id `user-123`, expiry `1800000000`.
+
+- empty binding → `v1.1800000000.LinTWKhg-W81Mw4ka5FYGUzTS0mnd9IXqdVND0BO8Ro`
+- binding `3f0e2a52-7c1b-4d0e-9a57-0d7b1c2e4f60` → `v1.1800000000.wo8eN52QWHUKOGtHk3wEC7HCPrtK3epXVa2LfzCfQho`
+
+A Node.js implementation that reproduces both values (checked on 2026-12-05):
+
+```js
+import { createHmac } from 'node:crypto'
+
+export function identityProof(secretBase64, environment, userId, expiry, binding = '') {
+  const message = `ayumi:identity:v1\n${environment}\n${userId.trim()}\n${expiry}\n${binding}`
+  const mac = createHmac('sha256', Buffer.from(secretBase64, 'base64')).update(message, 'utf8').digest('base64url')
+  return `v1.${expiry}.${mac}`
+}
+```
+
+## Reaching people through your own channels
+
+Ayumi delivers messages inside your site and app, and nothing else: it has no push notifications, e-mail or SMS, and it never sends data out on its own. To reach people through such a channel, your backend **asks** Ayumi who belongs to a segment and then sends through the delivery service you already use (SPEC §12.5).
+
+1. In the admin console, create a segment (for example "has not been here for three days") and an API key with the scopes `segment:match` and `events:write`.
+2. On a schedule of your choice, send your users to Ayumi, up to 100 per request:
+
+   ```sh
+   curl -X POST "https://ayumi.example.com/v1/server/segments/match" \
+     -H "Authorization: Bearer $AYUMI_API_KEY" -H "Content-Type: application/json" \
+     -d '{"segments":["seg_01jf8zs9k4t6v8x0a2c4e6g8hj"],"subjects":[{"userId":"user-123"},{"userId":"user-456"}]}'
+   ```
+
+   ```json
+   { "results": [{ "known": true, "matched": ["seg_01jf8zs9k4t6v8x0a2c4e6g8hj"] }, { "known": true, "matched": [] }] }
+   ```
+
+   The answers come in the order of `subjects`. `known: false` means Ayumi has no profile for that person.
+3. Notify the people who matched through your own delivery service.
+4. Report what you sent as a custom event through `POST /v1/server/events` (for example `notification_sent`). A segment can then leave out people who were notified recently, and a campaign goal can count what followed.
+
+One key may ask about 2,000 people at once and 200 more every second; beyond that the answer is `429` with `Retry-After`. In such a request "has not been here for n days" is measured from the person's last activity.
+
+## Migrating existing instrumentation
+
+`ayumi-cx migrate` reads existing tracking calls, script tags, message templates and delivery definitions (JavaScript, TypeScript, HTML, Swift, Kotlin, Java, Dart, CSS, JSON) and writes everything needed to move them to Ayumi. It never touches your source tree unless you pass `--apply`, and then only after a second confirmation and only for files without uncommitted changes.
+
+```sh
+# 1. Analyse without writing anything
+node packages/cli/dist/index.js migrate --source ./src --dry-run
+# 2. Convert what you select (or --all) and write the output
+node packages/cli/dist/index.js migrate --source ./src --all --out ./ayumi-migration --agent-plan --env dev
+```
+
+The output directory holds `report.md` / `report.json`, `events.json` (an event catalogue), type-safe loggers for each platform under `loggers/`, `patches/*.patch` (unified diffs you can apply and reverse with standard tools), sanitized message content under `content/`, `import.json` (draft campaigns and segments for the admin import, which creates drafts only) and, with `--agent-plan`, `migration-plan.md` for a coding agent. Selection flags: `--receiver`, `--call`, `--tag-origin`, `--definitions`, `--all`. Replacing script tags also needs `--env <name>` or `--endpoint` with `--client-key`. Run `migrate --help` for every option.
+
+A coding agent can lead you through these steps: start the skill `ayumi-migrate` (`/ayumi-migrate` in Claude Code, `$ayumi-migrate` in Codex) in the root of this repository. It shows the analysis before writing anything, changes your application only after your approval, and leaves the import of `import.json` and publishing to you in the console.
+
+## Rotation and recovery
+
+- **Client keys:** `init --env <env> --rotate-client-keys`, then apply and redeploy the snippets.
+- **Edge secret:** raise `secret_versions.edge` by exactly one per `apply`; traffic continues.
+- **Token and identity secrets after a leak:** raise `secret_versions.token` or `secret_versions.identity` and apply; outstanding decision tokens or identity proofs stop verifying at once.
+- **Planned rotation of the token or identity secret without a gap:** with the cloud's own tooling store `old,new`, then `new,old`, then `new`, restarting the API instances after each step. The exact commands per cloud are in each module's README. Do not raise `secret_versions` during this procedure.
+- **The master secret** cannot be rotated. A backup restored without it cannot be read.
+- **Lost owner access:** `init --env <env> --reset-admin --admin-email <recovery owner>` writes a new recovery password hash and raises `secret_versions.recovery_password`; apply (or restart the local server). The API makes that address an active owner, removes its second factor, revokes its sessions and writes an audit entry. Recovery therefore needs deploy-level access to the cloud account and leaves a trace.
+
+## Estimated monthly cloud cost
+
+> **These are estimates, not quotes.** Unit prices were read on **2026-12-05** from each provider's official public prices (links below), in USD, pay-as-you-go, without tax, commitment discounts or free trial credits. **Permanent free tiers are not subtracted** (they are listed under each table), so a small environment usually costs less than shown. Prices change; your real bill depends on your traffic, payload sizes and settings. Nothing here was measured on a real deployment. Check the providers' calculators and set a billing budget alert.
+
+### Reference traffic and assumptions
+
+Two traffic levels are shown: **1 million** and **10 million** API requests per month (an API request is one call to `/v1/*`, for example a batch of events or a decision). For each API request the estimate assumes:
+
+| Assumption                         | Value                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Database reads / writes            | 2 reads and 8 writes of at most 1 KB each (the per-request storage budget of SPEC §4.4)                    |
+| Cosmos DB request units            | 2 RU per read and 6 RU per write, so 52 RU per request (an assumption; measure with the `x-ms-request-charge` header) |
+| Firestore expiry deletes           | 3 per request (events and live-feed copies expire)                                                        |
+| Compute time                       | 50 ms per request on Lambda (1024 MB); 100 ms billed per request on Cloud Run (1 vCPU, 1 GiB; billing rounds up to 100 ms), static file requests included |
+| Static file requests               | 0.1 per API request, 25 KB each; on Google Cloud and Azure the API container serves them, so the container receives 1.1 M requests per million API requests |
+| Data sent to visitors              | 4.5 GB per million API requests (2 KB per API response plus the static files)                             |
+| Data sent by visitors              | 1 GB per million API requests                                                                             |
+| Logs                               | 0.4 GB per million API requests                                                                           |
+| Stored data                        | 15 GB per million requests per month (steady state with 180-day event retention); point-in-time recovery storage assumed equal to it |
+| Month                              | 730 hours                                                                                                  |
+
+GB is used for GiB where a provider bills per GiB (the difference is below 8 % and ignored). Not included: request bodies above 1 KB, larger profiles, operator console traffic, segment match requests (one database read for each person asked about, SPEC §12.5), image builds, S3 storage of the static files (a few megabytes), parameter-store and key-management requests made when an instance starts, and taxes.
+
+Operator console traffic is small, but it reads the database too. Opening the campaign list reads the listed page (at most 50 campaign documents), the live entries (one per published or paused campaign, all of them with every list request except on the archive tab) and the documents its status counts are taken from (one per campaign that is not archived, at most 500; nothing of the archive is read for counts), and the figures in the list come from one `GET /analytics/campaigns`, which reads up to 16 documents per live campaign with two variants, a holdout and the default four counter shards (its record, the contents of its variants, its live entry and 12 counter documents). Switching tabs, filtering by name and paging read only the listed page and the live entries; the counts are read again only after a lifecycle action. For example, with 20 campaigns of which 5 are live, opening the list reads about 105 documents and each switch of tab about 25. The navigation shows the number of live campaigns from the same counts: when the expanded navigation first shows the number anywhere but on the list, the console asks for them once with `GET /campaigns?limit=1&counts=true` (nothing while the navigation is collapsed to icons), and once more the next time it shows the number outside the list after lifecycle actions taken in the editor; this reads the documents of the counts and the live entries (25 documents in the example above, about 505 with 500 campaigns of which 5 are live). The search-and-run dialog lists the three newest campaigns with one `GET /campaigns?limit=3` when it is first opened after signing in (3 campaign documents and the live entries, 8 in the example above). Opening a campaign's editor from another screen sends one more `GET /auth/session` (none when the session was read in the previous 5 seconds or is being read), so that a change of the approval mode is seen; it reads 4–5 documents (the session record twice, the operator twice, the operator who issued the credentials when there is one) and, unless approval is `off`, every operator document (at most 200) to count the approvers. Opening the editor's address directly sends no request beyond the first one.
+
+### AWS (`ap-northeast-1`, Tokyo)
+
+| Item                                           | Unit price                         | 1 M requests | 10 M requests |
+| ---------------------------------------------- | ---------------------------------- | -----------: | ------------: |
+| CloudFront HTTPS requests (Japan)              | $0.012 / 10,000                    |        $1.32 |        $13.20 |
+| CloudFront data out to visitors (Japan)        | $0.114 / GB (first 10 TB)          |        $0.51 |         $5.13 |
+| CloudFront data to origin (Japan)              | $0.060 / GB                        |        $0.06 |         $0.60 |
+| API Gateway HTTP API                           | $1.29 / million (first 300 M)      |        $1.29 |        $12.90 |
+| Lambda requests                                | $0.20 / million                    |        $0.20 |         $2.00 |
+| Lambda duration (arm64)                        | $0.0000133334 / GB-second          |        $0.67 |         $6.67 |
+| DynamoDB on-demand reads                       | $0.1425 / million RRU              |        $0.29 |         $2.85 |
+| DynamoDB on-demand writes                      | $0.715 / million WRU               |        $5.72 |        $57.20 |
+| DynamoDB storage                               | $0.285 / GB-month                  |        $4.28 |        $42.75 |
+| DynamoDB point-in-time recovery                | $0.228 / GB-month                  |        $3.42 |        $34.20 |
+| CloudWatch Logs ingestion                      | $0.76 / GB                         |        $0.30 |         $3.04 |
+| CloudWatch Logs storage                        | $0.033 / GB-month                  |        $0.01 |         $0.13 |
+| **Total**                                      |                                    |   **$18.07** |   **$180.67** |
+| WAF (`enable_waf`, on by default for `production`): web ACL + 1 rule + requests | $5 + $1 per month, $0.60 / million requests | +$6.66 | +$12.60 |
+
+Arithmetic, 1 M column: 1.1 M edge requests × $0.012 / 10,000; 4.5 GB × $0.114; 1 GB × $0.060; 1 M × $1.29 / M; 1 M × $0.20 / M; 1 M × 0.05 s × 1 GB × $0.0000133334; 2 M RRU × $0.1425 / M; 8 M WRU × $0.715 / M; 15 GB × $0.285; 15 GB × $0.228; 0.4 GB × $0.76; 0.4 GB × $0.033. The 10 M column multiplies every row by ten.
+
+- **Free tiers listed in the price list, not subtracted:** DynamoDB storage, first 25 GB-month; CloudFront Functions, first 2,000,000 executions.
+- **Charged while idle (`always_billed`):** table storage and its point-in-time recovery, the bucket's files and retained earlier versions, stored logs, and the web ACL ($6 per month) when the module creates it: by default for a `production` environment, unless `waf_policy_id` attaches an existing one. Everything else is charged per use.
+- **What the spend ceilings (`SEC-37`) amount to**, for a whole month at the defaults: the API stage lets through at most 50 requests per second, 131.4 million requests a month — API Gateway $169.51, Lambda requests $26.28, Lambda duration $87.60 at 50 ms each, CloudFront requests $157.68. The table serves at most 400 read and 400 write request units per second — at most $751.61 for writes and $149.80 for reads a month. Stored data and logs grow on top of that. Requests for static files and CloudFront data transfer have **no ceiling** unless `enable_waf` limits each client address.
+- Sources: AWS Price List API offer files for [Lambda](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSLambda/current/ap-northeast-1/index.json), [API Gateway](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonApiGateway/current/ap-northeast-1/index.json), [DynamoDB](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonDynamoDB/current/ap-northeast-1/index.json), [CloudWatch](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/current/ap-northeast-1/index.json), [WAF](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/awswaf/current/ap-northeast-1/index.json) and [CloudFront](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudFront/current/index.json); human-readable pages: [Lambda](https://aws.amazon.com/lambda/pricing/), [API Gateway](https://aws.amazon.com/api-gateway/pricing/), [DynamoDB](https://aws.amazon.com/dynamodb/pricing/on-demand/), [CloudFront](https://aws.amazon.com/cloudfront/pricing/), [CloudWatch](https://aws.amazon.com/cloudwatch/pricing/), [WAF](https://aws.amazon.com/waf/pricing/).
+
+### Google Cloud (`asia-northeast1`, Tokyo)
+
+| Item                                           | Unit price                              | 1 M requests | 10 M requests |
+| ---------------------------------------------- | --------------------------------------- | -----------: | ------------: |
+| Cloud Run requests                             | $0.40 / million                         |        $0.44 |         $4.40 |
+| Cloud Run CPU (request-based billing)          | $0.000024 / vCPU-second                 |        $2.64 |        $26.40 |
+| Cloud Run memory                               | $0.0000025 / GiB-second                 |        $0.28 |         $2.75 |
+| Firestore document reads                       | $0.038 / 100,000                        |        $0.76 |         $7.60 |
+| Firestore document writes                      | $0.115 / 100,000                        |        $9.20 |        $92.00 |
+| Firestore expiry (TTL) deletes                 | $0.013 / 100,000                        |        $0.39 |         $3.90 |
+| Firestore stored data                          | $0.115 / GiB-month                      |        $1.73 |        $17.25 |
+| Firestore point-in-time recovery data          | $0.195 / GiB-month                      |        $2.93 |        $29.25 |
+| Internet data transfer out (Premium Tier, to Asia) | $0.12 / GiB (first 1 TiB)           |        $0.54 |         $5.40 |
+| Cloud Logging                                  | $0.50 / GiB (includes 30 days of storage) |      $0.20 |         $2.00 |
+| Secret Manager, 4 active versions              | $0.000082192 / version-hour             |        $0.24 |         $0.24 |
+| Artifact Registry, 1 GiB of images             | $0.000136986 / GiB-hour                 |        $0.10 |         $0.10 |
+| **Total without edge**                         |                                         |   **$19.45** |   **$191.29** |
+| Edge (`enable_edge`): forwarding rules         | $0.025 / hour for the first 5           |      +$18.25 |       +$18.25 |
+| Edge: load balancer data processing (Tokyo)    | $0.012 / GiB in and out                 |       +$0.07 |        +$0.66 |
+| Edge: Cloud CDN cache lookups                  | $0.0075 / 10,000                        |       +$0.08 |        +$0.75 |
+| Cloud Armor (`enable_waf`, on by default for `production` with the edge): policy + 2 rules + requests | $0.006849315 / policy-hour, $0.001369863 / rule-hour, $0.75 / million | +$7.82 | +$15.25 |
+
+Arithmetic, 1 M column: 1.1 M × $0.40 / M; 1.1 M × 0.1 s × 1 vCPU × $0.000024; 1.1 M × 0.1 s × 1 GiB × $0.0000025; 2 M ÷ 100,000 × $0.038; 8 M ÷ 100,000 × $0.115; 3 M ÷ 100,000 × $0.013; 15 GiB × $0.115; 15 GiB × $0.195; 4.5 GiB × $0.12; 0.4 GiB × $0.50; 4 × $0.000082192 × 730; 1 × $0.000136986 × 730. Edge: $0.025 × 730; 5.5 GiB × $0.012; 0.1 M ÷ 10,000 × $0.0075. Cloud Armor: $0.006849315 × 730 + 2 × $0.001369863 × 730 + 1.1 M × $0.75 / M. With the edge, static files leave from the CDN cache at $0.09 / GiB instead of $0.12 and most of them no longer reach Cloud Run; the table keeps the higher rate and the 1.1 M container requests. Each total is the sum of the rounded rows above it.
+
+- **Free tiers listed on the price pages, not subtracted:** Cloud Run 180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests per month (based on us-central1 prices); Firestore 50,000 reads, 20,000 writes, 20,000 deletes per day and 1 GiB of storage for one database per project; Cloud Logging 50 GiB per project per month; Secret Manager 6 active versions and 10,000 access operations per month; Artifact Registry 0.5 GiB.
+- **Charged while idle (`always_billed`):** Firestore storage, index entries and recovery history; active secret versions; stored logs and images; with the edge, the forwarding rules ($18.25 per month); with Cloud Armor, the policy and its rules ($7.00 per month). Cloud Run scales to zero. A static IP address attached to a forwarding rule is not charged.
+- **What the spend ceilings (`SEC-37`) amount to:** compute is bounded by `max_instances` (10) × 1 vCPU × 1 GiB — at most $630.72 for CPU and $65.70 for memory in a month of continuous load. **Firestore has no operator-set ceiling**, and Cloud Run requests are bounded only by what 10 instances × 40 concurrent requests can serve. As a yardstick, every 100 requests per second sustained for a month (262.8 million requests) adds about $115.63 for Cloud Run requests (289.08 million container requests with the static files), $199.73 for document reads, $2,417.76 for document writes and $102.49 for expiry deletes under the assumptions above. Set a billing budget alert on the project.
+- Sources: [Cloud Run](https://cloud.google.com/run/pricing), [Firestore](https://cloud.google.com/firestore/pricing) (Standard edition, the provider's default), [Network and load balancing](https://cloud.google.com/vpc/network-pricing), [Cloud CDN](https://cloud.google.com/cdn/pricing), [Cloud Armor](https://cloud.google.com/armor/pricing), [Secret Manager](https://cloud.google.com/secret-manager/pricing), [Artifact Registry](https://cloud.google.com/artifact-registry/pricing), [Cloud Logging](https://cloud.google.com/stackdriver/pricing).
+
+### Azure (`japaneast`)
+
+| Item                                                | Unit price                         | 1 M requests | 10 M requests |
+| --------------------------------------------------- | ---------------------------------- | -----------: | ------------: |
+| Container Apps vCPU, one replica (0.5 vCPU) all month | $0.000024 / vCPU-second (active) |       $31.54 |        $31.54 |
+| Container Apps memory, one replica (1 GiB) all month | $0.000003 / GiB-second            |        $7.88 |         $7.88 |
+| Container Apps requests                             | $0.40 / million                    |        $0.44 |         $4.40 |
+| Cosmos DB serverless request units                  | $0.285 / million RU                |       $14.82 |       $148.20 |
+| Cosmos DB stored data                               | $0.2825 / GB-month                 |        $4.24 |        $42.38 |
+| Cosmos DB continuous backup, 7 days                 | $0                                 |        $0.00 |         $0.00 |
+| Log Analytics ingestion                             | $3.34 / GB                         |        $1.34 |        $13.36 |
+| Key Vault operations (about 10,000)                 | $0.03 / 10,000                     |        $0.03 |         $0.03 |
+| Container Registry Basic                            | $0.1666 / day                      |        $5.07 |         $5.07 |
+| Container Registry storage, 1 GB                    | $0.10 / GB-month                   |        $0.10 |         $0.10 |
+| Internet data transfer out                          | $0.12 / GB (after the first 100 GB) |       $0.54 |         $5.40 |
+| **Total without edge**                              |                                    |   **$66.00** |   **$258.36** |
+| Edge (`enable_edge`): Front Door Standard base fee  | $35 / month                        |      +$35.00 |       +$35.00 |
+| Edge: Front Door requests (Zone 2, Asia Pacific including Japan) | $0.0108 / 10,000 (first 250 M) | +$1.19 |    +$11.88 |
+| Edge: Front Door data out to visitors (Zone 2)      | $0.115 / GB (first 10 TB)          |       +$0.52 |        +$5.18 |
+| Edge: Front Door data to origin (Zone 2)            | $0.06 / GB                         |       +$0.06 |        +$0.60 |
+| WAF policy (`enable_waf`, on by default for `production` with the edge) | could not be confirmed (see below) |            — |             — |
+
+Arithmetic, 1 M column: 2,628,000 s × 0.5 vCPU × $0.000024; 2,628,000 s × 1 GiB × $0.000003; 1.1 M × $0.40 / M; 52 M RU × $0.285 / M; 15 GB × $0.2825; 0.4 GB × $3.34; 1 × $0.03; $0.1666 × 30.42 days; 1 GB × $0.10; 4.5 GB × $0.12. Edge: $35; 1.1 M ÷ 10,000 × $0.0108; 4.5 GB × $0.115; 1 GB × $0.06. The edge rows are added on top of the direct data transfer row and the 1.1 M container requests, which is conservative. Each total is the sum of the rounded rows above it.
+
+- **Why one replica all month:** the app scales to zero only after a quiet period, and at these traffic levels (0.4 and 3.9 requests per second on average) a replica is assumed to run all month at the active rate. If it is idle most of the time, the idle rate of $0.000003 / vCPU-second applies instead ($3.94 for the vCPU of one replica in a month). With long gaps between requests it scales to zero and costs nothing for compute.
+- **Free tiers, not subtracted:** Container Apps 180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests per subscription per month; Log Analytics first 5 GB of ingestion per month and 31 days of retention (the default `log_retention_days` of 30 stays within it); internet data transfer, first 100 GB per month.
+- **Charged while idle (`always_billed`):** Cosmos DB stored data, Log Analytics data, Key Vault operations, the container registry ($5.07 per month) and, with the edge, the Front Door base fee ($35 per month) and the WAF policy. The app scales to zero.
+- **What the spend ceilings (`SEC-37`) amount to:** compute is bounded by `max_instances` (10) replicas — at most $315.36 for vCPU and $78.84 for memory in a month of continuous load at 1024 MB. **Cosmos DB serverless has no operator-set ceiling**, and Log Analytics ingestion has none either. As a yardstick, every 100 requests per second sustained for a month (262.8 million requests) adds about $115.63 for Container Apps requests (289.08 million with the static files) and $3,894.70 for Cosmos DB request units under the assumptions above (plus $283.82 for Front Door requests with the edge). Set a budget alert on the resource group.
+- **Could not be confirmed:** the price of a WAF policy attached to Front Door **Standard**. The Azure WAF page lists prices for Front Door (classic) and says WAF is included in Front Door Premium, but states nothing for Standard; check the [Azure pricing calculator](https://azure.microsoft.com/en-us/pricing/calculator/) before enabling `enable_waf`. Data transfer from the app to Front Door was not priced.
+- Sources: [Azure Retail Prices API](https://prices.azure.com/api/retail/prices) (filtered by service and `japaneast`), and the pages for [Container Apps](https://azure.microsoft.com/en-us/pricing/details/container-apps/), [Cosmos DB](https://azure.microsoft.com/en-us/pricing/details/cosmos-db/serverless/), [Front Door](https://azure.microsoft.com/en-us/pricing/details/frontdoor/), [Web Application Firewall](https://azure.microsoft.com/en-us/pricing/details/web-application-firewall/), [Azure Monitor](https://azure.microsoft.com/en-us/pricing/details/monitor/), [Key Vault](https://azure.microsoft.com/en-us/pricing/details/key-vault/), [Container Registry](https://azure.microsoft.com/en-us/pricing/details/container-registry/), [Bandwidth](https://azure.microsoft.com/en-us/pricing/details/bandwidth/).
+
+### Local
+
+Running Ayumi on your own machine has no cloud cost.
+
+## Development
+
+The repository is a pnpm workspace (Node.js 24, TypeScript strict, ES modules). [AGENTS.md](AGENTS.md) is the guide for people and coding agents who change it.
+
+| Gate                                       | Command                                                                                              |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| Install                                    | `pnpm install --frozen-lockfile`                                                                     |
+| Build (packages, then `build/`)            | `pnpm build`                                                                                         |
+| Lint (ESLint and the source rules)         | `pnpm lint`                                                                                          |
+| Type check                                 | `pnpm typecheck`                                                                                     |
+| Unit tests (Vitest)                        | `pnpm test`                                                                                          |
+| End-to-end tests (Playwright; builds first) | `pnpm e2e` (first time: `pnpm --filter @ayumi-cx/e2e exec playwright install chromium`)             |
+| Native client tests (XCTest, JUnit, `flutter test`) | `pnpm test:native`                                                                          |
+| Formatting                                 | `pnpm format:check` / `pnpm format`                                                                  |
+| Source rules only                          | `node scripts/check-source-rules.mjs`                                                                |
+| Conformance vectors unchanged              | `pnpm conformance:check`                                                                             |
+| Terraform, per cloud                       | `terraform -chdir=infra/<cloud> fmt -check -recursive`, `init -backend=false`, `validate`, `test`    |
+
+A change is complete only when build, lint, type check, unit tests and end-to-end tests pass locally, together with `pnpm test:native` when it touches a native client or the CLI's generators. The source rules forbid names of, or comparisons with, existing commercial products anywhere in the repository, unfinished markers, and money amounts outside the two README files. Behavior changes start in `SPEC.md`.
+
+## Reporting a security issue
+
+Please do not report security issues in public issues. Report them privately through [GitHub's private vulnerability reporting](https://github.com/shin-yahoojp/ayumi-cx/security/advisories/new), with the affected version, the steps to reproduce and the impact you expect.
+
+## License
+
+[MIT License](LICENSE). Copyright (c) 2026 The Ayumi Authors.

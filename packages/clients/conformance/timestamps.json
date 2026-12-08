@@ -1,0 +1,65 @@
+[
+  {
+    "name": "epoch",
+    "input": {
+      "epochMs": 0
+    },
+    "expected": "1970-01-01T00:00:00.000Z"
+  },
+  {
+    "name": "one millisecond",
+    "input": {
+      "epochMs": 1
+    },
+    "expected": "1970-01-01T00:00:00.001Z"
+  },
+  {
+    "name": "single-digit fields are padded",
+    "input": {
+      "epochMs": 1767323045006
+    },
+    "expected": "2026-01-02T03:04:05.006Z"
+  },
+  {
+    "name": "milliseconds are padded to three digits",
+    "input": {
+      "epochMs": 1796117400040
+    },
+    "expected": "2026-12-01T09:30:00.040Z"
+  },
+  {
+    "name": "whole second",
+    "input": {
+      "epochMs": 1796117400000
+    },
+    "expected": "2026-12-01T09:30:00.000Z"
+  },
+  {
+    "name": "last millisecond of a year",
+    "input": {
+      "epochMs": 1798761599999
+    },
+    "expected": "2026-12-31T23:59:59.999Z"
+  },
+  {
+    "name": "leap day",
+    "input": {
+      "epochMs": 1835438400000
+    },
+    "expected": "2028-02-29T12:00:00.000Z"
+  },
+  {
+    "name": "after the 32-bit limit",
+    "input": {
+      "epochMs": 2223331200001
+    },
+    "expected": "2040-06-15T00:00:00.001Z"
+  },
+  {
+    "name": "thirteen-digit boundary",
+    "input": {
+      "epochMs": 1000000000000
+    },
+    "expected": "2001-09-09T01:46:40.000Z"
+  }
+]

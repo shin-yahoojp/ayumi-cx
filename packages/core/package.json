@@ -1,0 +1,31 @@
+{
+  "name": "@ayumi-cx/core",
+  "version": "0.1.0",
+  "description": "Ayumi domain model, delivery rule engine, experiment allocation, HTML/CSS sanitizer and privacy utilities. Cloud-agnostic, pure TypeScript.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "import": "./dist/node/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "parse5": "^8.1.1",
+    "zod": "^4.6.7"
+  }
+}

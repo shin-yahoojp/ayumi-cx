@@ -1,0 +1,867 @@
+[
+  {
+    "name": "batch: an empty queue",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": []
+    },
+    "expected": {
+      "expired": [],
+      "take": 0
+    }
+  },
+  {
+    "name": "batch: one event",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        }
+      ]
+    },
+    "expected": {
+      "expired": [],
+      "take": 1
+    }
+  },
+  {
+    "name": "batch: twenty events",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        }
+      ]
+    },
+    "expected": {
+      "expired": [],
+      "take": 20
+    }
+  },
+  {
+    "name": "batch: twenty-one events",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        }
+      ]
+    },
+    "expected": {
+      "expired": [],
+      "take": 20
+    }
+  },
+  {
+    "name": "batch: a batch ends before another visitor",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "b",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "b",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        }
+      ]
+    },
+    "expected": {
+      "expired": [],
+      "take": 3
+    }
+  },
+  {
+    "name": "batch: a single event of an earlier visitor",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117395000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "b",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "b",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "b",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "b",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        }
+      ]
+    },
+    "expected": {
+      "expired": [],
+      "take": 1
+    }
+  },
+  {
+    "name": "batch: the size limit ends a batch",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399999,
+          "bytes": 30000
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399999,
+          "bytes": 30000
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399999,
+          "bytes": 2000
+        }
+      ]
+    },
+    "expected": {
+      "expired": [],
+      "take": 2
+    }
+  },
+  {
+    "name": "batch: exactly the size limit",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399999,
+          "bytes": 30000
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399999,
+          "bytes": 31440
+        }
+      ]
+    },
+    "expected": {
+      "expired": [],
+      "take": 2
+    }
+  },
+  {
+    "name": "batch: one byte above the size limit",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399999,
+          "bytes": 30000
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399999,
+          "bytes": 31441
+        }
+      ]
+    },
+    "expected": {
+      "expired": [],
+      "take": 1
+    }
+  },
+  {
+    "name": "batch: an oversized event travels alone",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399999,
+          "bytes": 100000
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399999,
+          "bytes": 10
+        }
+      ]
+    },
+    "expected": {
+      "expired": [],
+      "take": 1
+    }
+  },
+  {
+    "name": "batch: an oversized event after a small one",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399999,
+          "bytes": 10
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399999,
+          "bytes": 100000
+        }
+      ]
+    },
+    "expected": {
+      "expired": [],
+      "take": 1
+    }
+  },
+  {
+    "name": "batch: an expired event at the head",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1795426200000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        }
+      ]
+    },
+    "expected": {
+      "expired": [
+        0
+      ],
+      "take": 2
+    }
+  },
+  {
+    "name": "batch: an expired event in the middle",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1795426200000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399500,
+          "bytes": 400
+        }
+      ]
+    },
+    "expected": {
+      "expired": [
+        1
+      ],
+      "take": 2
+    }
+  },
+  {
+    "name": "batch: exactly seven days old is kept",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1795512600000,
+          "bytes": 400
+        }
+      ]
+    },
+    "expected": {
+      "expired": [],
+      "take": 1
+    }
+  },
+  {
+    "name": "batch: one millisecond older than seven days",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1795512599999,
+          "bytes": 400
+        }
+      ]
+    },
+    "expected": {
+      "expired": [
+        0
+      ],
+      "take": 0
+    }
+  },
+  {
+    "name": "batch: everything expired",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1795339800000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "b",
+          "createdAtMs": 1795426200000,
+          "bytes": 400
+        }
+      ]
+    },
+    "expected": {
+      "expired": [
+        0,
+        1
+      ],
+      "take": 0
+    }
+  },
+  {
+    "name": "batch: an expired event of another visitor does not end the batch",
+    "input": {
+      "kind": "batch",
+      "nowMs": 1796117400000,
+      "queue": [
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "b",
+          "createdAtMs": 1795426200000,
+          "bytes": 400
+        },
+        {
+          "visitorId": "a",
+          "createdAtMs": 1796117399500,
+          "bytes": 400
+        }
+      ]
+    },
+    "expected": {
+      "expired": [
+        1
+      ],
+      "take": 2
+    }
+  },
+  {
+    "name": "overflow: the oldest ordinary event goes first",
+    "input": {
+      "kind": "overflow",
+      "queue": [
+        "page_view",
+        "custom",
+        "page_leave"
+      ]
+    },
+    "expected": 0
+  },
+  {
+    "name": "overflow: campaign events and user_link are kept",
+    "input": {
+      "kind": "overflow",
+      "queue": [
+        "campaign_impression",
+        "user_link",
+        "page_view",
+        "custom"
+      ]
+    },
+    "expected": 2
+  },
+  {
+    "name": "overflow: user_link at the head is kept",
+    "input": {
+      "kind": "overflow",
+      "queue": [
+        "user_link",
+        "campaign_click",
+        "custom",
+        "page_view"
+      ]
+    },
+    "expected": 2
+  },
+  {
+    "name": "overflow: session_start is an ordinary event",
+    "input": {
+      "kind": "overflow",
+      "queue": [
+        "campaign_dismiss",
+        "session_start",
+        "custom"
+      ]
+    },
+    "expected": 1
+  },
+  {
+    "name": "overflow: only protected events: the oldest goes",
+    "input": {
+      "kind": "overflow",
+      "queue": [
+        "campaign_exposure",
+        "user_link",
+        "campaign_click"
+      ]
+    },
+    "expected": 0
+  },
+  {
+    "name": "status: 0",
+    "input": {
+      "kind": "status",
+      "status": 0
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 100",
+    "input": {
+      "kind": "status",
+      "status": 100
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 199",
+    "input": {
+      "kind": "status",
+      "status": 199
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 200",
+    "input": {
+      "kind": "status",
+      "status": 200
+    },
+    "expected": "remove"
+  },
+  {
+    "name": "status: 204",
+    "input": {
+      "kind": "status",
+      "status": 204
+    },
+    "expected": "remove"
+  },
+  {
+    "name": "status: 299",
+    "input": {
+      "kind": "status",
+      "status": 299
+    },
+    "expected": "remove"
+  },
+  {
+    "name": "status: 300",
+    "input": {
+      "kind": "status",
+      "status": 300
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 301",
+    "input": {
+      "kind": "status",
+      "status": 301
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 307",
+    "input": {
+      "kind": "status",
+      "status": 307
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 308",
+    "input": {
+      "kind": "status",
+      "status": 308
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 400",
+    "input": {
+      "kind": "status",
+      "status": 400
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 401",
+    "input": {
+      "kind": "status",
+      "status": 401
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 403",
+    "input": {
+      "kind": "status",
+      "status": 403
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 404",
+    "input": {
+      "kind": "status",
+      "status": 404
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 408",
+    "input": {
+      "kind": "status",
+      "status": 408
+    },
+    "expected": "retry"
+  },
+  {
+    "name": "status: 413",
+    "input": {
+      "kind": "status",
+      "status": 413
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 415",
+    "input": {
+      "kind": "status",
+      "status": 415
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 429",
+    "input": {
+      "kind": "status",
+      "status": 429
+    },
+    "expected": "retry"
+  },
+  {
+    "name": "status: 499",
+    "input": {
+      "kind": "status",
+      "status": 499
+    },
+    "expected": "drop"
+  },
+  {
+    "name": "status: 500",
+    "input": {
+      "kind": "status",
+      "status": 500
+    },
+    "expected": "retry"
+  },
+  {
+    "name": "status: 502",
+    "input": {
+      "kind": "status",
+      "status": 502
+    },
+    "expected": "retry"
+  },
+  {
+    "name": "status: 503",
+    "input": {
+      "kind": "status",
+      "status": 503
+    },
+    "expected": "retry"
+  },
+  {
+    "name": "status: 599",
+    "input": {
+      "kind": "status",
+      "status": 599
+    },
+    "expected": "retry"
+  },
+  {
+    "name": "status: 600",
+    "input": {
+      "kind": "status",
+      "status": 600
+    },
+    "expected": "drop"
+  }
+]

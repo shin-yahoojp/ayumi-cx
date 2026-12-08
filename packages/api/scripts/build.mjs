@@ -1,0 +1,63 @@
+import { mkdir, rm, stat } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
+
+const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+const distRoot = join(packageRoot, 'dist')
+
+const RUNTIME_RESOLVED = ['@google-cloud/firestore']
+const OTHER_CLOUD_SDKS = ['@google-cloud/*', '@azure/*', 'google-gax', '@grpc/*']
+
+const REQUIRE_SHIM = [
+  "import { createRequire as __ayumiCreateRequire } from 'node:module';",
+  'const require = __ayumiCreateRequire(import.meta.url);',
+].join('\n')
+
+const bundles = [
+  { name: 'server', entry: 'src/entry/node.ts', external: RUNTIME_RESOLVED },
+  { name: 'lambda', entry: 'src/entry/lambda.ts', external: OTHER_CLOUD_SDKS },
+]
+
+async function bundle({ name, entry, external }) {
+  const outfile = join(distRoot, name, 'index.mjs')
+  await mkdir(dirname(outfile), { recursive: true })
+  const result = await build({
+    absWorkingDir: packageRoot,
+    entryPoints: [entry],
+    outfile,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node24',
+    minify: true,
+    keepNames: true,
+    sourcemap: false,
+    legalComments: 'none',
+    external,
+    banner: { js: REQUIRE_SHIM },
+    conditions: ['node', 'import'],
+    mainFields: ['module', 'main'],
+    logLevel: 'warning',
+    metafile: true,
+  })
+  const { size } = await stat(outfile)
+  const inputs = Object.keys(result.metafile.inputs)
+  return { name, outfile, size, inputs }
+}
+
+function assertSeparation(results) {
+  const lambda = results.find((entry) => entry.name === 'lambda')
+  const leaked = lambda.inputs.filter((input) =>
+    /node_modules\/(?:\.pnpm\/)?(?:@google-cloud|@azure)/.test(input),
+  )
+  if (leaked.length > 0) throw new Error(`the Lambda bundle contains another cloud's SDK: ${leaked[0]}`)
+}
+
+await rm(distRoot, { recursive: true, force: true })
+const results = []
+for (const entry of bundles) results.push(await bundle(entry))
+assertSeparation(results)
+for (const { name, size } of results) {
+  process.stdout.write(`build: dist/${name}/index.mjs ${String(size)} bytes\n`)
+}

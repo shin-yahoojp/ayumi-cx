@@ -1,0 +1,925 @@
+[
+  {
+    "name": "exists: present",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "exists"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "exists: present with an empty string",
+    "input": {
+      "conditions": [
+        {
+          "property": "note",
+          "operator": "exists"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "exists: absent",
+    "input": {
+      "conditions": [
+        {
+          "property": "missing",
+          "operator": "exists"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "not_exists: absent",
+    "input": {
+      "conditions": [
+        {
+          "property": "missing",
+          "operator": "not_exists"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "not_exists: present",
+    "input": {
+      "conditions": [
+        {
+          "property": "trial",
+          "operator": "not_exists"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "eq: same string",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "eq",
+          "value": "pro"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "eq: different case",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "eq",
+          "value": "Pro"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "eq: number equals number",
+    "input": {
+      "conditions": [
+        {
+          "property": "seats",
+          "operator": "eq",
+          "value": 3
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "eq: number never equals a numeric string",
+    "input": {
+      "conditions": [
+        {
+          "property": "seats",
+          "operator": "eq",
+          "value": "3"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "eq: numeric string never equals a number",
+    "input": {
+      "conditions": [
+        {
+          "property": "text3",
+          "operator": "eq",
+          "value": 3
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "eq: boolean",
+    "input": {
+      "conditions": [
+        {
+          "property": "trial",
+          "operator": "eq",
+          "value": false
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "eq: boolean is not the number zero",
+    "input": {
+      "conditions": [
+        {
+          "property": "trial",
+          "operator": "eq",
+          "value": 0
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "eq: zero is not false",
+    "input": {
+      "conditions": [
+        {
+          "property": "zero",
+          "operator": "eq",
+          "value": false
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "eq: absent property",
+    "input": {
+      "conditions": [
+        {
+          "property": "missing",
+          "operator": "eq",
+          "value": "x"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "eq: no value",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "eq"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "neq: different value",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "neq",
+          "value": "free"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "neq: same value",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "neq",
+          "value": "pro"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "neq: different type",
+    "input": {
+      "conditions": [
+        {
+          "property": "seats",
+          "operator": "neq",
+          "value": "3"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "neq: absent property",
+    "input": {
+      "conditions": [
+        {
+          "property": "missing",
+          "operator": "neq",
+          "value": "x"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "neq: no value",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "neq"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "gt: greater",
+    "input": {
+      "conditions": [
+        {
+          "property": "seats",
+          "operator": "gt",
+          "value": 2
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "gt: equal",
+    "input": {
+      "conditions": [
+        {
+          "property": "seats",
+          "operator": "gt",
+          "value": 3
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "gte: equal",
+    "input": {
+      "conditions": [
+        {
+          "property": "seats",
+          "operator": "gte",
+          "value": 3
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "lt: fraction against integer",
+    "input": {
+      "conditions": [
+        {
+          "property": "price",
+          "operator": "lt",
+          "value": 20
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "lte: equal fraction",
+    "input": {
+      "conditions": [
+        {
+          "property": "price",
+          "operator": "lte",
+          "value": 19.5
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "lt: equal",
+    "input": {
+      "conditions": [
+        {
+          "property": "price",
+          "operator": "lt",
+          "value": 19.5
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "gt: string property is never greater",
+    "input": {
+      "conditions": [
+        {
+          "property": "text3",
+          "operator": "gt",
+          "value": 1
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "gt: string value",
+    "input": {
+      "conditions": [
+        {
+          "property": "seats",
+          "operator": "gt",
+          "value": "1"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "gt: boolean property",
+    "input": {
+      "conditions": [
+        {
+          "property": "trial",
+          "operator": "gte",
+          "value": 0
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "gt: absent property",
+    "input": {
+      "conditions": [
+        {
+          "property": "missing",
+          "operator": "gt",
+          "value": 0
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "lt: no value",
+    "input": {
+      "conditions": [
+        {
+          "property": "seats",
+          "operator": "lt"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "contains: substring",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "contains",
+          "value": "ro"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "contains: case-sensitive",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "contains",
+          "value": "RO"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "contains: empty value is contained in every string",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "contains",
+          "value": ""
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "contains: empty value in an empty string",
+    "input": {
+      "conditions": [
+        {
+          "property": "note",
+          "operator": "contains",
+          "value": ""
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "contains: number property",
+    "input": {
+      "conditions": [
+        {
+          "property": "seats",
+          "operator": "contains",
+          "value": "3"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "contains: number value",
+    "input": {
+      "conditions": [
+        {
+          "property": "text3",
+          "operator": "contains",
+          "value": 3
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "contains: absent property",
+    "input": {
+      "conditions": [
+        {
+          "property": "missing",
+          "operator": "contains",
+          "value": "x"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "no conditions",
+    "input": {
+      "conditions": [],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "all conditions hold",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "eq",
+          "value": "pro"
+        },
+        {
+          "property": "seats",
+          "operator": "gte",
+          "value": 3
+        },
+        {
+          "property": "missing",
+          "operator": "not_exists"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "one of several conditions fails",
+    "input": {
+      "conditions": [
+        {
+          "property": "plan",
+          "operator": "eq",
+          "value": "pro"
+        },
+        {
+          "property": "seats",
+          "operator": "gt",
+          "value": 3
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "a property named like an inherited member is absent",
+    "input": {
+      "conditions": [
+        {
+          "property": "toString",
+          "operator": "exists"
+        }
+      ],
+      "properties": {
+        "plan": "pro",
+        "seats": 3,
+        "price": 19.5,
+        "trial": false,
+        "note": "",
+        "zero": 0,
+        "text3": "3"
+      }
+    },
+    "expected": false
+  }
+]

@@ -1,0 +1,314 @@
+[
+  {
+    "name": "plain page",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/products/shoes"
+    },
+    "expected": "https://shop.example.com/products/shoes"
+  },
+  {
+    "name": "root without a slash",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com"
+    },
+    "expected": "https://shop.example.com/"
+  },
+  {
+    "name": "fragment is removed",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/cart#step-2"
+    },
+    "expected": "https://shop.example.com/cart"
+  },
+  {
+    "name": "credentials are removed",
+    "input": {
+      "kind": "page",
+      "url": "https://alice:secret@shop.example.com/account"
+    },
+    "expected": "https://shop.example.com/account"
+  },
+  {
+    "name": "unlisted query parameters are removed",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/search?q=red+shoes&page=2"
+    },
+    "expected": "https://shop.example.com/search"
+  },
+  {
+    "name": "listed query parameters are kept in order",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/?utm_source=news&token=abc&utm_campaign=spring"
+    },
+    "expected": "https://shop.example.com/?utm_source=news&utm_campaign=spring"
+  },
+  {
+    "name": "a parameter without a value",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/?utm_source&x=1"
+    },
+    "expected": "https://shop.example.com/?utm_source"
+  },
+  {
+    "name": "empty pairs are dropped",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/?&&utm_medium=mail&"
+    },
+    "expected": "https://shop.example.com/?utm_medium=mail"
+  },
+  {
+    "name": "names are compared after decoding",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/?utm%5Fsource=a&UTM_SOURCE=b"
+    },
+    "expected": "https://shop.example.com/?utm%5Fsource=a"
+  },
+  {
+    "name": "a name that cannot be decoded matches nothing",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/?%E0%A4%A=1&utm_term=x"
+    },
+    "expected": "https://shop.example.com/?utm_term=x"
+  },
+  {
+    "name": "a plus sign in a name stays literal",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/?utm+source=a&utm_content=b"
+    },
+    "expected": "https://shop.example.com/?utm_content=b"
+  },
+  {
+    "name": "the raw value is kept as it is",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/?utm_campaign=50%25%20off+now"
+    },
+    "expected": "https://shop.example.com/?utm_campaign=50%25%20off+now"
+  },
+  {
+    "name": "a 32-character hexadecimal segment is hidden",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/reset/0123456789abcdef0123456789ABCDEF/confirm"
+    },
+    "expected": "https://shop.example.com/reset/~/confirm"
+  },
+  {
+    "name": "a 31-character hexadecimal segment is kept",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/o/0123456789abcdef0123456789abcde"
+    },
+    "expected": "https://shop.example.com/o/0123456789abcdef0123456789abcde"
+  },
+  {
+    "name": "a mixed token of 24 characters is hidden",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/invite/Ab3dEf6hIj9kLm2nOp5qRs8t"
+    },
+    "expected": "https://shop.example.com/invite/~"
+  },
+  {
+    "name": "a long lower-case slug is kept",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/blog/a-very-long-article-title-in-lower-case-2026"
+    },
+    "expected": "https://shop.example.com/blog/a-very-long-article-title-in-lower-case-2026"
+  },
+  {
+    "name": "a long token without a digit is kept",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/x/AbcdefGhijklMnopqrStuvwxYz"
+    },
+    "expected": "https://shop.example.com/x/AbcdefGhijklMnopqrStuvwxYz"
+  },
+  {
+    "name": "a 23-character mixed token is kept",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/x/Ab3dEf6hIj9kLm2nOp5qRs8"
+    },
+    "expected": "https://shop.example.com/x/Ab3dEf6hIj9kLm2nOp5qRs8"
+  },
+  {
+    "name": "a UUID segment is hidden",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/reset/550e8400-e29b-41d4-a716-446655440000"
+    },
+    "expected": "https://shop.example.com/reset/~"
+  },
+  {
+    "name": "an upper-case UUID segment is hidden",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/users/550E8400-E29B-41D4-A716-446655440000/orders"
+    },
+    "expected": "https://shop.example.com/users/~/orders"
+  },
+  {
+    "name": "hexadecimal groups of other lengths are kept",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/sku/550e8400-e29b-41d4-a716-44665544"
+    },
+    "expected": "https://shop.example.com/sku/550e8400-e29b-41d4-a716-44665544"
+  },
+  {
+    "name": "a UUID with other text in the segment is kept",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/files/550e8400-e29b-41d4-a716-446655440000.pdf"
+    },
+    "expected": "https://shop.example.com/files/550e8400-e29b-41d4-a716-446655440000.pdf"
+  },
+  {
+    "name": "host and scheme are lower-cased by the parser",
+    "input": {
+      "kind": "page",
+      "url": "HTTPS://Shop.Example.COM/Path"
+    },
+    "expected": "https://shop.example.com/Path"
+  },
+  {
+    "name": "the default port is dropped by the parser",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com:443/a"
+    },
+    "expected": "https://shop.example.com/a"
+  },
+  {
+    "name": "another port is kept",
+    "input": {
+      "kind": "page",
+      "url": "http://localhost:5173/a?utm_source=dev"
+    },
+    "expected": "http://localhost:5173/a?utm_source=dev"
+  },
+  {
+    "name": "dot segments are resolved by the parser",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/a/b/../c/./d"
+    },
+    "expected": "https://shop.example.com/a/c/d"
+  },
+  {
+    "name": "non-ASCII path is percent-encoded by the parser",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/商品/靴"
+    },
+    "expected": "https://shop.example.com/%E5%95%86%E5%93%81/%E9%9D%B4"
+  },
+  {
+    "name": "an over-long query is dropped",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/p?utm_content=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "expected": "https://shop.example.com/p"
+  },
+  {
+    "name": "an over-long path is discarded",
+    "input": {
+      "kind": "page",
+      "url": "https://shop.example.com/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+    },
+    "expected": null
+  },
+  {
+    "name": "a file URL is not measured",
+    "input": {
+      "kind": "page",
+      "url": "file:///Users/someone/page.html"
+    },
+    "expected": null
+  },
+  {
+    "name": "an extension page is not measured",
+    "input": {
+      "kind": "page",
+      "url": "chrome-extension://abcdefghijklmnop/page.html"
+    },
+    "expected": null
+  },
+  {
+    "name": "a relative reference is not a URL",
+    "input": {
+      "kind": "page",
+      "url": "/products/shoes"
+    },
+    "expected": null
+  },
+  {
+    "name": "empty input",
+    "input": {
+      "kind": "page",
+      "url": ""
+    },
+    "expected": null
+  },
+  {
+    "name": "referrer keeps origin and path only",
+    "input": {
+      "kind": "referrer",
+      "url": "https://search.example.org/results?q=private+words#top"
+    },
+    "expected": "https://search.example.org/results"
+  },
+  {
+    "name": "referrer hides a secret segment",
+    "input": {
+      "kind": "referrer",
+      "url": "https://mail.example.org/t/0123456789abcdef0123456789abcdef"
+    },
+    "expected": "https://mail.example.org/t/~"
+  },
+  {
+    "name": "referrer hides a UUID segment",
+    "input": {
+      "kind": "referrer",
+      "url": "https://portal.example.org/u/550e8400-e29b-41d4-a716-446655440000"
+    },
+    "expected": "https://portal.example.org/u/~"
+  },
+  {
+    "name": "referrer with credentials",
+    "input": {
+      "kind": "referrer",
+      "url": "https://bob:pw@portal.example.org/home"
+    },
+    "expected": "https://portal.example.org/home"
+  },
+  {
+    "name": "referrer from an app scheme is omitted",
+    "input": {
+      "kind": "referrer",
+      "url": "android-app://org.example.reader/"
+    },
+    "expected": null
+  },
+  {
+    "name": "empty referrer is omitted",
+    "input": {
+      "kind": "referrer",
+      "url": ""
+    },
+    "expected": null
+  }
+]

@@ -1,0 +1,41 @@
+{
+  "name": "ayumi-cx-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ayumi: first-party behavioral analytics and on-site / in-app engagement that never leaves your own cloud.",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "turbo run build && node scripts/assemble-build.mjs",
+    "assemble": "node scripts/assemble-build.mjs",
+    "conformance": "node scripts/generate-conformance.mjs",
+    "conformance:check": "node scripts/generate-conformance.mjs --check",
+    "lint": "turbo run lint && eslint scripts eslint.config.js && node scripts/check-source-rules.mjs",
+    "rules": "node scripts/check-source-rules.mjs",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "e2e": "pnpm run build && turbo run e2e",
+    "test:native": "node scripts/test-native.mjs",
+    "check": "turbo run build lint typecheck test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "ayumi-cx": "node packages/cli/dist/index.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.4",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "tsx": "^4.23.15",
+    "turbo": "^2.11.13",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,1063 @@
+[
+  {
+    "name": "event name: simple",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "signup"
+    },
+    "expected": {
+      "valid": true
+    }
+  },
+  {
+    "name": "event name: every allowed punctuation",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "cart.item_added:v2-b"
+    },
+    "expected": {
+      "valid": true
+    }
+  },
+  {
+    "name": "event name: one letter",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "a"
+    },
+    "expected": {
+      "valid": true
+    }
+  },
+  {
+    "name": "event name: 64 characters",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "expected": {
+      "valid": true
+    }
+  },
+  {
+    "name": "event name: 65 characters",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "event name: empty",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": ""
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "event name: starts with a digit",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "1signup"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "event name: starts with an underscore",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "_signup"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "event name: contains a space",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "sign up"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "event name: non-ASCII letter",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "café"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "event name: Japanese",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "購入"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "event name: reserved prefix",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "ayumi_internal"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "event name: reserved prefix in another case",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "AyUmI.check"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "event name: reserved word in the middle is fine",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "my_ayumi"
+    },
+    "expected": {
+      "valid": true
+    }
+  },
+  {
+    "name": "event name: trailing line break",
+    "scope": "all",
+    "input": {
+      "kind": "eventName",
+      "value": "signup\n"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "properties: empty",
+    "scope": "all",
+    "input": {
+      "kind": "properties",
+      "value": {}
+    },
+    "expected": {
+      "valid": true,
+      "value": {}
+    }
+  },
+  {
+    "name": "properties: every scalar type",
+    "scope": "all",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "plan": "pro",
+        "seats": 3,
+        "ratio": 0.25,
+        "trial": false
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "plan": "pro",
+        "seats": 3,
+        "ratio": 0.25,
+        "trial": false
+      }
+    }
+  },
+  {
+    "name": "properties: nested object",
+    "scope": "all",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "item": {
+          "id": 1
+        }
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "properties: array",
+    "scope": "all",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "tags": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "properties: null is treated as absent",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "plan": "pro",
+        "coupon": null
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "plan": "pro"
+      }
+    }
+  },
+  {
+    "name": "properties: key with a hyphen",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "plan-name": "pro"
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "properties: key starting with a digit",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "1st": true
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "properties: key starting with an underscore",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "_internal": 1
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "_internal": 1
+      }
+    }
+  },
+  {
+    "name": "properties: 64-character key",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "keeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 1
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "keeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 1
+      }
+    }
+  },
+  {
+    "name": "properties: 65-character key",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "keeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 1
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "properties: key named constructor",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "constructor": "x"
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "properties: key named prototype",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "prototype": "x"
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "properties: string of 1024 units",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    }
+  },
+  {
+    "name": "properties: string of 1025 units",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "properties: 32 keys",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "k0": 0,
+        "k1": 1,
+        "k2": 2,
+        "k3": 3,
+        "k4": 4,
+        "k5": 5,
+        "k6": 6,
+        "k7": 7,
+        "k8": 8,
+        "k9": 9,
+        "k10": 10,
+        "k11": 11,
+        "k12": 12,
+        "k13": 13,
+        "k14": 14,
+        "k15": 15,
+        "k16": 16,
+        "k17": 17,
+        "k18": 18,
+        "k19": 19,
+        "k20": 20,
+        "k21": 21,
+        "k22": 22,
+        "k23": 23,
+        "k24": 24,
+        "k25": 25,
+        "k26": 26,
+        "k27": 27,
+        "k28": 28,
+        "k29": 29,
+        "k30": 30,
+        "k31": 31
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "k0": 0,
+        "k1": 1,
+        "k2": 2,
+        "k3": 3,
+        "k4": 4,
+        "k5": 5,
+        "k6": 6,
+        "k7": 7,
+        "k8": 8,
+        "k9": 9,
+        "k10": 10,
+        "k11": 11,
+        "k12": 12,
+        "k13": 13,
+        "k14": 14,
+        "k15": 15,
+        "k16": 16,
+        "k17": 17,
+        "k18": 18,
+        "k19": 19,
+        "k20": 20,
+        "k21": 21,
+        "k22": 22,
+        "k23": 23,
+        "k24": 24,
+        "k25": 25,
+        "k26": 26,
+        "k27": 27,
+        "k28": 28,
+        "k29": 29,
+        "k30": 30,
+        "k31": 31
+      }
+    }
+  },
+  {
+    "name": "properties: 33 keys",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "k0": 0,
+        "k1": 1,
+        "k2": 2,
+        "k3": 3,
+        "k4": 4,
+        "k5": 5,
+        "k6": 6,
+        "k7": 7,
+        "k8": 8,
+        "k9": 9,
+        "k10": 10,
+        "k11": 11,
+        "k12": 12,
+        "k13": 13,
+        "k14": 14,
+        "k15": 15,
+        "k16": 16,
+        "k17": 17,
+        "k18": 18,
+        "k19": 19,
+        "k20": 20,
+        "k21": 21,
+        "k22": 22,
+        "k23": 23,
+        "k24": 24,
+        "k25": 25,
+        "k26": 26,
+        "k27": 27,
+        "k28": 28,
+        "k29": 29,
+        "k30": 30,
+        "k31": 31,
+        "k32": 32
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "properties: 33 keys of which one is null",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "k0": 0,
+        "k1": 1,
+        "k2": 2,
+        "k3": 3,
+        "k4": 4,
+        "k5": 5,
+        "k6": 6,
+        "k7": 7,
+        "k8": 8,
+        "k9": 9,
+        "k10": 10,
+        "k11": 11,
+        "k12": 12,
+        "k13": 13,
+        "k14": 14,
+        "k15": 15,
+        "k16": 16,
+        "k17": 17,
+        "k18": 18,
+        "k19": 19,
+        "k20": 20,
+        "k21": 21,
+        "k22": 22,
+        "k23": 23,
+        "k24": 24,
+        "k25": 25,
+        "k26": 26,
+        "k27": 27,
+        "k28": 28,
+        "k29": 29,
+        "k30": 30,
+        "k31": 31,
+        "extra": null
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "k0": 0,
+        "k1": 1,
+        "k2": 2,
+        "k3": 3,
+        "k4": 4,
+        "k5": 5,
+        "k6": 6,
+        "k7": 7,
+        "k8": 8,
+        "k9": 9,
+        "k10": 10,
+        "k11": 11,
+        "k12": 12,
+        "k13": 13,
+        "k14": 14,
+        "k15": 15,
+        "k16": 16,
+        "k17": 17,
+        "k18": 18,
+        "k19": 19,
+        "k20": 20,
+        "k21": 21,
+        "k22": 22,
+        "k23": 23,
+        "k24": 24,
+        "k25": 25,
+        "k26": 26,
+        "k27": 27,
+        "k28": 28,
+        "k29": 29,
+        "k30": 30,
+        "k31": 31
+      }
+    }
+  },
+  {
+    "name": "properties: largest safe integer",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "n": 9007199254740991
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "n": 9007199254740991
+      }
+    }
+  },
+  {
+    "name": "properties: negative number and zero",
+    "scope": "apps",
+    "input": {
+      "kind": "properties",
+      "value": {
+        "a": -1.5,
+        "b": 0
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "a": -1.5,
+        "b": 0
+      }
+    }
+  },
+  {
+    "name": "profile: scalars",
+    "scope": "all",
+    "input": {
+      "kind": "profile",
+      "value": {
+        "plan": "pro",
+        "age_band": 3,
+        "member": true
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "plan": "pro",
+        "age_band": 3,
+        "member": true
+      }
+    }
+  },
+  {
+    "name": "profile: nested object",
+    "scope": "all",
+    "input": {
+      "kind": "profile",
+      "value": {
+        "address": {
+          "city": "Tokyo"
+        }
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "profile: string of 256 units",
+    "scope": "apps",
+    "input": {
+      "kind": "profile",
+      "value": {
+        "note": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "note": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      }
+    }
+  },
+  {
+    "name": "profile: string of 257 units",
+    "scope": "apps",
+    "input": {
+      "kind": "profile",
+      "value": {
+        "note": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "profile: 50 keys",
+    "scope": "apps",
+    "input": {
+      "kind": "profile",
+      "value": {
+        "p0": "v",
+        "p1": "v",
+        "p2": "v",
+        "p3": "v",
+        "p4": "v",
+        "p5": "v",
+        "p6": "v",
+        "p7": "v",
+        "p8": "v",
+        "p9": "v",
+        "p10": "v",
+        "p11": "v",
+        "p12": "v",
+        "p13": "v",
+        "p14": "v",
+        "p15": "v",
+        "p16": "v",
+        "p17": "v",
+        "p18": "v",
+        "p19": "v",
+        "p20": "v",
+        "p21": "v",
+        "p22": "v",
+        "p23": "v",
+        "p24": "v",
+        "p25": "v",
+        "p26": "v",
+        "p27": "v",
+        "p28": "v",
+        "p29": "v",
+        "p30": "v",
+        "p31": "v",
+        "p32": "v",
+        "p33": "v",
+        "p34": "v",
+        "p35": "v",
+        "p36": "v",
+        "p37": "v",
+        "p38": "v",
+        "p39": "v",
+        "p40": "v",
+        "p41": "v",
+        "p42": "v",
+        "p43": "v",
+        "p44": "v",
+        "p45": "v",
+        "p46": "v",
+        "p47": "v",
+        "p48": "v",
+        "p49": "v"
+      }
+    },
+    "expected": {
+      "valid": true,
+      "value": {
+        "p0": "v",
+        "p1": "v",
+        "p2": "v",
+        "p3": "v",
+        "p4": "v",
+        "p5": "v",
+        "p6": "v",
+        "p7": "v",
+        "p8": "v",
+        "p9": "v",
+        "p10": "v",
+        "p11": "v",
+        "p12": "v",
+        "p13": "v",
+        "p14": "v",
+        "p15": "v",
+        "p16": "v",
+        "p17": "v",
+        "p18": "v",
+        "p19": "v",
+        "p20": "v",
+        "p21": "v",
+        "p22": "v",
+        "p23": "v",
+        "p24": "v",
+        "p25": "v",
+        "p26": "v",
+        "p27": "v",
+        "p28": "v",
+        "p29": "v",
+        "p30": "v",
+        "p31": "v",
+        "p32": "v",
+        "p33": "v",
+        "p34": "v",
+        "p35": "v",
+        "p36": "v",
+        "p37": "v",
+        "p38": "v",
+        "p39": "v",
+        "p40": "v",
+        "p41": "v",
+        "p42": "v",
+        "p43": "v",
+        "p44": "v",
+        "p45": "v",
+        "p46": "v",
+        "p47": "v",
+        "p48": "v",
+        "p49": "v"
+      }
+    }
+  },
+  {
+    "name": "profile: 51 keys",
+    "scope": "apps",
+    "input": {
+      "kind": "profile",
+      "value": {
+        "p0": "v",
+        "p1": "v",
+        "p2": "v",
+        "p3": "v",
+        "p4": "v",
+        "p5": "v",
+        "p6": "v",
+        "p7": "v",
+        "p8": "v",
+        "p9": "v",
+        "p10": "v",
+        "p11": "v",
+        "p12": "v",
+        "p13": "v",
+        "p14": "v",
+        "p15": "v",
+        "p16": "v",
+        "p17": "v",
+        "p18": "v",
+        "p19": "v",
+        "p20": "v",
+        "p21": "v",
+        "p22": "v",
+        "p23": "v",
+        "p24": "v",
+        "p25": "v",
+        "p26": "v",
+        "p27": "v",
+        "p28": "v",
+        "p29": "v",
+        "p30": "v",
+        "p31": "v",
+        "p32": "v",
+        "p33": "v",
+        "p34": "v",
+        "p35": "v",
+        "p36": "v",
+        "p37": "v",
+        "p38": "v",
+        "p39": "v",
+        "p40": "v",
+        "p41": "v",
+        "p42": "v",
+        "p43": "v",
+        "p44": "v",
+        "p45": "v",
+        "p46": "v",
+        "p47": "v",
+        "p48": "v",
+        "p49": "v",
+        "p50": "v"
+      }
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "user id: plain",
+    "scope": "apps",
+    "input": {
+      "kind": "userId",
+      "value": "user-42"
+    },
+    "expected": {
+      "valid": true,
+      "value": "user-42"
+    }
+  },
+  {
+    "name": "user id: surrounding spaces are trimmed",
+    "scope": "apps",
+    "input": {
+      "kind": "userId",
+      "value": "  user-42  "
+    },
+    "expected": {
+      "valid": true,
+      "value": "user-42"
+    }
+  },
+  {
+    "name": "user id: empty after trimming",
+    "scope": "apps",
+    "input": {
+      "kind": "userId",
+      "value": "   "
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "user id: 256 units",
+    "scope": "apps",
+    "input": {
+      "kind": "userId",
+      "value": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+    },
+    "expected": {
+      "valid": true,
+      "value": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+    }
+  },
+  {
+    "name": "user id: 257 units",
+    "scope": "apps",
+    "input": {
+      "kind": "userId",
+      "value": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "user id: control character inside",
+    "scope": "apps",
+    "input": {
+      "kind": "userId",
+      "value": "user\u0007id"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "user id: non-ASCII is allowed",
+    "scope": "apps",
+    "input": {
+      "kind": "userId",
+      "value": "会員-七"
+    },
+    "expected": {
+      "valid": true,
+      "value": "会員-七"
+    }
+  },
+  {
+    "name": "screen name: plain",
+    "scope": "apps",
+    "input": {
+      "kind": "screenName",
+      "value": "Checkout"
+    },
+    "expected": {
+      "valid": true,
+      "value": "Checkout"
+    }
+  },
+  {
+    "name": "screen name: empty",
+    "scope": "apps",
+    "input": {
+      "kind": "screenName",
+      "value": ""
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "screen name: 128 units",
+    "scope": "apps",
+    "input": {
+      "kind": "screenName",
+      "value": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+    },
+    "expected": {
+      "valid": true,
+      "value": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+    }
+  },
+  {
+    "name": "screen name: 129 units are truncated",
+    "scope": "apps",
+    "input": {
+      "kind": "screenName",
+      "value": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+    },
+    "expected": {
+      "valid": true,
+      "value": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+    }
+  },
+  {
+    "name": "screen name: truncation does not split a surrogate pair",
+    "scope": "apps",
+    "input": {
+      "kind": "screenName",
+      "value": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss😀tail"
+    },
+    "expected": {
+      "valid": true,
+      "value": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+    }
+  },
+  {
+    "name": "screen name: a pair that fits is kept",
+    "scope": "apps",
+    "input": {
+      "kind": "screenName",
+      "value": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss😀tail"
+    },
+    "expected": {
+      "valid": true,
+      "value": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss😀"
+    }
+  },
+  {
+    "name": "screen name: control character",
+    "scope": "apps",
+    "input": {
+      "kind": "screenName",
+      "value": "Check\tout"
+    },
+    "expected": {
+      "valid": false
+    }
+  },
+  {
+    "name": "title: short",
+    "scope": "all",
+    "input": {
+      "kind": "title",
+      "value": "Pricing — Example"
+    },
+    "expected": {
+      "valid": true,
+      "value": "Pricing — Example"
+    }
+  },
+  {
+    "name": "title: 256 units",
+    "scope": "all",
+    "input": {
+      "kind": "title",
+      "value": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+    },
+    "expected": {
+      "valid": true,
+      "value": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+    }
+  },
+  {
+    "name": "title: 300 units are truncated",
+    "scope": "all",
+    "input": {
+      "kind": "title",
+      "value": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+    },
+    "expected": {
+      "valid": true,
+      "value": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+    }
+  },
+  {
+    "name": "title: truncation does not split a surrogate pair",
+    "scope": "all",
+    "input": {
+      "kind": "title",
+      "value": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt😀"
+    },
+    "expected": {
+      "valid": true,
+      "value": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+    }
+  }
+]

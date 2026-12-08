@@ -1,0 +1,1 @@
+window.ayumiFixture = 1

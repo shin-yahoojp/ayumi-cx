@@ -1,0 +1,20 @@
+{
+  "name": "@ayumi-cx/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ayumi end-to-end tests (Playwright).",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@ayumi-cx/admin": "workspace:*",
+    "@ayumi-cx/api": "workspace:*",
+    "@ayumi-cx/core": "workspace:*",
+    "@ayumi-cx/web": "workspace:*",
+    "@playwright/test": "^1.65.1"
+  }
+}
