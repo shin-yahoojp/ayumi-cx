@@ -1,6 +1,6 @@
 {
   "name": "@ayumi-cx/api",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Ayumi backend API (Hono). Runs on Node.js containers and serverless functions with pluggable storage adapters.",
   "license": "MIT",
   "type": "module",

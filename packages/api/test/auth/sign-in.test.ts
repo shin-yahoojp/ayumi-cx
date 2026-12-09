@@ -49,7 +49,7 @@ describe('GET /v1/admin/meta', () => {
     expect(metaResponseSchema.parse(await response.json())).toEqual({
       environment: 'test',
       kind: 'test',
-      version: '0.1.4',
+      version: '0.1.5',
       timezone: test.config.timezone,
       mfa: 'required',
       approval: 'required',

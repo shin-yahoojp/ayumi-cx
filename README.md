@@ -4,7 +4,7 @@
 
 Ayumi is an open-source platform for first-party behavioral measurement and on-site / in-app engagement (pop-ups, banners and in-app messages). It runs entirely inside your own cloud account — AWS, Google Cloud or Azure — and depends on no third-party SaaS: page views, taps and customer attributes are never sent outside your account. The software is free; what you pay is your cloud provider's bill.
 
-> **Status: 0.1.4, a beta.** The behaviour is fixed by the specification and covered by the tests described in [Development](#development), but the project has not yet run in production. The AWS stack has been applied to one development account; the Google Cloud and Azure stacks pass their offline Terraform tests only. The iOS and Android clients are tested on simulators and with unit tests, not yet on physical devices. Expect changes before 1.0. If Ayumi is useful to you, a star on [GitHub](https://github.com/shin-yahoojp/ayumi-cx) helps other teams find it.
+> **Status: 0.1.5, a beta.** The behaviour is fixed by the specification and covered by the tests described in [Development](#development), but the project has not yet run in production. The AWS stack has been applied to one development account; the Google Cloud and Azure stacks pass their offline Terraform tests only. The iOS and Android clients are tested on simulators and with unit tests, not yet on physical devices. Expect changes before 1.0. If Ayumi is useful to you, a star on [GitHub](https://github.com/shin-yahoojp/ayumi-cx) helps other teams find it.
 
 The normative specification is [SPEC.md](SPEC.md) ([日本語](SPEC.ja.md)). Where this README and the specification disagree, the specification wins.
 

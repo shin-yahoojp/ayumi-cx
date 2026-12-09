@@ -22,7 +22,7 @@ import { LOG_LEVELS } from '../ports/logger.js'
 import type { LogLevel } from '../ports/logger.js'
 import type { SecretName, SecretValues } from '../ports/secrets.js'
 
-export const API_VERSION = '0.1.4'
+export const API_VERSION = '0.1.5'
 export const DEFAULT_PORT = 8787
 export const DEFAULT_QUERY_ALLOWLIST: readonly string[] = [
   'utm_source',
