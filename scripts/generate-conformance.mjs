@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -311,7 +312,9 @@ function buildBatch(queue, nowMs) {
 }
 
 function overflowIndex(queue) {
-  const index = queue.findIndex((type) => type !== 'user_link' && !type.startsWith('campaign_'))
+  const index = queue.findIndex(
+    (type) => type !== 'user_link' && type !== 'push_open' && !type.startsWith('campaign_'),
+  )
   return index === -1 ? 0 : index
 }
 
@@ -723,6 +726,9 @@ const sessionCases = [
   ['an exposure after two hours', 120 * MINUTE, 'campaign_exposure'],
   ['a click after two hours', 120 * MINUTE, 'campaign_click'],
   ['a dismissal after two hours', 120 * MINUTE, 'campaign_dismiss'],
+  ['opening a push notification after two hours', 120 * MINUTE, 'push_open'],
+  ['opening a push notification after five minutes', 5 * MINUTE, 'push_open'],
+  ['opening a push notification as the first event ever', null, 'push_open'],
   ['the clock went backwards', -10 * MINUTE, 'page_view'],
 ].map(([name, elapsedMs, eventType]) => {
   const lastEventAtMs = elapsedMs === null ? null : sessionNow - elapsedMs
@@ -833,8 +839,11 @@ const overflowCases = [
   ['user_link at the head is kept', ['user_link', 'campaign_click', 'custom', 'page_view']],
   ['session_start is an ordinary event', ['campaign_dismiss', 'session_start', 'custom']],
   ['only protected events: the oldest goes', ['campaign_exposure', 'user_link', 'campaign_click']],
+  ['a push open is kept', ['push_open', 'page_view', 'custom']],
+  ['a push open and campaign events only', ['push_open', 'campaign_click', 'user_link']],
 ].map(([name, queue]) => ({
   name: `overflow: ${name}`,
+  ...(queue.includes('push_open') ? { scope: 'apps' } : {}),
   input: { kind: 'overflow', queue },
   expected: overflowIndex(queue),
 }))
@@ -907,6 +916,144 @@ const gateCases = [
   ],
 ].map(([name, steps]) => ({ name, input: { steps }, expected: runGate(steps) }))
 
+const PUSH_TOKEN = /^[A-Za-z0-9_.:-]{32,4096}$/
+const OPEN_TOKEN_PART = /^[A-Za-z0-9_-]+$/
+const REFRESH_AFTER_MS = 30 * DAY
+
+function pushTokenValid(value) {
+  return typeof value === 'string' && PUSH_TOKEN.test(value)
+}
+
+function openTokenShape(value) {
+  if (typeof value !== 'string' || value.length > 1024) return false
+  const parts = value.split('.')
+  return parts.length === 2 && parts.every((part) => OPEN_TOKEN_PART.test(part))
+}
+
+function pushOpenData(data, linkSchemes, allowHttpLinks) {
+  if (!openTokenShape(data.ayumi)) return { record: false, link: null }
+  const link = data.ayumi_link
+  const followed = typeof link === 'string' && mayFollowLink(link, linkSchemes, allowHttpLinks)
+  return { record: true, link: followed ? link : null }
+}
+
+function pushTokenDigest(token) {
+  return createHash('sha256').update(token, 'utf8').digest('hex').slice(0, 16)
+}
+
+function pushRefreshDue(stored, digest, visitorId, nowMs) {
+  if (digest === null) return stored === null ? 'none' : 'remove'
+  if (stored === null || stored.digest !== digest || stored.visitorId !== visitorId) return 'register'
+  if (nowMs < stored.atMs || nowMs - stored.atMs >= REFRESH_AFTER_MS) return 'register'
+  return 'none'
+}
+
+const fcmToken = `fExample-token_1:APA91b${repeat('Q', 140)}`
+const openToken = 'eyJ0IjoicCJ9.c2lnbmF0dXJlLWJ5dGVz'
+const tokenCases = [
+  ['a typical registration token', fcmToken],
+  ['32 characters', repeat('a', 32)],
+  ['31 characters', repeat('a', 31)],
+  ['4096 characters', repeat('b', 4096)],
+  ['4097 characters', repeat('b', 4097)],
+  ['every allowed punctuation', `${repeat('c', 28)}_.:-`],
+  ['a space inside', `${repeat('d', 20)} ${repeat('d', 20)}`],
+  ['a slash inside', `${repeat('d', 20)}/${repeat('d', 20)}`],
+  ['a plus sign inside', `${repeat('d', 20)}+${repeat('d', 20)}`],
+  ['an equals sign at the end', `${repeat('d', 40)}=`],
+  ['a trailing line break', `${repeat('e', 40)}\n`],
+  ['a non-ASCII letter', `${repeat('f', 40)}é`],
+  ['empty', ''],
+  ['not a string', 42],
+  ['null', null],
+].map(([name, value]) => ({
+  name: `token: ${name}`,
+  input: { kind: 'token', value },
+  expected: pushTokenValid(value),
+}))
+
+const openCases = [
+  ['an Ayumi notification without a link', { ayumi: openToken }, [], false],
+  [
+    'an Ayumi notification with an https link',
+    { ayumi: openToken, ayumi_link: 'https://shop.example.com/sale' },
+    [],
+    false,
+  ],
+  [
+    'a link with a listed app scheme',
+    { ayumi: openToken, ayumi_link: 'exampleapp://orders/42' },
+    appSchemes,
+    false,
+  ],
+  [
+    'a link with an app scheme that is not listed',
+    { ayumi: openToken, ayumi_link: 'otherapp://orders/42' },
+    appSchemes,
+    false,
+  ],
+  ['an http link by default', { ayumi: openToken, ayumi_link: 'http://shop.example.com/' }, [], false],
+  [
+    'an http link when the option allows it',
+    { ayumi: openToken, ayumi_link: 'http://shop.example.com/' },
+    [],
+    true,
+  ],
+  ['a script link', { ayumi: openToken, ayumi_link: `${scriptScheme}:alert(1)` }, [scriptScheme], false],
+  ['a relative link', { ayumi: openToken, ayumi_link: '/sale' }, [], false],
+  ['a link that is not a string', { ayumi: openToken, ayumi_link: 7 }, [], false],
+  ['a notification of another sender', { title: 'Hello', link: 'https://shop.example.com/' }, [], false],
+  ['a link without an open token', { ayumi_link: 'https://shop.example.com/' }, [], false],
+  ['an empty open token', { ayumi: '' }, [], false],
+  ['an open token without a dot', { ayumi: 'eyJ0IjoicCJ9' }, [], false],
+  ['an open token with two dots', { ayumi: 'eyJ0.IjoicCJ9.c2ln' }, [], false],
+  ['an open token with an empty part', { ayumi: 'eyJ0IjoicCJ9.' }, [], false],
+  ['an open token with padding', { ayumi: 'eyJ0IjoicCJ9.c2ln==' }, [], false],
+  ['an open token with a plus sign', { ayumi: 'eyJ0+IjoicCJ9.c2ln' }, [], false],
+  ['an open token of 1024 characters', { ayumi: `${repeat('a', 511)}.${repeat('b', 512)}` }, [], false],
+  ['an open token of 1025 characters', { ayumi: `${repeat('a', 512)}.${repeat('b', 512)}` }, [], false],
+  ['an open token that is not a string', { ayumi: 12 }, [], false],
+].map(([name, data, linkSchemes, allowHttpLinks]) => ({
+  name: `open: ${name}`,
+  input: { kind: 'open', data, linkSchemes, allowHttpLinks },
+  expected: pushOpenData(data, linkSchemes, allowHttpLinks),
+}))
+
+const digestCases = [
+  ['a typical registration token', fcmToken],
+  ['the shortest token', repeat('a', 32)],
+  ['a long token', repeat('Zz9_', 1024)],
+].map(([name, token]) => ({
+  name: `digest: ${name}`,
+  input: { kind: 'digest', token },
+  expected: pushTokenDigest(token),
+}))
+
+const pushNow = Date.UTC(2026, 11, 10, 9, 0, 0, 0)
+const visitorA = 'v0123456789abcdef'
+const visitorB = 'vfedcba9876543210'
+const digestA = pushTokenDigest(fcmToken)
+const digestB = pushTokenDigest(repeat('a', 32))
+const stored = (digest, visitorId, ageMs) => ({ digest, visitorId, atMs: pushNow - ageMs })
+const refreshCases = [
+  ['first registration', null, digestA, visitorA],
+  ['nothing stored and no token', null, null, visitorA],
+  ['the same token a day later', stored(digestA, visitorA, DAY), digestA, visitorA],
+  ['a new token', stored(digestA, visitorA, DAY), digestB, visitorA],
+  ['a new visitor after reset', stored(digestA, visitorA, DAY), digestA, visitorB],
+  ['29 days and 23 hours later', stored(digestA, visitorA, 30 * DAY - 60 * MINUTE), digestA, visitorA],
+  ['exactly 30 days later', stored(digestA, visitorA, 30 * DAY), digestA, visitorA],
+  ['more than 30 days later', stored(digestA, visitorA, 45 * DAY), digestA, visitorA],
+  ['the clock went backwards', stored(digestA, visitorA, -DAY), digestA, visitorA],
+  ['the token was removed', stored(digestA, visitorA, DAY), null, visitorA],
+].map(([name, storedValue, digest, visitorId]) => ({
+  name: `refresh: ${name}`,
+  input: { kind: 'refresh', stored: storedValue, digest, visitorId, nowMs: pushNow },
+  expected: pushRefreshDue(storedValue, digest, visitorId, pushNow),
+}))
+
+const pushCases = [...tokenCases, ...openCases, ...digestCases, ...refreshCases]
+
 const files = {
   'validation.json': validationCases,
   'trigger-conditions.json': conditionCases,
@@ -916,6 +1063,7 @@ const files = {
   'sessions.json': sessionCases,
   'gate.json': gateCases,
   'links.json': linkCases,
+  'push.json': pushCases,
   'bridge-messages.json': bridgeCases,
   'url-hygiene.json': urlCases,
 }

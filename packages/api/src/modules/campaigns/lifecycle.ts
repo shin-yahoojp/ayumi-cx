@@ -85,7 +85,7 @@ async function credentialHolder(
 
 export async function auditDetailsOf(
   deps: ModuleDeps,
-  result: TransitionSuccess,
+  result: Pick<TransitionSuccess, 'audit'>,
 ): Promise<Record<string, Scalar>> {
   const details: Record<string, Scalar> = { ...result.audit.details }
   const related = result.audit.credentialsRelated

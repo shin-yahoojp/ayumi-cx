@@ -41,6 +41,7 @@ describe('SEC-38: request size classes', () => {
     expect(classes.get(`public:${String(MAX_INGESTION_BODY_BYTES)}`)?.sort()).toEqual([
       'POST /v1/decide',
       'POST /v1/events',
+      'POST /v1/push/devices',
     ])
     expect(classes.get(`server:${String(MAX_INGESTION_BODY_BYTES)}`)?.sort()).toEqual([
       'POST /v1/server/events',

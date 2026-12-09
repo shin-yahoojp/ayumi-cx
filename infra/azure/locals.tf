@@ -24,6 +24,8 @@ locals {
     waf_policy        = "${local.name_compact}waf"
     uploads_account   = "${substr(local.name_compact, 0, 15)}${local.suffix}"
     uploads_container = "uploads"
+    push_identity     = "${local.prefix}-push-id"
+    push_job          = "${local.prefix}-push"
   }
 
   tags = merge(var.labels, {
@@ -47,6 +49,8 @@ locals {
   has_recovery        = var.recovery_owner_email != ""
   has_single_sign_on  = var.oidc_issuer != ""
   has_bootstrap_admin = var.admin_email != ""
+  has_push_identity   = var.push_fcm_project_id != ""
+  has_push            = local.has_push_identity && var.push_wif_audience != ""
   api_port            = 8787
   health_path         = "/v1/health"
   edge_header         = "X-Ayumi-Edge-Auth"
@@ -160,5 +164,29 @@ locals {
     } : {},
     { for platform, key in var.client_keys : "AYUMI_CLIENT_KEY_${upper(platform)}" => key },
     { for name, values in local.list_env : name => join(",", values) },
+    local.has_push ? local.push_env : {},
   )
+
+  push_env = merge(
+    {
+      AYUMI_PUSH_FCM_PROJECT_ID       = var.push_fcm_project_id
+      AYUMI_PUSH_CREDENTIALS          = "azure"
+      AYUMI_PUSH_WIF_AUDIENCE         = var.push_wif_audience
+      AYUMI_PUSH_AZURE_TOKEN_AUDIENCE = var.push_azure_token_audience
+      AYUMI_PUSH_MAX_DEVICES          = tostring(var.push_max_devices)
+      AYUMI_PUSH_DAILY_LIMIT          = tostring(var.push_daily_limit)
+      AYUMI_PUSH_TICK_MINUTES         = tostring(var.push_tick_minutes)
+      AYUMI_PUSH_CONCURRENCY          = tostring(var.push_concurrency)
+    },
+    var.push_wif_service_account == "" ? {} : { AYUMI_PUSH_WIF_SERVICE_ACCOUNT = var.push_wif_service_account },
+  )
+
+  push_worker_env     = { for name, value in local.api_plain_env : name => value if name != "PORT" }
+  push_schedule       = "*/${var.push_tick_minutes} * * * *"
+  push_cpu_cores      = 0.25
+  push_memory         = "0.5Gi"
+  push_timeout        = 300
+  push_command        = ["node", "dist/push-worker/index.mjs", "--once"]
+  push_project_number = var.push_wif_audience == "" ? "<project-number>" : regex("/projects/([0-9]+)/", var.push_wif_audience)[0]
+  push_pool           = var.push_wif_audience == "" ? "<pool>" : regex("/workloadIdentityPools/([a-z0-9-]+)/", var.push_wif_audience)[0]
 }

@@ -16,5 +16,5 @@ export {
 export { canonicalJson, isPlainRecord } from './canonical-json.js'
 export { fnv1a32 } from './fnv.js'
 export { constantTimeEqual, isControlUnit, isWellFormed, truncateUnits } from './text.js'
-export { dayKey, formatTimestamp, parseTimestamp } from './time.js'
+export { dayKey, formatTimestamp, localTimeToInstant, parseTimestamp } from './time.js'
 export { ULID_RANDOM_BYTES, ulid } from './ulid.js'

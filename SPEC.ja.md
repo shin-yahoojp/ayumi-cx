@@ -41,7 +41,7 @@ Ayumi は、サービスを使う人々に対して同じ姿勢をとる。訪�
 
 | ID | 原則 |
 |---|---|
-| P1 | **外部送信ゼロ。** どのコンポーネントも、訪問者や運用者のデータを運用者のクラウドアカウントの外のホストへ送らない。分析用のビーコンも、外部のフォントも、更新確認もない。唯一の例外は運用者が選ぶもので、シングルサインオンを設定したときは、API が運用者の指定した 1 つの ID プロバイダーとだけ通信し、それ以外とは通信しない(`SEC-27`)。 |
+| P1 | **外部送信ゼロ。** どのコンポーネントも、訪問者や運用者のデータを運用者のクラウドアカウントの外のホストへ送らない。分析用のビーコンも、外部のフォントも、更新確認もない。例外は 2 つで、どちらも運用者が選び、設定している間だけ働く: シングルサインオンを設定したときは、API が運用者の指定した 1 つの ID プロバイダーと通信する(`SEC-27`)。プッシュ通知を設定したときは、プッシュ送信ワーカーが、運用者の指定した 1 つの Firebase プロジェクトについて Firebase Cloud Messaging と、クラウドが必要とする場合は Google のトークン交換と通信する(`SEC-80`)。それ以外とは通信しない。 |
 | P2 | **最初からプライバシー重視。** 集めるのは最小限にし、識別子は仮名化し、IP アドレスや加工前のユーザーエージェント文字列は決して保存せず、オプトアウト(計測を断る意思表示)の信号に従う。 |
 | P3 | **最初から安全。** いちばん安全な設定が既定の設定である。安全性を下げるには明示的な設定が要る。 |
 | P4 | **使った分だけ払う。** 常時動く計算資源はなく、運用者が決めた上限なしに増え続ける保存状態もない。固定費がかかる数少ない任意のコンポーネントはクラウドごとに名前を挙げてあり(§19)、無効にできる。 |
@@ -53,7 +53,7 @@ Ayumi は、サービスを使う人々に対して同じ姿勢をとる。訪�
 
 バージョン 1 は、上の原則と衝突するものを意図的にすべて外している。実装者はこれらを暗黙に追加してはならない(**MUST NOT**)。
 
-- アカウントの外の配信網を必要とするチャネル: プッシュ通知、メール、SMS(P1)。
+- アカウントの外の配信網を必要とするチャネル: メール、SMS、Web プッシュ(P1)。メールは、どの配信事業者もメッセージごとに料金を取ることからも扱わない。アプリへのプッシュ通知だけは例外で、Firebase Cloud Messaging だけを使い、運用者が設定している間だけ働く(§7.12–§7.15): ほかのプッシュの配信事業者は使わず、APNs へ直接は接続せず、Ayumi は Apple の鍵を扱わず、サービスアカウントの鍵を使わず、通知にプロフィールの値を入れない。
 - アカウントの外へのデータの転送: 外向きの Webhook、他サービスへのエクスポート(P1)。データベースは運用者のものであり、運用者はクラウド自身のツールで読んだりエクスポートしたりできる。運用者自身のバックエンドにできるのは尋ねることである。ある人がどのセグメントに属するかは、求められたときに答える(§12.5)。求められずに送るものは何もない。
 - 運用者が用意したスクリプトやフォーム入力欄をメッセージに入れること、およびホストページ自身の内容を書き換えること(P3)。
 - 上限のないパターン照合: どのルールにも正規表現は使えない。代わりにグロブ照合(* などのワイルドカードによる照合)を用意する(P3)。
@@ -71,7 +71,7 @@ Ayumi は、サービスを使う人々に対して同じ姿勢をとる。訪�
 | コンポーネント | 場所 | 役割 |
 |---|---|---|
 | **Core** | `packages/core` | ドメインモデルと検証スキーマ、ルールエンジン、実験の割り当て、プロフィールのリデューサー(イベントからプロフィールを組み立てる関数)、HTML / CSS サニタイザー、テンプレートの描画、サーフェスの描画、仮名化、トークン、統計、権限カタログ。Node.js とブラウザ向けの純粋な TypeScript。 |
-| **API** | `packages/api` | HTTP バックエンド: 公開の受け付けと決定のエンドポイント、サーバー間の受け付け、管理 API。ヘキサゴナル構成(ユースケースはポートにだけ依存する)。保存ドライバーはメモリ、SQLite、DynamoDB、Firestore、Cosmos DB。オブジェクトストアのドライバーはメモリ、ローカルのディレクトリ、S3、Cloud Storage、Blob Storage(§15.5)。 |
+| **API** | `packages/api` | HTTP バックエンド: 公開の受け付けと決定のエンドポイント、プッシュの端末の登録、サーバー間の受け付け、管理 API。そして **プッシュ送信ワーカー**。これは公開のアドレスを持たない 2 つ目の入口で、タイマーで起動してプッシュ通知を送る(§7.14)。ヘキサゴナル構成(ユースケースはポートにだけ依存する)。保存ドライバーはメモリ、SQLite、DynamoDB、Firestore、Cosmos DB。オブジェクトストアのドライバーはメモリ、ローカルのディレクトリ、S3、Cloud Storage、Blob Storage(§15.5)。プッシュの送信口のドライバーは FCM 用の 1 つ(§7.14)。 |
 | **管理コンソール** | `packages/admin` | 運用者向けのシングルページアプリケーション。 |
 | **CLI** | `packages/cli` | `ayumi-cx init`(環境のセットアップ)と `ayumi-cx migrate`(既存の計測コードの移行)。 |
 | **クライアント** | `packages/clients/{web,ios,android,flutter}` | 1 ファイルのクライアント。 |
@@ -97,6 +97,7 @@ Ayumi は、サービスを使う人々に対して同じ姿勢をとる。訪�
 - 静的ファイルは、エッジの後ろの非公開のオブジェクトストレージから配信する(AWS)か、API のプロセス自身が `AYUMI_STATIC_DIR` から配信する(GCP、Azure、ローカル)。
 - アップロードした画像(§8.8)は、別の非公開のオブジェクトストアに置き、同じオリジンの `/images/` で配信する: エッジがストアから直接配信する(AWS)か、API のプロセスがオブジェクトストアのポートを通して配信する(GCP、Azure、ローカル)。
 - *ローカル* 構成は、SQLite またはメモリ上の保存を使う 1 つの Node.js プロセスである。
+- **プッシュ**(任意、§7.12–§7.15)。プッシュ通知を設定している間は、クラウド自身のスケジューラーが `AYUMI_PUSH_TICK_MINUTES` 分ごとにプッシュ送信ワーカーを起動する: EventBridge Scheduler が 2 つ目の Lambda 関数を呼び出す(AWS)、Cloud Scheduler が 2 つ目の非公開の Cloud Run サービスを呼ぶ(GCP)、スケジュールを持つ Container Apps のジョブが動く(Azure)。*ローカル* 構成では、サーバーのプロセスがタイマーで動かす。ワーカーはドキュメントデータベースを読み、`fcm.googleapis.com` へ送る。AWS と Azure では、その前に自分のクラウドの ID を `sts.googleapis.com` で短時間だけ有効な Google のアクセストークンに交換する。どのクラウドでも、ワーカーは公開の入口を持たない。FCM は、アプリのチームが Firebase に登録した Apple の鍵を使い、APNs を通して iOS の端末に届ける。
 
 ### 2.3 信頼境界
 
@@ -106,6 +107,7 @@ Ayumi は、サービスを使う人々に対して同じ姿勢をとる。訪�
 | アプリケーションのバックエンド | 運用者の自動処理として、ある程度信頼する。 | 明示的なスコープを持つ秘密の *API キー*。本人証明に署名するための *本人証明用シークレット*。 |
 | 運用者(人) | ロールごとに認証・認可され、操作は監査される。運用者が書いたメッセージの内容もサニタイズする。 | パスワード、または環境の OpenID Connect の発行者によるシングルサインオン(`SEC-27`)+ 二要素認証、サーバー側のセッション。 |
 | ID プロバイダー(任意) | 1 つの署名付き ID トークンの中の、確認済みのメールアドレスについてだけ信頼する。アカウントの作成・ロール・二要素認証については決して信頼しない。 | プロバイダーが発行した、環境のクライアント ID とクライアントシークレット。 |
+| Firebase Cloud Messaging(任意) | 渡したものを届けることと、メッセージごとに受け付けたかどうかを伝えることについて信頼する。プロフィールのデータは決して渡さない。受け取るのは端末のトークン、通知の文面、開封トークン、リンクである(`PRIV-15`)。 | 保存した資格情報はない: プッシュ送信ワーカーの ID の、短時間だけ有効なアクセストークン(`SEC-83`)。 |
 | クラウドアカウント | 信頼の基盤(信頼して計算を任せる部分)。 | 最小権限の IAM ロール。 |
 
 ### 2.4 用語
@@ -130,6 +132,9 @@ Ayumi は、サービスを使う人々に対して同じ姿勢をとる。訪�
 | **ゴール** | お知らせの成功として数えるイベント。 |
 | **サーフェス** | メッセージを描画する、隔離された入れ物。 |
 | **運用者** | 管理コンソールにサインインする人。 |
+| **プッシュの端末** | アプリが受け取った FCM トークンで登録した、1 つのアプリのインストール(`ios` または `android` の 1 人の訪問者)(§7.12)。 |
+| **プッシュ通知** | 通知の文面・送る相手・時刻をまとめたもの。お知らせと同じように承認し、送る相手のプッシュの端末へ 1 回だけ送る(§7.12)。 |
+| **送信** | 承認したプッシュ通知を 1 回届ける処理。プッシュ送信ワーカーが区切りごとに行う(§7.14)。 |
 
 **名前の付け方。** 通信の形式とクライアント API は Ayumi 自身の名前を使う(`clientKey`、`record`、`setUser`、`setProfile`、`user_link`、`profile_set`、`location`、`clientTime`、`device`)。これらは `/v1` の契約の一部であり、他のシステムの名前の別名ではない。この分野で普通の英語である語(*event*、*session*、*page*、*screen*、*segment*、*campaign*)は、普通の意味で使う。
 
@@ -158,7 +163,7 @@ Ayumi は、サービスを使う人々に対して同じ姿勢をとる。訪�
 - ペイロードはすべて UTF-8 の JSON である。タイムスタンプはミリ秒精度の UTC の ISO-8601 で、グレゴリオ暦・ASCII の数字を使い、正確に `yyyy-MM-ddTHH:mm:ss.SSSZ` の形に書く。例: `2026-12-01T09:30:00.000Z`。
 - *暦日* は常に環境のレポート用タイムゾーン(`AYUMI_TIMEZONE`、IANA の名前)で判定し、`yyyymmdd` の形で書く。
 - クライアントが作る識別子(`visitorId`、`sessionId`、イベントの `id`)は、クライアントが小文字のランダムな UUID バージョン 4 の文字列として作る。API は `^[a-z0-9-]{16,64}$` に一致する値はどれでも受け付け、それ以外の値はすべて拒否しなければならない(**MUST**)。
-- サーバーが作る識別子は `<prefix>_<ulid>` の形で、`<ulid>` は 26 文字の小文字の Crockford base32 の ULID である。接頭辞: `cmp` お知らせ、`var` バリアント、`seg` セグメント、`opr` 運用者、`key` API キー、`ses` 運用者のセッション、`aud` 監査ログの項目、`pk` パスキー。
+- サーバーが作る識別子は `<prefix>_<ulid>` の形で、`<ulid>` は 26 文字の小文字の Crockford base32 の ULID である。接頭辞: `cmp` お知らせ、`var` バリアント、`seg` セグメント、`opr` 運用者、`key` API キー、`ses` 運用者のセッション、`aud` 監査ログの項目、`pk` パスキー、`psh` プッシュ通知、`tst` プッシュ通知のテスト送信。
 - **プロフィール ID** は、匿名のプロフィールなら `v:<visitorId>`、識別済みのプロフィールなら `u:<userKey>` である。`userKey` はアプリケーションのユーザー ID の仮名である(§5.2)。
 - ハッシュは、特に断りがなければ小文字の 16 進数である。`base64url` はパディングなしである。
 - **正規化 JSON** は RFC 8785(JCS)を指す。**FNV-1a** は UTF-8 のバイト列に対する 32 ビット版を指す。
@@ -225,7 +230,7 @@ type DeviceType = 'mobile' | 'tablet' | 'desktop'
 type EventType =
   | 'session_start' | 'page_view' | 'page_leave' | 'screen_view' | 'screen_leave'
   | 'app_foreground' | 'app_background' | 'user_link' | 'profile_set' | 'custom'
-  | 'campaign_exposure' | 'campaign_impression' | 'campaign_click' | 'campaign_dismiss'
+  | 'campaign_exposure' | 'campaign_impression' | 'campaign_click' | 'campaign_dismiss' | 'push_open'
 
 interface PageContext { url: string; title?: string; referrer?: string }
 interface ScreenContext { name: string }
@@ -245,6 +250,7 @@ type ClientEvent = { id: string; timestamp: string; sessionId: string } & (
   | { type: 'campaign_impression'; token: string }
   | { type: 'campaign_click'; token: string; label?: string }
   | { type: 'campaign_dismiss'; token: string; reason: 'user' | 'navigation' }
+  | { type: 'push_open'; token: string }
 )
 ```
 
@@ -261,6 +267,7 @@ type ClientEvent = { id: string; timestamp: string; sessionId: string } & (
 | `campaign_impression` | 全部、自動 | バリアントが描画された。露出とインプレッションの両方として数える。 |
 | `campaign_click` | 全部、自動 | 訪問者がリンクまたはクリック対象を操作した。`label`(≤ 64 コード単位)はその要素の `data-ayumi-label` である。 |
 | `campaign_dismiss` | 全部、自動 | メッセージが閉じられた: `user`(閉じるボタン、Escape、戻る、背景)または `navigation`(ロケーションが変わった)。 |
+| `push_open` | アプリ、明示的(`pushOpened`) | 人がプッシュ通知を開いた。`token` は通知のデータにある開封トークンである(§7.15)。セッションについては `custom` と同じに数える(§4.6)。 |
 
 どのイベントも、作られたときのセッションの `sessionId` を持つ。したがって 1 つのバッチが複数のセッションにまたがることがある。`proof` は最大 512、`token` は最大 1024 UTF-16 コード単位である。それより長い値があるとイベントは無効になる(`invalid_event`)。有効期限が 13 桁以上の証明は無効である(`invalid_proof`)。検証に通らない `title` や `referrer` は、クライアントでは省き、サーバーでは(拒否せずに)捨てる。
 
@@ -357,6 +364,7 @@ allowed = consent == granted || (consent == unset && !requireConsent && !globalP
 
 - `allowed` でない間、クライアントはリクエストを一切送らず、同意の値そのもの以外は何も保存しない。訪問者 ID もセッションもキューも持たない。以前に許可されていた間に保存したものは、送らずに消す。発火待ちのメッセージと表示中のメッセージは、イベントを送らずに取り除く。
 - `optOut()` は `denied` を保存し、キュー・セッション・プレビューの状態・訪問者 ID を消し、送信中のリクエストの応答を無効にする。
+- **プッシュの登録。** アプリのクライアントがプッシュのトークンを登録するのは `allowed` の間だけである。登録を保存している間に `optOut()` を呼ぶと、クライアントは取り消しの予定を 1 つだけ持つ — 訪問者 ID とプラットフォームだけで、ほかは持たない。そしてその予定について `token: null` の `POST /v1/push/devices` を送り(すぐに、または失敗したときは後の起動で)、その後予定を消す。7 日より古い取り消しの予定は送らずに消す。クライアントが `allowed` でない間に送るリクエストはこれだけである。サーバーに削除を頼むだけだからである。`reset()` はトークンを残す。次の登録がそれを新しい訪問者に移す(§7.12)。
 - `optIn()` は `granted` を保存する。呼ぶ前にクライアントが `allowed` でなく、かつ現在のロケーションがある場合に限り、セッションを始め、その表示イベントを送り(Web: 元の `document.referrer` を付ける)、決定を要求する。
 - `reset()` は同意の値を残したまま、現在のロケーションの離脱イベントを古い訪問者とセッションで送り、表示中のメッセージをイベントを送らずに取り除き、トリガーを解除し、送信中のリクエストの応答を無効にし、新しい訪問者とセッションを作り、新しい決定とともに現在のロケーションをもう一度送る。すでにキューにあるイベントはキューに残り、作られたときの訪問者 ID で届けられる(§14.2)。そのため、ある人について記録したものが、次の人の ID で送られることはない。アプリケーションはログアウトのときにこれを呼ぶべきである(**SHOULD**)。
 - **無効になった** 応答は、その `messages` を無視する。そのバッチのイベントは受け付け済みとして扱う。
@@ -383,6 +391,7 @@ interface Profile {
   campaigns: Record<string, CampaignState>    // key: campaignId; ≤ 50 entries (§7.11)
   recentEventIds: string[]                    // idempotency ring: the ring keys of the last 64 processed events, applied or not
   mergedVisitors: string[]                    // the last 8 merged visitor ids, in full
+  pushOpens?: Record<string, string>          // key: push campaign id; value: time of the first applied push_open; ≤ 50 entries (§7.15)
 }
 interface EventCounter { total: number; days: Record<string, number>; lastDay: string }   // days: 'yyyymmdd' → count, last 30 days
 interface ProfileLink { kind: 'link'; linkedTo: string; pending?: Profile }                // stored in place of a merged anonymous profile
@@ -393,6 +402,7 @@ interface ProfileLink { kind: 'link'; linkedTo: string; pending?: Profile }     
 - 書き込みのたびに、今日とその前の 29 暦日の範囲より前の日別の枠を取り除く。統合にはリクエストの日がないので、いちばん新しい `lastDay` で終わる 31 日間の枠を残す。`days` が持つ枠は多くても 31 個である。枠とタイムスタンプは `occurredAt` から求める。
 - プロフィールのカウンターが 50 個を超えそうなときは、公開セット(公開スナップショットのルール・セグメントのルール・ゴール、§9.2)から **参照されていない** カウンターのうち、`lastDay` がいちばん古いものを追い出す。公開セットが参照できる異なるイベントキーは多くても 40 個なので(公開時に `409 limit_exceeded`)、配信が頼るカウンターが追い出されることはない。ルールの編集画面は、新たに参照したイベントの履歴が、非常に活発なプロフィールでは欠けていることがあると運用者に伝える。
 - プロフィールのお知らせの状態が 50 個を超えそうなときは、`lastExposureAt` がいちばん古い状態を追い出す。
+- `pushOpens` が 50 項目を超えそうなときは、時刻がいちばん古い項目を追い出す。
 - `firstSeenAt` と `lastSeenAt` は、適用した `occurredAt` のうち最も早いものと最も遅いものである。`lastSeenAt` より古くない `session_start` は、`previousSeenAt` をその値にする。新しいプロフィールの最初のイベントでは何も設定しない。
 - 識別済みのプロフィールに結び付いた端末は別のレコード(§15.2)なので、その数がプロフィールのドキュメントによって制限されることはない。
 
@@ -426,6 +436,7 @@ interface ProfileLink { kind: 'link'; linkedTo: string; pending?: Profile }     
 | `counters` | キーごとに、`total` と日別の枠を合計し、`lastDay` は最大。その後 §5.1 のとおり数を制限する。 |
 | `campaigns` | お知らせごとに — 期間全体のフィールド: `impressions`、`clicks`、`dismissals` は合計、`converted` は OR、`lastCadenceAt` は最大、セッションと日の表示間隔のフィールドは `lastCadenceAt` が遅い側のもの。リビジョンのフィールド: `revision` が大きい側を優先する。リビジョンが等しければ、`arm` は識別済みのプロフィールのもの、`exposedAt` は最小、`lastExposureAt` と `lastTokenIat` は最大、`clicked` は OR、`convertedAt` は最も早いもの。 |
 | `recentEventIds` | 多くても 64 キーの和集合。それぞれのリングの新しい側から交互に取り、匿名のプロフィールのものを先にする(リングの項目は時刻を持たない)。 |
+| `pushOpens` | 和集合。両方にあるキーは早い方の時刻。その後 §5.1 のとおり数を制限する。 |
 
 ### 5.4 本人証明(`SEC-33`)
 
@@ -800,6 +811,188 @@ interface CampaignState {
 
 発行時刻の決まりにより、1 つの決定トークンが数えられる露出は多くても 1 回で、使い回すことはできない。
 
+### 7.12 プッシュの端末とプッシュ通知
+
+プッシュ通知は、運用者自身の iOS と Android のアプリへ、Firebase Cloud Messaging(FCM、HTTP v1)を通して届ける任意のチャネルである。`AYUMI_PUSH_FCM_PROJECT_ID` が設定されている間だけ働く(§18.1)。設定されていなければ、プッシュのすべてのエンドポイントは `404 not_found` を答え、`MetaResponse.push` は `off` で、プッシュ送信ワーカーは何もしない。Web にはプッシュはない。
+
+**プッシュの端末。** 訪問者ごとに `ios` または `android` の登録を 1 つ持つ。アプリ自身の Firebase SDK が発行した FCM の登録トークンを使い、`POST /v1/push/devices`(§12.2)で作る。クライアントは Firebase に依存しない(§14.9)。
+
+```ts
+interface PushDeviceRequest {
+  clientKey: string
+  visitorId: string
+  platform: 'ios' | 'android'
+  token: string | null            // 32–4096 characters of [A-Za-z0-9_.:-]; null removes the visitor's registration
+}
+```
+
+- トークンは暗号化して保存する: `'t1.' + base64url(nonce ‖ AES-256-GCM(K_push_field, token))`。nonce は 96 ビットのランダムな値、追加データは `"ayumi:push-token:v1\n" + visitorId` である。端末のレコードは `hex(HMAC-SHA-256(K_push_index, token))`、プラットフォーム、登録の時刻も持つ。どの API、書き出し、監査ログの項目、ログも、トークンを返すことも記録することもない。
+- トークンは 1 人の訪問者のものである: トークンの索引 `PUSH_TOKEN`(§15.2)がその訪問者を示し、同じトークンを別の訪問者で登録すると、前の訪問者の端末のレコードを消す。訪問者が持つトークンは多くても 1 つで、新しいトークンが古いものに置き換わる。
+- 端末のレコードとその索引の項目は、最後の登録から 60 日で期限が切れる(`PRIV-07`)。クライアントは、トークンか訪問者が変わったとき、または最後に成功してから 30 日たったときにもう一度登録する(§14.4)ので、使われている端末の期限が切れることはない。
+- 訪問者が存在しなければならない: `PROFILE#v:<visitorId>` のドキュメント(プロフィールまたはリンク)のない訪問者の登録には `409 invalid_state` を答え、何も書かない。
+- 同じ訪問者について、保存してあるものと同じトークンの登録を、保存したものから 24 時間以内に繰り返しても、何も書かない。
+- 環境のプッシュの端末の数は `AYUMI_PUSH_MAX_DEVICES` で制限する(`SEC-81`)。それを超えて端末を作る登録には `409 limit_exceeded` を答える。数は端末数の記録(§15.2)から取る: シャードとプラットフォームごとに、プッシュ送信ワーカーがそのシャードを最後に最後まで調べたときの正確な数に、その後に作られた端末を足し、その後に消された端末を引く。その後に期限が切れた端末は次に調べるまで数に残るので、数が本当の数より少なくなることはない。
+- プロフィールの消去は、そのプロフィールの訪問者のプッシュの端末を消す(§12.4)。プロフィールの書き出しは、トークンを除いてそれらを載せる。
+
+**プッシュ通知。**
+
+```ts
+interface PushCampaign {
+  id: string                                // 'psh_<ulid>'
+  name: string                              // 1–120 chars
+  description?: string                      // ≤ 500 chars
+  status: 'draft' | 'in_review' | 'scheduled' | 'sending' | 'sent' | 'stopped' | 'failed' | 'archived'
+  definition: PushDefinition                // working copy
+  definitionHash: string                    // SHA-256 of the canonical JSON of { definition, segments }, as §7.1
+  approved?: PushApproval                   // frozen when approved or published; never changed afterwards
+  editors: string[]
+  review?: { submittedBy: string; submittedAt: string; definitionHash: string }
+  lastRejection?: { by: string; at: string; note: string }
+  send?: { dueAt: string; startedAt?: string; finishedAt?: string; failureReason?: PushFailureReason }
+  createdAt: string; updatedAt: string; createdBy: string; updatedBy: string
+  version: number
+}
+interface PushDefinition {
+  platforms: ('ios' | 'android')[]          // 1–2, distinct
+  audience: 'all' | 'anonymous' | 'identified'
+  segments: { include: string[]; includeMode: 'any' | 'all'; exclude: string[] }   // segment ids, ≤ 10 each
+  content: PushContent
+  sendAt: string | null                     // null: as soon as approved or published
+  frequency: { maxMessages: number; windowHours: number }   // 1–20 and 1–168; default { maxMessages: 1, windowHours: 24 }
+}
+interface PushContent {
+  title: string                             // 1–80 code units after trimming
+  body: string                              // 1–480 code units after trimming
+  link?: string                             // ≤ 512 code units after serialization
+}
+interface PushApproval {
+  definition: PushDefinition
+  segments: Record<string, RuleGroup>       // the rule of every referenced segment at that moment
+  definitionHash: string
+  publishedAt: string; publishedBy: string  // the submitter after an approval, else the publishing operator
+  approvedBy?: string; solo?: true
+}
+type PushFailureReason = 'not_configured' | 'not_authorized' | 'invalid_message' | 'too_late'
+```
+
+内容の決まり(`SEC-82`)。Core の `pushContentProblems` が、保存、`submit`、`approve`、`publish` のときに確かめる(パス付きの `400 validation_failed`):
+
+- 書式のないテキストである。タイトルと本文は前後の空白を取り除いたもので、正しい UTF-16 であり、制御文字(§3.2)も双方向の制御文字(U+202A–U+202E、U+2066–U+2069)も含まない。本文は改行(U+000A)を 4 つまで含んでよく、タイトルは含まない。
+- テンプレート変数はない: タイトルか本文の `{{` は問題である。バージョン 1 のプッシュ通知はプロフィールの値を運ばない。
+- 個人データはない: `PRIV-05` のメールアドレスとカード番号の検出がタイトルか本文に一致するものを見つけたら、それは問題である(`PRIV-15`)。黙って伏せることはしない。
+- `link` は、あれば、絶対 URL についての §8.3 のリンクのポリシーに従う(`https:`、`mailto:`、`tel:`、`AYUMI_LINK_SCHEMES` のスキーム、`http:` は `AYUMI_ALLOW_HTTP_LINKS` のときだけ)。相対参照やそれ以外の値は問題である。保存するのは直列化した形である。
+- `sendAt` は秒とミリ秒が 0 のタイムスタンプである。`submit`、`approve`、`publish` のとき、サーバーの時計から 1 分以上後で 30 日以内でなければならず、そうでなければ `400 validation_failed`(パス `definition.sendAt`)である。コンソールはレポートの時間帯でのローカルの日付と時刻を受け取る。夏時間の切り替えで飛ばされるローカルの時刻は拒否し、2 回あるローカルの時刻は早い方の時点とする。
+
+上限: 環境ごとにアーカイブしていないプッシュ通知は 500 個まで。保存するプッシュ通知は 64 KiB まで(`409 limit_exceeded`)。プッシュ通知を完全に削除することはない。
+
+**送る相手。** プッシュの端末が送信の相手に入るのは、(1) そのプラットフォームが `platforms` にあり、(2) その訪問者から解決したプロフィール(§5.3。読むだけで、リンクはたどり、匿名のプロフィールの代わりに `pending` のスナップショットを読み、統合は終わらせない)が `audience` の種類であり、(3) §7.2 のセグメントの条件が `approved.segments` のルールで、`ctx = { now, timezone, platform: <the device's platform>, outsideVisit: true }`(§6.2)で評価して成り立ち、(4) §7.14 の回数の上限が許すときである。訪問者にプロフィールがない端末が相手に入るのは、`audience` が `all` で、セグメントの一覧が両方とも空のときだけである。`audience` が `all` でセグメントの一覧が両方とも空のときは、プロフィールを読まない。
+
+### 7.13 プッシュ通知のライフサイクルと承認
+
+プッシュ通知は、お知らせの権限(§10.1)を使う。また、バージョン、二人ルール(`SEC-22`)と `self_approval` と `review_outdated`、直近の認証を伴う単独承認ルール、事後に見つけるための `credentialsRelated`、確認の順序について、§7.9 の決まりを使う。
+
+| 状態 | 操作 | 承認 `required` | 承認 `off` | 権限 |
+|---|---|---|---|---|
+| `draft` | 保存 | 状態は変わらない | 状態は変わらない | `campaign:write` |
+| `archived` を除くほかのすべての状態 | 保存 | `name` と `description` だけ変えてよい(それ以外の変更は `409 invalid_state`) | 同じ | `campaign:write` |
+| `draft` | `submit` | `in_review` | `409 invalid_state` | `campaign:submit` |
+| `in_review` | `withdraw` | `draft` | 同じ | 提出した人、または `campaign:approve` |
+| `in_review` | `approve` | `scheduled` | `scheduled` | `campaign:approve` |
+| `in_review` | `reject`(コメント付き) | `draft` | 同じ | `campaign:approve` |
+| `draft`、`in_review` | `publish` | `409 approval_required` | `scheduled` | `campaign:publish` |
+| `scheduled` | `cancel` | `draft` | `draft` | `campaign:publish` |
+| `sending` | `stop` | `stopped` | `stopped` | `campaign:publish` |
+| `draft`、`sent`、`stopped`、`failed` | `archive` | `archived` | `archived` | `campaign:archive` |
+| すべて | `duplicate` | 新しい `draft` | 新しい `draft` | `campaign:write` |
+
+それ以外の組み合わせはすべて `409 invalid_state` である。`archived` は終わりの状態である。プッシュ送信ワーカーは、操作した主体 `system` として、送信を始めるときに `scheduled` を `sending` に、送信を終えるときに `sending` を `sent` に、また `scheduled` か `sending` を `failed` に移す(§7.14)。送り終えた、止めた、または失敗したプッシュ通知を再び送ることはない。`duplicate` で新しいものを作る。
+
+- **`submit`、`approve`、`publish` の前の確認:** プッシュ通知が設定されている。内容に問題がない。参照しているセグメントがすべて存在する。`sendAt` が範囲内にある。失敗は `400 validation_failed` である。
+- **`approve` と `publish`** は、定義、参照しているすべてのセグメントのルール、計算し直した `definitionHash` を持つ `approved` を保存し、`send.dueAt` を `sendAt` に(`sendAt` が `null` ならサーバーの時計に)設定し、`editors`、`review`、`lastRejection` を消し、その後に予定の項目(§15.4)を書く。配信は `approved` だけを読む。
+- **`cancel`** は予定の項目を消して `draft` に戻る。`approved` は次の承認が置き換えるまで残る。**`stop`** は次の区切りで送信を終える。すでに送った端末への通知はそのまま残る。
+- **テスト送信。** `campaign:publish` を持つ運用者は、`draft` か `in_review` のプッシュ通知の作業中の内容を、ID を入力した 1 人の訪問者のプッシュの端末へ送れる(`POST /push-campaigns/:id/test`、§12.4)。承認は要らないが、プッシュ通知が設定されていることが必要で、§7.12 の内容の決まりも当てはまる(`400 validation_failed`)。プッシュ通知のどのプラットフォームにもプッシュの端末を持たない訪問者は `409 invalid_state` である。テスト送信は運用者ごとに 1 時間(UTC の時刻の区切り)に 10 回までで、保存したカウンターで数える。カウンターは増やす前に確かめるので、拒否したリクエストは何も書かない(`429 rate_limited`)。リクエストは `push.test` として監査ログに記録し(対象はプッシュ通知。訪問者 ID は記録しない)、順番待ちに入れる。プッシュ送信ワーカーは次の起動で、どの送信よりも先に、1 回だけ試して送り、結果 — `sent`、`not_sent`、`unknown` — を記録する。コンソールはその結果を、テストであるとわかる印を付けて示す。テストのメッセージはタイトル、本文、リンクを運ぶが、開封トークンは運ばないので、レポートには決して入らない。受け取りの記録も書かず、回数の上限にも 1 日の上限にも数えない。ワーカーが 1 時間以内に取り出さなかったテストは `not_sent` になる。
+
+### 7.14 プッシュ通知の送信
+
+**プッシュ送信ワーカー** は API パッケージの入口の 1 つで、クラウドのスケジューラー(§19)が `AYUMI_PUSH_TICK_MINUTES` 分ごとに起動し、公開のアドレスを持たない(`SEC-85`)。
+
+**1 回の起動。** ワーカーは予定の区画 `PUSH_DUE` を現在の時刻まで問い合わせ(1 回の問い合わせ。動作の記録の項目も返り、それが 1 時間より古ければ書き直す)、順番待ちのテスト送信(§7.13)を送り、期限の来た送信を古いものから 1 つずつ、作業の持ち時間 `min(AYUMI_PUSH_TICK_MINUTES × 60 − 10, 280)` 秒を使い切るまで行う。終わらなかった送信は次の起動で続ける。
+
+**1 つの送信の実行**(`SEC-84`)。実行のドキュメント `PUSH_RUN/<id>` は、リース(1 つのワーカーだけが送信を受け持つための期限付きの権利)、カーソル(シャード 0–15 と、その中で済んだ最後の訪問者のキー)、処理中の区切り、持ち越しの一覧、1 日の上限による一時停止、この送信のメッセージが 1 つでも受け付けられたかどうかを持つ。
+
+1. プッシュ通知を読む。`scheduled` でも `sending` でもなければ、その予定の項目を消して実行を終える。プッシュ通知の設定がもうなければ、`not_configured` で `failed` にする。`scheduled` で `send.dueAt` が 24 時間より前なら、`too_late` で `failed` にする。
+2. ワーカーは実行の条件付きの `put` でリースを取る(`leaseUntil` = 現在 + 持ち時間 + 60 秒)。ほかの実行の期限切れでないリースがあれば、この実行は終わる。
+3. 最初の開始のときは、監査ログの項目 `push.send.start` を追記し、プッシュ通知を `send.startedAt` 付きの `sending` にし、最近の送信の項目 `PUSH_SENT` を書く。
+4. 中断した実行が残した処理中の区切りは **二度と送らない**: その端末の数を `unknown` に足し、カーソルをその最後のキーの後ろに進め、処理中の区切りを消す。
+5. 持ち時間を使い切るか、プッシュ通知が `sending` でなくなるか(区切りごとに読み直す)、16 個の端末のシャードをすべて終えるまで、区切りを続ける。区切りは、持ち越しの一覧があればそれ、なければ現在のシャードの、カーソルより後ろのキーの順で多くても 500 台のプッシュの端末である。区切りの最初のリクエストの前に、その区切りを処理中として実行を書く(区切りの確定の時点)。続いて区切りの端末へのリクエストを、同時に多くても `AYUMI_PUSH_CONCURRENCY` 本まで行う。持ち時間が尽きたときにリクエストを始めていなかった端末は持ち越しの一覧に入る。その後、区切りの受け取りの記録と送信のカウンターを書き、カーソルを区切りの後ろに進めて処理中の区切りを消した実行を書く。
+6. すべてのシャードを終えて持ち越しの一覧が空になったら、監査ログの項目 `push.send.finish`(詳細: 合計)を追記し、プッシュ通知を `send.finishedAt` 付きの `sent` にし、予定の項目を消す。止めたプッシュ通知は、状態を変えずに同じように実行を終える。
+
+1 台の端末が 1 つの送信で入る区切りは多くても 1 つで、1 つの区切りを送るのは多くても 1 回なので、何が中断しても繰り返されても、**1 台の端末が 1 つの送信で受け取るメッセージは多くても 1 つ** である。送信中に、カーソルがすでに通り過ぎた位置に登録された端末には、その送信は届かない。
+
+**回数の上限。** 区切りが送ったそれぞれの端末について、その区切りの受け取りの記録は `HMAC-SHA-256(K_push_receipt, visitorId)` の最初の 8 バイトを持つ。これらは並べ替えて base64url で符号化する。シャードの前に、ワーカーは、`PUSH_SENT` の項目が `frequency.windowHours` より新しいほかのすべての送信について、そのシャードの受け取りの記録を読み込む。そして、時刻がその期間に入る受け取りの記録のうち少なくとも `frequency.maxMessages` 個にハッシュが現れる端末を外す(`capped`)。ハッシュの衝突は、端末を外す方向にしか働かない。
+
+**1 日の上限。** 区切りの前に、ワーカーはその暦日のカウンター `PUSH_BUDGET/<yyyymmdd>` を読む。区切りによって `AYUMI_PUSH_DAILY_LIMIT` を超えるなら、実行は次のローカルの午前 0 時まで止まる。そうでなければ区切りの大きさだけカウンターを増やす。`0` はすべての送信を止める。
+
+**メッセージ。** 端末ごとに 1 回の `POST <AYUMI_PUSH_FCM_ORIGIN>/v1/projects/<AYUMI_PUSH_FCM_PROJECT_ID>/messages:send` を、`Authorization: Bearer <access token>`(`SEC-83`)と次の本文で送る。
+
+```json
+{ "message": {
+    "token": "<device token>",
+    "notification": { "title": "<title>", "body": "<body>" },
+    "data": { "ayumi": "<open token>", "ayumi_link": "<link; omitted without a link>" },
+    "android": { "ttl": "259200s", "collapse_key": "<push campaign id>" },
+    "apns": { "headers": { "apns-expiration": "<epoch seconds of now + 259200>", "apns-collapse-id": "<push campaign id>" } } } }
+```
+
+ほかには何も送らない: 分析用のラベルも、画像も、プロフィールの値もない。開封トークンは §7.15 で定める。
+
+**結果**(エラーコードは `google.firebase.fcm.v1.FcmError` の詳細の `errorCode`、なければ `error.status`):
+
+| 答え | 処理 | カウンター |
+|---|---|---|
+| `200` | 端末のハッシュを受け取りの記録に入れる。この送信の本文は受け付けられることがわかったものとする | `sent` |
+| `404 UNREGISTERED`、`403 SENDER_ID_MISMATCH` | 端末のレコードとその索引の項目を消す(読んだバージョンを条件とする) | `removed` |
+| `400 INVALID_ARGUMENT` | 本文が受け付けられることがわかっていれば: 上と同じ。わかっていなければ: 実行を止め、プッシュ通知を `invalid_message` で `failed` にする | `removed` |
+| `401 THIRD_PARTY_AUTH_ERROR` | 端末は残す | `failed` |
+| それ以外の `401` か `403 PERMISSION_DENIED` | アクセストークンをもう一度取得してリクエストを繰り返す。2 回目も断られたら実行を止め、プッシュ通知を `not_authorized` で `failed` にする | — |
+| `429`、`500`、`503` | 3 回まで試す。待ち時間は、`Retry-After` が 1 から 600 の整数ならその値(× u′、u′ は [1.0, 1.2] の一様乱数)、そうでなければ `min(60, 2^(n−1)) × u` 秒(u は [0.8, 1.2] の一様乱数)。`429` の後は、待ち時間が過ぎるまでワーカーのどのリクエストも始めない。持ち時間に収まらない待ち時間の端末は、持ち越しの一覧に入れる | 3 回目の後は `failed` |
+| タイムアウト(10 秒)、接続が切れた、リダイレクト、それ以外の答え | 繰り返さない。メッセージが受け付けられたかもしれないからである | `unknown` |
+
+リクエストはリダイレクトに従わず、cookie を送らず、答えは多くても 64 KiB まで読む。ログには区切りごとの数と結果の種類を記録し、トークン、訪問者 ID、アクセストークン、メッセージ名は決して記録しない(`SEC-47`)。
+
+**バージョン 1 の上限。** プッシュの端末は多くても `AYUMI_PUSH_MAX_DEVICES` 台(既定 200,000、多くても 1,000,000)、調べる端末は 1 日に `AYUMI_PUSH_DAILY_LIMIT` 台まで。既定値では 50 秒の起動 1 回でおよそ 10,000 件のメッセージを送るので、1 分ごとの起動なら 100,000 台におよそ 10 分かかる。
+
+### 7.15 プッシュ通知の開封とレポート
+
+**開封トークン。** `base64url(payload) + "." + base64url(HMAC-SHA-256(K_token, base64url(payload)))` で、`payload` は次の正規化 JSON である。
+
+```ts
+{ t: 'p'          // type
+  c: string       // push campaign id
+  s: string       // first 16 hex characters of SHA-256(visitorId)
+  i: number       // issue time, epoch milliseconds
+  x: number }     // expiry, epoch seconds (issue time + 30 days)
+```
+
+サーバーが `push_open` のイベントを受け付けるのは、トークンが現在または 1 つ前のトークン鍵で検証でき、`t = "p"` で、期限切れでなく、`s` が外枠の訪問者に一致し、`c` が保存済みのプッシュ通知を指す場合だけである。それ以外は理由 `invalid_token` でイベントを拒否する。ペイロードに他のフィールドがあるトークンも同じく拒否する。
+
+**反映。** 受け付けた `push_open` を **反映する** のは、解決したプロフィールにそのプッシュ通知の `pushOpens` の項目がないときである: 項目をイベントの `occurredAt` に設定し、開封のカウンターを増やす。そうでなければ `push.applied: false` で保存し、ほかは何も変えない。`push_open` は、ほかのイベントの種類と同じようにルールで指定できる。
+
+**カウンター。** `PSTAT#<id>` / `T` は送信のカウンターを持ち、ワーカーが区切りごとに 1 回の `increment` で書く。フィールド名は `<platform>:<counter>` で、カウンターは `examined`、`matched`、`capped`、`sent`、`failed`、`removed`、`unknown` である。`PSTAT#<id>` / `O#<yyyymmdd>#<shard>` は、日、プラットフォーム、カウンターのシャード(§11.1)ごとの反映した開封を持つ。
+
+```ts
+interface PushCounters { examined: number; matched: number; capped: number; sent: number; failed: number; removed: number; unknown: number; opened: number }
+interface PushReport {
+  pushCampaignId: string; name: string; status: PushCampaign['status']; send?: PushCampaign['send']
+  platforms: Partial<Record<'ios' | 'android', PushCounters>>
+  totals: PushCounters
+  openRate: Rate | null                     // opened / sent with the 95 % Wilson interval of §11.2; null when sent is 0
+  dailyOpens: { day: string; opened: number }[]   // from the send's first day, at most 31 days
+}
+```
+
+`opened` は開いたプロフィールを数える。ほかの集計と同じく概数であり(§4.4)、コンソールはそう示す。
+
 ---
 
 ## 8. メッセージの内容の安全性
@@ -1091,6 +1284,8 @@ interface AppContent { document: string; links: string[] }
 
 サーバーがお知らせのイベントを受け付けるのは、トークンが現在または 1 つ前のトークン鍵で検証でき、`t = "d"` で、期限切れでなく、`s` が外枠の訪問者に一致する場合だけである。それ以外は理由 `invalid_token` でイベントを拒否する。ペイロードに他のフィールドがあるトークンや、`c`、`v`、`r` が保存済みのお知らせ ID・バリアント ID・リビジョンでないトークンも同じく拒否する。`x` は期限切れかどうかだけを確かめる。クライアントはトークンを中身の見えない値として扱う。
 
+同じ鍵がプッシュ通知の開封トークンにも署名する。その場合は `t = "p"` である(§7.15)。ある種類のトークンを別の種類として受け付けることはない。
+
 ---
 
 ## 10. 運用者・ロール・権限
@@ -1114,6 +1309,8 @@ interface AppContent { document: string; links: string[] }
 | `apikey:manage` | API キーの作成と取り消し。 |
 | `audit:read` | 監査ログの読み取りと検証。 |
 | `settings:read` | 実際に効いている設定、導入用のコード片、導入状況。 |
+
+`campaign:*` の権限は、お知らせ(§7.9)とまったく同じようにプッシュ通知(§7.13)にも当てはまる。`analytics:read` はプッシュ通知のレポートを、`settings:read` はプッシュ通知の状況を含む。
 
 ### 10.2 ロールと運用者
 
@@ -1189,6 +1386,8 @@ interface ApiKey {
 | 日次 | 日とシャードごとに 1 つ | `e:<event key>`(そのキーのイベント)、`activeProfiles`、`newProfiles`、`sessions` |
 | お知らせ、日別 | お知らせ、リビジョン、日、アーム、シャードごとに 1 つ | `exposures`、`impressions`、`clicks`、`dismissals`、`conversions`、`exposedProfiles`、`clickedProfiles` |
 | お知らせ、リビジョン別 | お知らせ、リビジョン、アーム、シャードごとに 1 つ | 同じフィールドの、リビジョン開始からの累計 |
+| プッシュ通知の送信 | プッシュ通知ごとに 1 つ | `examined`、`matched`、`capped`、`sent`、`failed`、`removed`、`unknown` についての `<platform>:<counter>`(§7.15) |
+| プッシュ通知の開封、日別 | プッシュ通知、日、シャードごとに 1 つ | `ios`、`android`: 反映した開封 |
 
 - `activeProfiles` は、イベントの日がプロフィールの前回の `lastSeenAt` の日より後のとき(またはプロフィールが新しいとき)に 1 増やす。遅れて届いたイベントは決して数えない。`newProfiles` は、匿名のプロフィールの作成と、サーバーの受け付けで作られた識別済みのプロフィールの作成を数える。`sessions` は適用した `session_start` のイベントを数える。
 - `exposedProfiles` と `clickedProfiles` は、リビジョンの中でのプロフィールの最初の露出と最初のクリックを数える。コンバージョンは、コンバージョンさせたイベントの日に数える。
@@ -1246,10 +1445,11 @@ interface StoredEvent {
   }
   device?: Envelope['device']
   preview?: true
+  push?: { campaignId: string; applied: boolean }   // push_open
 }
 ```
 
-- 決して保存しないもの: アプリケーションのユーザー ID、本人証明、決定トークン、プレビューコード。
+- 決して保存しないもの: アプリケーションのユーザー ID、本人証明、決定トークン、開封トークン、プレビューコード。プッシュのトークンは、プッシュの端末のレコードの中にだけ暗号化して保存し(§7.12)、イベントには決して保存しない。
 - イベントは、その **対象** の区画に一度だけ保存する: クライアントのイベントと、訪問者を指定したサーバーのイベントは訪問者の区画。ユーザーを指定したサーバーのイベントはユーザーの区画。
 - 匿名のプロフィールの履歴は、その訪問者の区画である。識別済みのプロフィールの履歴は、自分の区画とその端末の区画を `timestamp` の新しい順に合わせたもので、`profileId` がそのプロフィールであるイベントに限る。それに加えて、端末のレコードがそのプロフィールに統合済みと示す端末の匿名のイベントも含む(§5.3)。ページに分けて読む履歴(§12.4)は、端末の区画を端末のレコードの順に 100 個ずつのまとまりで取り、最初のまとまりは自分の区画と一緒に取る。順序はまとまりの中では新しい順で、まとまりは順に続く。そのため、プロフィールの端末が 100 個以下なら、履歴全体で新しい順になる。
 - バージョン 1 には、環境全体のイベントログも、イベントの一括エクスポートもない。
@@ -1308,6 +1508,7 @@ interface ErrorResponse {
 | `GET` | `/v1/health` | — | `{ status: "ok", version: string }` |
 | `POST` | `/v1/events` | `Envelope` | `IngestResult` |
 | `POST` | `/v1/decide` | `DecideRequest` | `DecideResponse` |
+| `POST` | `/v1/push/devices` | `PushDeviceRequest`(§7.12) | `204`。プッシュ通知が設定されていない間は `404 not_found` |
 
 ```ts
 interface IngestResult { accepted: number; rejected: EventIssue[]; warnings: EventIssue[] }
@@ -1328,6 +1529,15 @@ interface EventIssue { id: string; reason: string }      // id: '' when the even
 | 新しいプロフィール | そのインスタンス | 300 | 毎秒 10 |
 
   最初の 2 つは、保存へのアクセスより前に実行する。残りは、リクエストがプロフィールを作ろうとするとき(`user_link` が作る識別済みのプロフィールを含む)に実行する。バッチの後の塊で拒否された場合、前の塊は確定したまま残る(§4.4)。制限の状態は、多くても 50,000 キーの、最近使っていないものから捨てるマップである。アドレスのキーは、プロセスごとのランダムな鍵による HMAC である(`PRIV-02`)。メモリ上の制限はインスタンスごとなので、できる範囲で守るものである。費用の確実な上限はインフラで設定する(`SEC-37`)。
+- **プッシュの端末の登録**(`SEC-81`)。認証、メディアタイプ、CORS は上と同じである。受け付けるのは `ios` か `android` のクライアントキーだけである(それ以外は `403 platform_mismatch`)。知らないフィールドは無視する。上の、クライアントのアドレスごとのリクエストの制限を最初に行い、次に以下を行う。最初のものは保存へのアクセスより前に、残りの 2 つはリクエストがプッシュの端末を作ろうとするときだけ行う:
+
+  | 制限 | キー | 瞬間の上限 | 回復 |
+  |---|---|---|---|
+  | プッシュの登録 | クライアントキー + 訪問者 | 3 | 10 分に 1 |
+  | 新しいプッシュの端末 | クライアントのアドレス | 30 | 2 秒に 1 |
+  | 新しいプッシュの端末 | そのインスタンス | 300 | 毎秒 10 |
+
+  答えは `204`、`400 validation_failed`、`401 invalid_client_key`、`403 platform_mismatch`、`404 not_found`、`409 invalid_state`(訪問者にまだプロフィールがない)、`409 limit_exceeded`(`AYUMI_PUSH_MAX_DEVICES`)、`413`、`415`、`429` である。登録が外への接続を起こすことはない(`SEC-80`)。
 
 ### 12.3 サーバー間の受け付け(API キー、スコープ `events:write`)
 
@@ -1397,6 +1607,7 @@ interface MetaResponse {
   mfa: 'required' | 'optional'; approval: 'required' | 'off'
   singleSignOn: 'on' | 'off'                      // AYUMI_OIDC_ISSUER が設定されている間は 'on'(SEC-27)
   passwordSignIn: 'on' | 'off'                    // AYUMI_PASSWORD_SIGN_IN(SEC-28)
+  push: 'on' | 'off'                              // 'on' while AYUMI_PUSH_FCM_PROJECT_ID is set (§7.12)
 }
 interface SsoCallbackRequest { code: string; state: string }   // code: 1〜2048 文字の表示可能な ASCII。state: 43 文字の base64url
 interface SessionResponse {
@@ -1535,6 +1746,48 @@ interface ImageList {
 
 アップロードした画像は §8.8 で定める。アップロードや削除を拒否する理由も、すべてそこに挙げる。アップロードは、ほかのすべての管理の書き込みと同じく JSON のボディである(`SEC-05`)。ファイルはその中の base64 として運び、種類を決めるのはバイト列だけである。`ImageList` は、現在の使用量と環境の上限を加えた `Page<Image>` である。すべての状態の画像を含み、使用量はそのすべてを数える。アップロードを止めている間、`limits.maxTotalBytes` は 0 である。`force` は `true` か、付けないかのどちらかで、ほかの値は `400 validation_failed` である。1 人の運用者のアップロードと削除は 1 つの制限(瞬間 30、1 秒に 1 回)を共有し、それを超えると `429 rate_limited` で答える。画像を保存したアップロードは `image.upload` として詳細 `{ type, bytes, width, height }` 付きで、削除は `image.delete` として `{ bytes, forced }` 付きで記録する。`forced` が true のときは、その画像の名前を挙げていたお知らせの ID を並べた `campaigns` も付ける。どちらも対象は `{ type: "image", id, label: name }` である。すでに保存済みの画像のアップロードは何も変えないので、記録しない。
 
+**プッシュ通知**(§7.12–§7.15。プッシュ通知が設定されていない間は、どのエンドポイントも `404 not_found` を答える)
+
+| メソッド | パス | 権限 | リクエスト → 応答 |
+|---|---|---|---|
+| `GET` | `/push-campaigns?status=&q=` | `campaign:read` | → `Page<PushCampaignSummary>`、新しいものから。`q` は名前に ASCII の大文字と小文字を区別せずに一致する |
+| `POST` | `/push-campaigns` | `campaign:write` | `PushCampaignInput` → `{ pushCampaign: PushCampaign }` |
+| `GET` | `/push-campaigns/:id` | `campaign:read` | → `{ pushCampaign: PushCampaign; registeredDevices: { ios: number; android: number } }` |
+| `PUT` | `/push-campaigns/:id` | `campaign:write` | `version` 付きの `PushCampaignInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/duplicate` | `campaign:write` | → `{ pushCampaign }`(§12.4 が複製したお知らせに付ける名前の新しい下書き) |
+| `POST` | `/push-campaigns/:id/submit` | `campaign:submit` | `ActionInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/withdraw` | `campaign:read`、その後 §7.13 | `ActionInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/approve` | `campaign:approve`(単独のときは再認証) | `ActionInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/reject` | `campaign:approve` | `note` 付きの `ActionInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/publish`、`/cancel`、`/stop` | `campaign:publish` | `ActionInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/archive` | `campaign:archive` | `ActionInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/test` | `campaign:publish` | `{ visitorId: string }` → `{ test: PushTest }`(`202`) |
+| `GET` | `/push-campaigns/:id/tests` | `campaign:read` | → `{ tests: PushTest[] }`、直近 24 時間のテスト送信、新しいものから、多くても 20 件 |
+| `GET` | `/analytics/push-campaigns/:id` | `analytics:read` | → `PushReport`(§7.15) |
+| `GET` | `/push/status` | `settings:read` | → `PushStatus` |
+
+```ts
+interface PushCampaignInput { name: string; description?: string; definition: PushDefinition; version?: number }   // version required for PUT
+interface PushCampaignSummary {
+  id: string; name: string; description?: string; status: PushCampaign['status']
+  platforms: ('ios' | 'android')[]; dueAt?: string; sentCount?: number; openedCount?: number
+  review?: PushCampaign['review']; updatedAt: string; updatedBy: string; version: number
+}
+interface PushStatus {
+  devices: { ios: number; android: number }        // the device guard of §7.12: never lower than the truth
+  today: { day: string; examined: number; limit: number }
+  heartbeatAt?: string                             // the last tick that wrote the heartbeat (§7.14)
+}
+interface PushTest {
+  id: string                                       // 'tst_<ulid>'
+  pushCampaignId: string; platform: 'ios' | 'android'
+  status: 'queued' | 'sent' | 'not_sent' | 'unknown'
+  requestedAt: string; requestedBy: string; finishedAt?: string
+}
+```
+
+`POST /push-campaigns` と `/duplicate` は `201` を答える。`scheduled` か `sending` のプッシュ通知の予定の項目は、この API を通してそのプッシュ通知を読むたびに、§15.3 の `LIVE` の項目と同じように直す。どの操作も `push.<action>` として監査ログに記録する。
+
 **セグメントとイベント名**
 
 | メソッド | パス | 権限 | リクエスト → 応答 |
@@ -1605,12 +1858,16 @@ interface ProfileLookupResponse {
   segments: { id: string; name: string; matches: boolean }[]
   campaigns: { campaignId: string; name: string; state: CampaignState }[]
 }
-interface ProfileExportPage { profile?: Profile; devices?: ProfileLookupResponse['devices']; events: StoredEvent[]; nextCursor: string | null }
+interface ProfileExportPage {
+  profile?: Profile; devices?: ProfileLookupResponse['devices']
+  pushDevices?: { platform: 'ios' | 'android'; registeredAt: string; expiresAt: string }[]   // never the token
+  events: StoredEvent[]; nextCursor: string | null
+}
 ```
 
 - 訪問者 ID とユーザー ID はリクエストボディの中だけで運び、URL には決して入れない。そのためアクセスログに残ることはない(`PRIV-02`)。`handle` は、プロフィール ID を指す、認証付きで暗号化した参照で、検索を行ったセッションに結び付いており、保存を必要としない(`h1.` + ランダムな 96 ビットのナンスと、それに続く、正規化 JSON `{ e: <expiry, epoch ms>, p: <profile id> }` に対する `K_handle` での AES-256-GCM の結果を base64url にしたもの)。期限切れや無効なハンドル、または別のセッションが使ったハンドルは `400 validation_failed` である。`/profiles/events`、`/profiles/export`、`/profiles/erase` のカーソルは `K_handle` で暗号化・認証し、プロフィール、エンドポイント、検索で得たハンドルに結び付ける。そのため、カーソルはそのハンドルの期限とともに使えなくなり、新しい検索は最初から始まる。それ以外のカーソルは `400 validation_failed` である。
 - `/profiles/events` や `/profiles/export` の 1 ページが調べる保存済みのドキュメントは、プロフィールの端末がいくつあっても多くても 2,000 個である(§12.1): §11.4 の順で、多くても 100 個の端末の区画のまとまりを 1 つ読み、そのカーソルはそのまとまりの中で続き、その後次のまとまりに進む。そのため取りこぼすイベントはない。カーソルは、そのまとまりの最初と最後の端末を覚えておく。続きのページはちょうどその範囲の端末の記録を読み、次のまとまりはその最後の端末の後から始まる。そのため、ページの間に端末の記録が足されたり消されたりしても、イベントが重なったり抜けたりしない。その範囲の中に足された端末の記録によって、まとまりが 100 個の端末の区画より大きくなる場合、呼び出しは `409 version_conflict` を返し、読む側は新しい検索からやり直す。
-- **消去** は再開できるページ単位で、次の順に行い、どの手順も何度行っても結果が変わらない: (1) 端末のレコードごとに — §11.4 の履歴の決まりが選ぶ、その訪問者の区画のイベント、次にリンク `PROFILE#v:<visitorId>` がまだこのプロフィールを指していればそのリンク、次に端末のレコードそのもの。(2) プロフィール自身の区画のイベント。(3) 最後にプロフィールのドキュメント。`done` が真になるのは手順 3 の後だけで、`cursor` が `null` になるのはちょうど `done` が真のときである。プロフィールを最後に消すので、中断した消去は新しい検索でまた見つかる。新しいハンドルでの呼び出しは手順 1 から始め、すでに消えたものは飛ばす。匿名のプロフィールは手順 2 と 3 を使う。検索の後でそのドキュメントがリンクになっていた場合、リンクは残す。統合したデータはいまや識別済みのプロフィールのもので、それは新しい検索で見つかるからである。解析できないイベントのドキュメントは、それに出会った手順で消す。手順 1 のリンクが 5 回の条件付きの削除の後もまだそのプロフィールを指している場合、呼び出しは先に進まずに `503` で答える。
+- **消去** は再開できるページ単位で、次の順に行い、どの手順も何度行っても結果が変わらない: (1) 端末のレコードごとに — §11.4 の履歴の決まりが選ぶ、その訪問者の区画のイベント、次にその訪問者のプッシュの端末とそのトークンの索引の項目(§7.12)、次にリンク `PROFILE#v:<visitorId>` がまだこのプロフィールを指していればそのリンク、次に端末のレコードそのもの。匿名のプロフィール自身のプッシュの端末は手順 2 の前に消す。(2) プロフィール自身の区画のイベント。(3) 最後にプロフィールのドキュメント。`done` が真になるのは手順 3 の後だけで、`cursor` が `null` になるのはちょうど `done` が真のときである。プロフィールを最後に消すので、中断した消去は新しい検索でまた見つかる。新しいハンドルでの呼び出しは手順 1 から始め、すでに消えたものは飛ばす。匿名のプロフィールは手順 2 と 3 を使う。検索の後でそのドキュメントがリンクになっていた場合、リンクは残す。統合したデータはいまや識別済みのプロフィールのもので、それは新しい検索で見つかるからである。解析できないイベントのドキュメントは、それに出会った手順で消す。手順 1 のリンクが 5 回の条件付きの削除の後もまだそのプロフィールを指している場合、呼び出しは先に進まずに `503` で答える。
 - 消去で集計は変わらない: 集計は識別子を含まない。ライブフィードのコピーは 24 時間以内に期限切れになる。消去したデータは、そのバックエンドの復元可能期間が過ぎるまで、データベースのポイントインタイムリカバリー(過去の任意の時点への復元)から戻せる。README はクラウドごとにその期間を示す。
 
 **運用者・API キー・監査・設定・インポート / エクスポート**
@@ -1644,6 +1901,8 @@ interface SettingsResponse {
   piiKeys: string[]; piiPlainKeys: string[]; urlQueryAllowlist: string[]; urlPathRedact: string[]
   clientKeys: Partial<Record<Platform, string>>
   webClient: { version: string; url: string; integrity: string; aliasUrl: string }   // from the build manifest (§14.3)
+  push: { configured: boolean; projectId?: string; credentials?: 'gcp' | 'aws' | 'azure'
+          tickMinutes: number; dailyLimit: number; maxDevices: number }
 }
 interface InstallationStatus {
   platforms: Partial<Record<Platform, {
@@ -1687,7 +1946,7 @@ interface SegmentMatch {
 }
 ```
 
-アプリケーションのバックエンドが、自分の利用者のうち誰がどのセグメントに属するかを尋ね、答えをもとに自分で動く。たとえば自前の配信手段で通知する。Ayumi はリクエストに答えるだけで、ほかのどのホストにも何も送らない(P1)。
+アプリケーションのバックエンドが、自分の利用者のうち誰がどのセグメントに属するかを尋ね、答えをもとに自分で動く。たとえば自前の配信手段で通知する。Ayumi はリクエストに答えるだけで、ほかのどのホストにも何も送らない(P1)。Ayumi 自身が送るプッシュ通知はプッシュ通知(§7.12)の仕組みで送る。このエンドポイントは何も送らない。
 
 - 各セグメントは **現在の** ルール(§6.3)と `ctx = { now, timezone, outsideVisit: true }`(§6.2)で評価する。評価できないルールは誰にも一致しない。求めた ID が環境のセグメントでないときは `400 validation_failed` で、該当する ID ごとに詳細を 1 つ返す(`path: "segments.<index>"`)。何も評価しない。
 - 対象は、プロフィールのほかの読み取りと同じように解決する(§5.3)。リンクされた訪問者には、そのユーザーのプロフィールで答える。プロフィールのない対象には `known: false` と一致なしで答え、空のプロフィールに対してルールを評価することはしない。有効でないユーザー ID(§3.2)は `400 validation_failed`。
@@ -1712,6 +1971,7 @@ API と同じオリジンの `/admin/` の下で配信するシングルペー�
 | **ライブプレビュー** | Core の `renderPreviewDocument` — クライアントが使うのと同じサニタイザー、フレーム、レイアウトの決まり — を、スクリプトを実行しない `<iframe sandbox>` の中に、デスクトップとモバイルの幅で、テンプレート変数に見本の値を入れて描画する。環境自身のオリジンの画像は、アップロードした画像を含めて表示される。 |
 | **画像** | `campaign:read` を持つ運用者に表示する。上限に対する使用量(画像の数と合計の大きさ)。新しい順の一覧。画像ごとに、その画像自身の URL から読み込んだサムネイル、名前、種類、ピクセルの大きさ、バイト数、アップロードした人と日時、URL をコピーする操作を示す。`stored` でない画像は、終わっていないものとして印を付け、サムネイルなしで示す。`campaign:write` があれば: ラベルの付いたファイルの入力欄でファイルを選んでアップロードする — コンソールは送る前にファイルを確かめ、拒否されたときは理由を平易な言葉で説明する(対応していない種類のファイル、壊れたファイル、ピクセル数が多すぎる、GPS の項目を含む、上限に達した)。入力欄の横で、アップロードした画像は、保存された時点から、そのアドレスを知っている人なら誰でも取得できること、カメラの機種や時刻などの情報はファイルに残ることを伝える(`PRIV-14`)。削除は確認の後に行い、確認は、写しがどれだけ長く残りうるかを伝える(§8.8)。API が `409 image_in_use` で答えたときは、その画像の名前をまだ挙げているお知らせを並べ、`campaign:archive` も持つ運用者には、直近の認証の後でそれでも削除する操作を出し、メッセージからその画像がなくなるお知らせを示す。`limits.maxTotalBytes` が 0 の間は、アップロードの操作を出さない。お知らせの編集画面は、`stored` の画像の一覧をダイアログで開く。画像を選ぶと、HTML の編集画面のカーソルの位置に、その画像の URL、運用者が入力した代替テキスト(既定は空)、画像の `width` と `height` を持つ `<img>` 要素を挿入する。 |
 | **お知らせのレポート** | リビジョンの選択。§11.2 の指標を載せたアームごとの表(概数であることを示す)。日次のグラフ。CSV のダウンロード。 |
+| **プッシュ通知** | `MetaResponse.push` が `on` の間、`campaign:read` を持つ運用者に表示する。状態のタブと名前の絞り込みを持つ一覧で、時刻はレポートの時間帯で示し、プラットフォーム、送れた数、開いた数を示す。編集画面の区画: 基本、送る相手(プラットフォーム、相手の種類、セグメント。通知を許可していて最近 60 日の間にアプリを開いた端末だけが受け取るという文を添える)、文面(タイトル、本文、任意のリンク。携帯電話がふつう切るところで文を切る、特定の製品に似せない通知の見本を示し、実際の見え方は端末によって変わると伝える)、時期(承認されたらすぐ、またはレポートの時間帯でのローカルの日付と時刻。その時刻から `tickMinutes` 分以内に送り始めるという文を添える)、文で書いた回数の上限。§7.12 の問題はふつうの言葉で説明し、その中で、メールアドレスとカード番号は通知の文面が Google と Apple のサーバーを通るため入れられないことを伝える。操作はお知らせの編集画面のやり方で §7.13 に従う。`approve` か `publish` の前に、コンソールは時刻と、選んだプラットフォームの登録済みの端末の数(`registeredDevices` から)を示し、送った通知は取り消せないと伝え、登録済みの端末が今日の 1 日の上限の残りより多いときは、送り終わるのが翌日以降になることがあると伝える。`stop` では、まだ届いていない端末には送らないと伝える。`draft` と `in_review` では、`campaign:publish` を持つ運用者に、1 つの訪問者 ID へのテスト送信を示し、承認を経ずにその端末だけに届くことを伝え、直近 24 時間のテスト送信をその結果とともに、それぞれテストであるとわかる印を付けて並べる。レポート: プラットフォームごとと合計の、§7.15 のカウンターをふつうの名前で示し、開封率とその区間、日ごとの開封、失敗の理由を言葉で示し、§4.4 が当てはまるところは概数であると示す。設定の画面は、プッシュ通知が使えるかどうか、Firebase のプロジェクト ID、Google へは鍵のファイルを使わずクラウドの ID で認証すること、`maxDevices` に対する登録済みの端末、1 日の上限に対する今日調べた端末、最後の動作の記録の時刻(2 時間より古いときは注意を添える)、アプリのプラットフォームごとの `setPushToken` と `pushOpened` の短いコード片を示す。 |
 | **セグメント** | 名前の絞り込み(入力が止まって 250 ms 後に効く。§12.4 の `q`)のある一覧と、§6 のすべての種類の条件を扱えるルールの編集画面(イベント名の登録簿から候補を出す)。そのセグメントがどこで使われているか、どの公開中のお知らせがまだ前のルールで動いているか。対象の人数の見積もりはない: プロフィールを走査するものは何もないからである。 |
 | **ライブイベント** | 種類と名前で絞り込めるライブイベントの一覧(§11.3 のライブフィード)。画面が開いている間だけ集める抜き出しであることを示す。一時停止でき、行を開くとイベント全体を横のパネルに出す(§13.1)。 |
 | **プロフィール** | 訪問者 ID またはユーザー ID での検索。属性(仮名化した値はそうとわかるように表示する)、カウンター、端末、セグメントの所属、お知らせの状態、履歴。書き出しと消去(結果を明示し、語の入力を求める確認付き)。 |
@@ -1797,7 +2057,7 @@ API と同じオリジンの `/admin/` の下で配信するシングルペー�
 | `CL-04` | 自動の収集: `session_start`。ページの表示・滞在時間・スクロールの深さ(Web)。画面の表示・滞在時間・ライフサイクル(アプリ)。それぞれ設定で無効にできる。 |
 | `CL-05` | §14.9 の公開 API を、ちょうどその名前で持つ。 |
 | `CL-06` | **型安全なイベント** の仕組み: アプリケーションは自分のイベントを、型付きの属性を持つ型として宣言し、それを通して記録する。 |
-| `CL-07` | 保存されるキューで、多くても 1,000 イベント、かつ文字列にした JSON で多くても 524,288 UTF-16 コード単位(先に達した方)。いっぱいになったら、お知らせのイベントでも `user_link` でもない最も古いイベントを捨てる(そのようなものがなければ最も古いイベント)。保存の書き込みに失敗したときも同じように扱う: この決まりで追い出してもう一度書く。それも失敗したら、新しいイベントをデバッグログとともに捨てる。それだけで大きさの上限を超えるイベントは、デバッグログとともに捨て、何も追い出さない。 |
+| `CL-07` | 保存されるキューで、多くても 1,000 イベント、かつ文字列にした JSON で多くても 524,288 UTF-16 コード単位(先に達した方)。いっぱいになったら、お知らせのイベントでも `push_open` でも `user_link` でもない最も古いイベントを捨てる(そのようなものがなければ最も古いイベント)。保存の書き込みに失敗したときも同じように扱う: この決まりで追い出してもう一度書く。それも失敗したら、新しいイベントをデバッグログとともに捨てる。それだけで大きさの上限を超えるイベントは、デバッグログとともに捨て、何も追い出さない。 |
 | `CL-08` | §14.2 の状態遷移によるまとめ送りと配送。 |
 | `CL-09` | §14.2 の再試行の方針。 |
 | `CL-10` | 決定、トリガー、ゲート、描画は §9.3、§7.4、§7.6、§8.6 のとおり。 |
@@ -1807,6 +2067,7 @@ API と同じオリジンの `/admin/` の下で配信するシングルペー�
 | `CL-14` | §3.2 の決まりによるクライアント側の検証: 無効な名前や値はデバッグログとともに捨てる。ユーザー ID・証明・プロフィールが無効な `user_link` は丸ごと捨て、無効な部分を除いて送ることは決してしない。Web クライアントは、名前のパターン、予約済みの接頭辞、値の型、`SEC-54` が拒否するキーを確かめ、ページタイトルを切り詰める。それ以外のキーの決まり、個数、長さはサーバーに任せる。 |
 | `CL-15` | Web クライアントでの §4.5 の URL の衛生処理。 |
 | `CL-16` | 同意、オプトアウト、Global Privacy Control は §4.7 のとおり。 |
+| `CL-17` | アプリのクライアントだけ: `setPushToken` と `pushOpened`(§14.9)。トークンはアプリ自身の Firebase SDK から受け取り、クライアントは依存を足さない。登録は §14.4、開封は §7.15 のとおり。Web のクライアントにはプッシュはない。 |
 
 ### 14.2 配送の状態遷移(`CL-08`、`CL-09`)
 
@@ -1814,7 +2075,7 @@ API と同じオリジンの `/admin/` の下で配信するシングルペー�
 
 - キューは、各イベントと仮の離脱イベントについて、それが作られたときの `visitorId` を覚えておく。
 - **バッチ** は、キューの先頭からの最も長い部分で、多くても 20 イベント、すべて同じ訪問者のもので、イベントの合計が UTF-8 の文字列にした JSON で多くても 60 KiB のものである。バッチは必ず少なくとも 1 つのイベントを含み、その外枠はそのイベントの訪問者 ID を持つ。7 日より古いイベントは、バッチを組むときに取り除く。
-- **送り出し** を求めるのは次のときである: キューが 20 イベントに達したとき。イベントをキューに入れてから 5 秒後。ページが隠れたとき、またはアプリがバックグラウンドに移ったとき。お知らせのイベントか `user_link` をキューに入れたとき。決定が保留になったとき。`flush()` のとき。`idle` では最初のバッチを送る。`sending` では覚えておく。`backoff` では無視する。
+- **送り出し** を求めるのは次のときである: キューが 20 イベントに達したとき。イベントをキューに入れてから 5 秒後。ページが隠れたとき、またはアプリがバックグラウンドに移ったとき。お知らせのイベント、`push_open`、`user_link` のどれかをキューに入れたとき。決定が保留になったとき。`flush()` のとき。`idle` では最初のバッチを送る。`sending` では覚えておく。`backoff` では無視する。
 - **決定。** 保留の決定(§9.3)は、送信に使うエンドポイントを変えるが、送る時期は変えない。決定が保留の間に送信の仕組みが送ろうとするとき、バッチがキューの最後のもので、現在の訪問者のものであれば — キューが空なら `events: []` で — `POST /v1/decide` を送り、そうでなければ `POST /v1/events` を送る。決定のリクエストへの最初の 2xx の応答が、その決定を確定させる(ボディを読めない応答は、メッセージなしで確定させる): そのロケーションがまだ現在のもので、応答が無効になっていなければ(§4.7)、そのメッセージを使う。30 秒の期限が過ぎたとき、または決定のリクエストがバッチを捨てる状態コードで答えられたとき、決定はメッセージなしで消す。
 - リクエストは 10 秒でタイムアウトし、ネットワークエラーとして数える。`clientTime` は試行のたびに設定する。
 - リダイレクトには決して従わない(Web `redirect: "manual"`。iOS: リダイレクトのデリゲートが nil を返す。Android `instanceFollowRedirects = false`。Flutter `followRedirects = false`)。リダイレクトの応答は、バッチを捨てる他の状態コードと同じように扱う。そのため、イベントを別のホストへ送り直すことは決してない。
@@ -1902,6 +2163,13 @@ API と同じオリジンの `/admin/` の下で配信するシングルペー�
 
 **メッセージ** は §8.6 と §8.7 のホストの取り決めに従う。公開 API はどのスレッドからでも呼べる(Flutter ではメインの isolate)。内部の状態は 1 つの直列の実行器の上に置き、画面の処理はメインスレッドで行う。クライアントが開始する前(保存した状態を待っている間を含む)の呼び出しは、呼び出しの順に、多くても 200 件までとっておき、それより後のものは捨てる。ただし `optOut()`、`optIn()`、`reset()` は常にとっておく。クライアントが開始したら、とっておいた呼び出しを呼び出しの順に再実行する。そのため、`optOut()` より前の呼び出しはその前に効く。クライアントは、とっておいた呼び出しを再実行し終えるまで、前回の実行がキューに残したイベントも含めて何も送らない。そのため、とっておいた `optOut()` はそのキューを送らずに消す。
 
+**プッシュ**(`CL-17`)。
+
+- `setPushToken(token)` は、その実行の間トークンをメモリに持つ。アプリは起動のたびと、Firebase SDK が新しいトークンを知らせるたびにこれを呼ぶので、クライアントが保存するのは上のアプリの保存領域のキー `ayumi.push` の下の `{ digest, visitorId, at }` だけである(`digest` = トークンの SHA-256 の最初の 16 桁の 16 進数)。登録が必要になるのは、トークンがあって保存した値がないとき、digest か訪問者 ID が違うとき、または `at` が 30 日以上前のときである(ベクトル `push.json`、`kind: 'refresh'`)。保存した値があってトークンが `null` なら、取り消しが必要になる。
+- 必要な登録は、クライアントが開始し、同意が許し(§4.7)、この実行のバッチが 1 つ受け付けられた後に `POST /v1/push/devices` で送る。§14.2 のエンドポイント、タイムアウト、リダイレクト、再試行の決まりを使うが、キューには入れない: 待っている登録は一度に 1 つで、送信が手すきのときに送る。`204` は新しい値を保存する(取り消しの後は消す)。`404` はその実行の残りの間プッシュを止める。`409` は次の起動まで待つ。それ以外の状態はデバッグログとともに捨てる。
+- `pushOpened(data)` は、通知のデータのキー `ayumi` と `ayumi_link` を読む。`ayumi` の値が、1 つの `.` でつないだ 2 つの base64url の部分からなる 1,024 文字以下の値でなければ、何も記録せずリンクも返さない。そうであれば、そのトークンで `push_open` を記録し、`ayumi_link` の値が、設定した `linkSchemes` と `allowHttpLinks` についての §8.6 のリンクの決まりを満たすときにそれを返す(ベクトル `push.json`、`kind: 'open'`)。`start` の前は呼び出しをとっておき、リンクは返さない。クライアントが自分でリンクを開くことはない。
+- デバッグログに、トークン、その digest、開封トークン、訪問者 ID を入れることはない(`CL-12`)。
+
 ### 14.5 iOS(Swift、`Ayumi.swift`)
 
 - iOS 15 以降。使うのは Foundation、UIKit、WebKit、SwiftUI だけである。
@@ -1940,6 +2208,7 @@ API と同じオリジンの `/admin/` の下で配信するシングルペー�
 | `links.json` | アプリがたどってよいリンク(§8.6) | `{ url: string; linkSchemes: string[]; allowHttpLinks: boolean }` → `boolean` | iOS、Android、Flutter |
 | `bridge-messages.json` | ブリッジのメッセージの検証(§8.6) | `{ json: string; linkCount: number }` → 検証済みの `BridgeMessage`、無視すべきなら `null` | iOS、Android、Flutter |
 | `url-hygiene.json` | §4.5 | `{ kind: 'page' \| 'referrer'; url: string }` → `string`、何も送らないなら `null`(既定のクエリの許可リスト) | Web(とサーバー) |
+| `push.json` | プッシュのトークンの形式、開封、登録し直しの決まり(§14.4) | `{ kind: 'token'; value: unknown }` → `boolean`(§7.12 の FCM 登録トークンの形式) · `{ kind: 'digest'; token: string }` → トークンの SHA-256 の先頭 16 桁の 16 進数 · `{ kind: 'open'; data: Record<string, unknown>; linkSchemes: string[]; allowHttpLinks: boolean }` → `{ record: boolean; link: string \| null }` · `{ kind: 'refresh'; stored: { digest: string; visitorId: string; atMs: number } \| null; digest: string \| null; visitorId: string; nowMs: number }` → `'register' \| 'remove' \| 'none'` | iOS、Android、Flutter |
 
 ```ts
 type GateStep =
@@ -2002,6 +2271,8 @@ Ayumi.shared.screen(_ name: String)
 Ayumi.shared.reset(); optOut(); optIn(); flush(); preview(_ on: Bool)
 Ayumi.shared.onLink: ((URL) -> Bool)?
 View.ayumiScreen(_ name: String) -> some View
+Ayumi.shared.setPushToken(_ token: String?)
+Ayumi.shared.pushOpened(_ userInfo: [AnyHashable: Any]) -> URL?
 ```
 
 **Android**
@@ -2025,6 +2296,9 @@ object Ayumi {
   fun screen(name: String)
   fun reset(); fun optOut(); fun optIn(); fun flush(); fun preview(on: Boolean)
   var onLink: ((Uri) -> Boolean)?
+  fun setPushToken(token: String?)
+  fun pushOpened(data: Map<String, String>): Uri?
+  fun pushOpened(extras: Bundle?): Uri?
 }
 ```
 
@@ -2048,6 +2322,8 @@ Ayumi.instance.setProfile(Map<String, Object> profile)
 Ayumi.instance.screen(String name)
 Ayumi.instance.reset(); optOut(); optIn(); flush(); preview(bool on)
 Ayumi.instance.onLink                                    // bool Function(Uri)?
+Ayumi.instance.setPushToken(String? token)
+Ayumi.instance.pushOpened(Map<String, Object?> data)    // Uri?
 ```
 
 **パッケージの名前。** `Ayumi.kt` は `package ayumi` を宣言する。Android のコード片は `ayumi.*` を import する。生成する Android のロガー(イベントを記録するための型付きの関数)は `package ayumi.events` を宣言して `ayumi.*` を import する。そのため、名前付きのパッケージにある Kotlin と Java の呼び出し側は `ayumi.events.AyumiEvents` を import する。Android の導入用のコード片 `AyumiSetup.kt` は `package ayumi.setup` を宣言する。名前付きのパッケージにある Java のコードから呼べるようにするためである。`Ayumi.start` は、どのアクティビティも始まる前の `Application.onCreate` で呼ぶ。`Ayumi.swift` はアプリのターゲットに加えるので、Swift のコード片とロガーは import を必要としない。Dart のコード片とロガーは `import 'ayumi.dart';` を使い、クライアントのファイルの隣に置く。Dart クライアントのメンバーのうち `@visibleForTesting` の付いたものは、テストのための差し込み口で、公開 API の一部ではない。Web のロガーは `import { defineEvent, record } from './ayumi.mjs'` を使い、その型宣言は `ayumi.d.mts` である。2 つの Flutter のプラグインの対応バージョンは、`packages/clients/flutter/pubspec.yaml` で宣言した範囲である。
@@ -2133,8 +2409,23 @@ interface DocumentStore {
 | サインインの試行回数の制限 | `THROTTLE#<kind>#<hex keyed hash>` | `T` | ≤ 24 時間 |
 | 監査ログの項目 | `AUDIT#<8-digit bucket>` | `<12-digit sequence>` | — |
 | 監査ログの先頭の手がかり | `AUDIT_HEAD` | `H` | — |
+| プッシュの端末 | `PUSH_DEVICE#<2-hex shard>` | `<visitorId>` | 最後の登録から 60 日 |
+| プッシュのトークンの索引 | `PUSH_TOKEN` | `<hex HMAC-SHA-256(K_push_index, token)>` | そのプッシュの端末と同じ |
+| プッシュの端末数の記録 | `PUSH_GUARD` | `G` | — |
+| プッシュ通知(アーカイブしていない) | `PUSH_CAMPAIGN` | `<pushCampaignId>` | — |
+| プッシュ通知(アーカイブ済み) | `PUSH_CAMPAIGN_ARCHIVE` | `<pushCampaignId>` | — |
+| プッシュの予定の項目、動作の記録 | `PUSH_DUE` | `<13-digit epoch ms of dueAt>#<pushCampaignId>`、`0000000000000#TICK` | — |
+| プッシュの実行 | `PUSH_RUN` | `<pushCampaignId>` | — |
+| 最近の送信 | `PUSH_SENT` | `<13-digit epoch ms of startedAt>#<pushCampaignId>` | 8 日 |
+| プッシュの受け取りの記録 | `PUSH_RECEIPT#<pushCampaignId>` | `<2-hex shard>#<first visitorId of the slice>` | 8 日 |
+| プッシュの 1 日の上限 | `PUSH_BUDGET` | `<yyyymmdd>` | 3 日 |
+| プッシュのテスト送信 | `PUSH_TEST#<pushCampaignId>` | `<testId>` | 1 日 |
+| 順番待ちのテスト送信 | `PUSH_DUE` | `<13-digit epoch ms of requestedAt>#<testId>` | 1 日 |
+| テスト送信のカウンター | `PUSH_TEST_COUNT` | `<operatorId>#<yyyymmddhh, UTC>` | 2 時間 |
+| プッシュのカウンター | `PSTAT#<pushCampaignId>` | `T`、`O#<yyyymmdd>#<shard>` | — |
 
 - 13 桁に収まらないイベントのタイムスタンプは、そのイベントを無効にする。監査ログのバケットは、連続する 1,000 個の連番を持つ。監査ログの連番は 1 から始まり、バケットが 8 桁に収まる最後の番号である 99,999,999,999 で終わる。
+- プッシュの端末のシャードは `fnv1a32(visitorId) mod 16` で、小文字の 2 桁の 16 進数で書く。プッシュの端末のレコードは `{ v: visitorId, p: platform, t: encrypted token, h: token index key, r: registeredAt }` を持つ(§7.12)。端末数の記録は、シャードとプラットフォームごとにフィールド `<shard>:<platform>:base` と `<shard>:<platform>:added` を持つ。アーカイブしたプッシュ通知は、お知らせについての §15.3 の手順で `PUSH_CAMPAIGN` から `PUSH_CAMPAIGN_ARCHIVE` に移る。
 - **環境の目印。** `META` / `ENV` は、レポート用タイムゾーン、確認用の値 `hex(HMAC-SHA-256(K_meta, "ayumi:environment:v1\n" + environment name))`、初期設定の状態、そして適用済みの復旧の組(`SEC-08`)ごとのフィンガープリント `hex(HMAC-SHA-256(K_meta, "ayumi:recovery:v1\n" + lower-cased e-mail + "\n" + password hash))` を記録する。API インスタンスは開始のとき、またはそのときデータベースに届かなければ最初に通ったリクエストのときにこれを読み、自分の設定と一致する目印を読むまでは、`GET /v1/health` 以外のすべてに `503` で答える。一致しない目印や解析できない目印は、再起動まで閉じたままにする。そのため、環境のタイムゾーンや鍵が気づかれないうちに変わることはない。
 - **運用者の資格情報。** `OPERATOR` のドキュメントは、§10.2 の `Operator` の見え方が省くものも持つ: パスワードのハッシュ、暗号化した二要素認証のシークレットとその候補、リカバリーコードのハッシュ、保存した信頼済み端末のハッシュとそれぞれを保存した時刻、`sessionsValidAfter`、保留中の資格情報のトークンのハッシュ。そのため、資格情報の状態は 1 回の条件付きの書き込みで運用者と一緒に変わる。
 
@@ -2160,6 +2451,10 @@ interface DocumentStore {
 | オーナーに関わる運用者の変更 | `ifVersion` で `OPERATOR_GUARD`、次に運用者 | 見張りは、次の変更のときに運用者の一覧から計算し直す。 |
 | 画像のアップロード / 削除 | `ifVersion`(最初は `ifAbsent`)で `IMAGE_GUARD`。変更後の個数と合計を持たせる。次に、状態を持つ画像のレコード。アップロード: `ifAbsent` でレコードを `pending` に、次にオブジェクト、次に `ifVersion` でレコードを `stored` に。削除: `ifVersion` でレコードを `deleting` に、次にオブジェクト、次に `ifVersion` でレコードを取り除く | 1 つの画像についてのどの手順も、そのレコードの版を条件にするので、同じ画像のアップロードと削除が入り混じることは決してない。`pending` になってから 10 分未満のレコードは、動いているアップロードのもので、ほかのすべての変更を拒否する(`503 unavailable`)。それより古いものは止まったアップロードが残したもので、新しいアップロードが引き継ぐか、削除が取り除く。`deleting` のレコードは先にしか進まない。10 分は、リクエストが生きている時間よりも、オブジェクトストアの呼び出しを打ち切る 10 秒(§15.5)よりもずっと長いので、レコードを引き継ぐ時点で、ストアへの書き込みがまだ進んでいることはない。そのため、オブジェクトは、そのレコードがある間だけ存在する。止まったプロセスは、レコードを `pending` や `deleting` のまま残すことがある。それはその状態で一覧に出て、削除すれば取り除ける。それでもレコードを `stored` にする書き込みが拒否された場合、アップロードはレコードを読み直し、そのレコードがなければオブジェクトを取り除く。すでに `stored` の画像のアップロードは何も書き込まない。個数と合計は、すべての状態のレコードを含み、変更のたびに画像の一覧から計算し直し、見張りの値は使わない。別の画像について 30 秒以内に書かれた見張りがあり、その変更がまだ一覧に見えていなければ、書き込む側は最初からやり直す(多くても 5 回。その後は `503 unavailable`)。 |
 | 監査ログの追記 | `SEC-72` | 先頭の手がかりは遅れていることがある。追記する側と読む側は、そこから前に向かって問い合わせて本当の先頭を見つける。 |
+| プッシュの登録 | プロフィール、プッシュの端末、トークンの索引を読む。そのトークンを持っていた別の訪問者のプッシュの端末を消す。プッシュの端末。この訪問者の前のトークンの古い索引の項目を消す。索引の項目。作成のときは端末数の記録の `increment`。取り消し: プッシュの端末、次にその索引の項目、次に端末数の記録 | 別のトークンを持つレコードの訪問者を指す索引の項目は無視し、そのトークンの次の登録かワーカーが消す。端末数の記録は多めに数えることしかない(§7.12)。 |
+| プッシュの承認 | `ifVersion` 付きのプッシュ通知のレコード(確定の時点)、次に予定の項目 | なくなった予定の項目は、管理 API を通した次の読み取りが直す。ワーカーは、レコードが `scheduled` でも `sending` でもない予定の項目を消す。 |
+| プッシュの送信 | §7.14: リース、実行の中の処理中の区切り(区切りの確定の時点)、リクエスト、受け取りの記録とカウンター、実行を進める | 処理中の区切りは `unknown` として数え、二度と送らない。期限の切れたリースは次の起動で引き継ぐ。 |
+| プッシュのテスト送信 | リクエスト: カウンター、テストのレコード、順番待ちの項目(訪問者 ID と内容を持つ)。ワーカー: 順番待ちの項目を `ifVersion` で消し(確定の時点)、次にリクエスト、次にテストのレコードの結果 | 順番待ちの項目が結果なしに消えたテストは、1 時間後に `unknown` と示す。順番待ちの項目を二度送ることはない。 |
 
 ### 15.5 オブジェクトストアのポート
 
@@ -2206,6 +2501,12 @@ interface ObjectStore {
 | エッジの回避、オリジンへの直接のアクセス | `SEC-40`–`SEC-43` |
 | 依存物やビルドの成果物の侵害 | `SEC-60`–`SEC-65` |
 | 細工した入力による資源の枯渇 | `SEC-30`、`SEC-38`、`SEC-52`、`SEC-54` |
+| 偽のプッシュの登録で保存領域を埋める、または費用を増やす。盗んだトークンを別の訪問者で登録する | `SEC-81`、`SEC-32` |
+| 有害な、人をだます、または個人的な内容をプッシュ通知で送る | `SEC-22`、`SEC-82`、`PRIV-15` |
+| Google の資格情報やフェデレーションの設定の悪用。サービスアカウントの鍵が現れる | `SEC-80`、`SEC-83` |
+| プッシュが端末に二度届く。使い回しで開封の数が増える | `SEC-84` |
+| プッシュ送信ワーカーを外から起動する、または操る | `SEC-85` |
+| 送信が FCM の割り当てや運用者の予算を使い果たす | `SEC-86`、`SEC-37` |
 
 ### 16.2 運用者の認証とセッション
 
@@ -2290,7 +2591,7 @@ interface ObjectStore {
 - `SEC-40` `AYUMI_EDGE=required` のとき、API は、`X-Ayumi-Edge-Auth` ヘッダーがエッジのシークレットに(一定時間の比較で)一致しないすべてのリクエストを `403 edge_required` で拒否する。ただし、パスが文字どおり `/v1/health` の `GET` リクエストは除く(別のメソッドや、パスをエンコードした書き方にはヘッダーが要る)。Node.js のエントリーポイントは、自分が配信する静的ファイルにも同じ確認を行う(`403`)。エッジはオリジンへのリクエストにこのヘッダーを加え、クライアントのアドレスのヘッダーを上書きする。
 - `SEC-41` モジュールが設定するすべての待ち受けで TLS 1.2 以降。HTTP は HTTPS にリダイレクトする。API 自身が `Strict-Transport-Security` を送る(§12.1)。プロバイダーの既定のホスト名が TLS のポリシーを決める場合、モジュールは `warnings` の出力でそう伝える。AWS の `production` の環境には独自ドメインが必要である。
 - `SEC-42` オブジェクトストレージは非公開で、エッジか API の実行時の ID だけが読め、誰でも読める状態にも、書ける状態にも、一覧できる状態にも決してしない。静的な資源はシークレットを含まない。
-- `SEC-43` 実行時の ID は、必要な操作と資源だけを持つ: 1 つのデータベースの読み書き、自分のシークレットの読み取り、自分のログへの書き込み、そしてアップロードした画像の 1 つのストアについて、API が使うオブジェクトの操作(書き込みと削除。読み取りは API が画像を配信する場合だけ)を、そのストアの範囲で持つ。クラウドがこれらの操作を既定のロールの一部としてしか提供しない場合(GCP)は、そのロールをその 1 つのストアの範囲で与え、ほかに何を含むかを §19.3 に書く。ワイルドカードの資源も管理者のロールもない。
+- `SEC-43` 実行時の ID は、必要な操作と資源だけを持つ: 1 つのデータベースの読み書き、自分のシークレットの読み取り、自分のログへの書き込み、そしてアップロードした画像の 1 つのストアについて、API が使うオブジェクトの操作(書き込みと削除。読み取りは API が画像を配信する場合だけ)を、そのストアの範囲で持つ。プッシュ送信ワーカーは自分の ID を持ち、同じデータベース、シークレット、ログへのアクセスを持ち、画像のストアへのアクセスは持たない。それを起動する ID は、それを起動することしかできない。Google Cloud では、プッシュ送信ワーカーの ID — 自分のサービスアカウント、または AWS のロールや Azure のマネージド ID からフェデレーションした ID — は、Firebase のプロジェクトに、`cloudmessaging.messages.create` という 1 つの権限だけを持つカスタムロールを 1 つ持ち、ほかには何も持たない。クラウドがこれらの操作を既定のロールの一部としてしか提供しない場合(GCP)は、そのロールをその 1 つのストアの範囲で与え、ほかに何を含むかを §19.3 に書く。ワイルドカードの資源も管理者のロールもない。
 - `SEC-44` **シークレット**(マスター・トークン・本人証明用のシークレット、初期設定と復旧のためのパスワードのハッシュ、シングルサインオンのクライアントシークレット)は、デプロイのときに作るか渡し、プロバイダーのシークレットストアに置き、実行時に読む。コミットしたファイルにも、`.tfvars` にも、Terraform の状態にも決して現れない: モジュールは一時的な値と書き込み専用の引数を使う。エッジのシークレットは唯一の例外で — エッジの設定の一部でなければならない — そのため状態ファイルはシークレットとして扱う(§19.1)。
 - `SEC-45` データは、プロバイダーが管理する鍵で保存時に暗号化する。
 - `SEC-46` データベースは、既定でポイントインタイムリカバリーを有効にし、削除の保護をかける。
@@ -2300,7 +2601,7 @@ interface ObjectStore {
 
 ### 16.7 鍵
 
-用途ごとの鍵は、マスターシークレットから HKDF-SHA-256 で導出する。`salt` = 環境の名前、`info` = `ayumi/<purpose>/v1`、32 バイトで、`<purpose>` は鍵の名前から `K_` を除き、`_` を `-` と書いたものである(`user`、`property`、`assign`、`field`、`csrf`、`throttle`、`audit`、`audit-target`、`handle`、`meta`、`sso`、そして `K_token` には `token`。これはトークンのシークレットから同じ方法で導出する)。1 つの鍵を 2 つの用途に使うことは決してない。
+用途ごとの鍵は、マスターシークレットから HKDF-SHA-256 で導出する。`salt` = 環境の名前、`info` = `ayumi/<purpose>/v1`、32 バイトで、`<purpose>` は鍵の名前から `K_` を除き、`_` を `-` と書いたものである(`user`、`property`、`assign`、`field`、`csrf`、`throttle`、`audit`、`audit-target`、`handle`、`meta`、`sso`、`push-field`、`push-index`、`push-receipt`、そして `K_token` には `token`。これはトークンのシークレットから同じ方法で導出する)。1 つの鍵を 2 つの用途に使うことは決してない。
 
 | 鍵 | 用途 | 導出元 |
 |---|---|---|
@@ -2314,7 +2615,10 @@ interface ObjectStore {
 | `K_handle` | プロフィールのハンドル、そのセッションへの結び付き、プロフィールの履歴・書き出し・消去のカーソル(§12.4) | マスターシークレット |
 | `K_meta` | 環境の目印の確認用の値と復旧のフィンガープリント | マスターシークレット |
 | `K_sso` | シングルサインオンの流れの cookie、`state`、`nonce`、PKCE の verifier(`SEC-27`) | マスターシークレット |
-| `K_token` | 決定トークン(§9.4) | トークンのシークレット |
+| `K_push_field` | プッシュのトークンの暗号化(§7.12) | マスターシークレット |
+| `K_push_index` | プッシュのトークンの索引のキー(§7.12) | マスターシークレット |
+| `K_push_receipt` | プッシュの受け取りの記録のハッシュ(§7.14) | マスターシークレット |
+| `K_token` | 決定トークン(§9.4)とプッシュの開封トークン(§7.15)。`t` で区別する | トークンのシークレット |
 | — | 本人証明(§5.4) | 本人証明用シークレット。HMAC の鍵として使う |
 | — | エッジのヘッダー(`SEC-40`) | エッジのシークレット。そのまま比較する |
 
@@ -2346,7 +2650,7 @@ interface ObjectStore {
 
 ### 16.10 監査ログ
 
-- `SEC-70` **記録するもの:** 最後まで終えたサインイン(二要素認証で終えたときは詳細 `method` に `totp`、`recovery`、`passkey` のどれか、シングルサインオンだけで終えたときは `sso`、パスワードだけのときは付けない)。`full` のセッションのサインアウト。既存の運用者に関わる、始まった制限(`SEC-02`) — 運用者・カウンター・15 分ごとに多くても 1 項目で、その運用者を `target`、操作した主体を `system` とし、送られたメールアドレスの文字列も、アドレスやアドレスのハッシュも項目に含めない。パスワード・二要素認証・リカバリーコードの変更 — パスキーの登録(`auth.passkey.register`)と削除(`auth.passkey.delete`。どちらもそのパスキーを `target` とし、名前をラベルとする)と、認証アプリの取り除き(`auth.mfa.totp.remove`)を含む。再認証(詳細 `method` に二要素認証の方法)。初期設定と復旧。お知らせとセグメントのすべての作成・更新・状態の変更。新しい画像を置いたアップロードと、画像の削除。プレビューの結び付け。インポートとエクスポート。運用者・招待・API キーの変更。プロフィールの検索と `explain`(どちらもプロフィールを読む。履歴の読み取りは監査済みの検索のハンドルを使う)、書き出しと消去。サインインした運用者のリクエストのうち、権限がないために拒否したもの(運用者・ルート・分ごとに多くても 1 項目、操作 `access.denied`、詳細 `{ route, permission }`。項目を書けなくてもリクエストは拒否する)。個々のサインインの失敗、知らないメールアドレスについての制限、アドレスだけの制限はチェーンに入れない — インターネット上の誰でも起こせるからである — が、数えて(`SEC-02`)、件数としてログに書く。
+- `SEC-70` **記録するもの:** 最後まで終えたサインイン(二要素認証で終えたときは詳細 `method` に `totp`、`recovery`、`passkey` のどれか、シングルサインオンだけで終えたときは `sso`、パスワードだけのときは付けない)。`full` のセッションのサインアウト。既存の運用者に関わる、始まった制限(`SEC-02`) — 運用者・カウンター・15 分ごとに多くても 1 項目で、その運用者を `target`、操作した主体を `system` とし、送られたメールアドレスの文字列も、アドレスやアドレスのハッシュも項目に含めない。パスワード・二要素認証・リカバリーコードの変更 — パスキーの登録(`auth.passkey.register`)と削除(`auth.passkey.delete`。どちらもそのパスキーを `target` とし、名前をラベルとする)と、認証アプリの取り除き(`auth.mfa.totp.remove`)を含む。再認証(詳細 `method` に二要素認証の方法)。初期設定と復旧。お知らせ、プッシュ通知、セグメントのすべての作成・更新・状態の変更、およびすべてのプッシュのテスト送信(`push.test`)。すべてのプッシュの送信の開始(`push.send.start`)、終了(`push.send.finish`。詳細に合計)、失敗(`push.send.fail`。詳細に理由)。操作した主体は `system` とする。新しい画像を置いたアップロードと、画像の削除。プレビューの結び付け。インポートとエクスポート。運用者・招待・API キーの変更。プロフィールの検索と `explain`(どちらもプロフィールを読む。履歴の読み取りは監査済みの検索のハンドルを使う)、書き出しと消去。サインインした運用者のリクエストのうち、権限がないために拒否したもの(運用者・ルート・分ごとに多くても 1 項目、操作 `access.denied`、詳細 `{ route, permission }`。項目を書けなくてもリクエストは拒否する)。個々のサインインの失敗、知らないメールアドレスについての制限、アドレスだけの制限はチェーンに入れない — インターネット上の誰でも起こせるからである — が、数えて(`SEC-02`)、件数としてログに書く。
 - `SEC-71` 項目:
 
 ```ts
@@ -2375,19 +2679,29 @@ interface AuditEntry {
 interface AuditVerification { valid: boolean; checked: number; headSeq: number; nextSeq: number | null; firstInvalidSeq?: number }
 ```
 
+### 16.11 プッシュ通知
+
+- `SEC-80` **プッシュのための外への接続**(`PRIV-01`)。行うのはプッシュ送信ワーカーだけで、プッシュ通知を設定している間だけで、接続先は次だけである: `<AYUMI_PUSH_FCM_ORIGIN>/v1/projects/<AYUMI_PUSH_FCM_PROJECT_ID>/messages:send`。`AYUMI_PUSH_CREDENTIALS` が `aws` か `azure` のときは `<AYUMI_PUSH_STS_ORIGIN>/v1/token`。`AYUMI_PUSH_WIF_SERVICE_ACCOUNT` があるときは `<AYUMI_PUSH_IAM_ORIGIN>/v1/projects/-/serviceAccounts/<that account>:generateAccessToken`。オリジンの既定は `https://fcm.googleapis.com`、`https://sts.googleapis.com`、`https://iamcredentials.googleapis.com` で、それ以外の値は、§18.2 のローカルでの緩和の下でループバックのホストの場合を除き、起動のときに拒否する。プロジェクト ID は、パスに入れる前に `^[a-z][a-z0-9-]{4,28}[a-z0-9]$` に一致しなければならない。リクエストはリダイレクトに従わず、cookie を送らず、10 秒で終わり、答えは多くても 64 KiB まで読む。公開 API、管理 API、クライアントは、プッシュのために Ayumi のエンドポイント以外のホストへ接続しない。プラットフォームの中では、ワーカーは、どの実行時の ID とも同じように、プラットフォームのメタデータか ID のエンドポイントから自分の資格情報を得る。
+- `SEC-81` **登録の上限。** プッシュの登録を書くのは、クライアントキー、プラットフォーム、ボディ、リクエストの制限を通った後だけで、すでにプロフィールかリンクのある訪問者についてだけで、形式に合わないトークンについては決して書かない。新しい端末については、新しいプッシュの端末の制限と環境の `AYUMI_PUSH_MAX_DEVICES` を通った後だけ書く。訪問者が持つトークンは多くても 1 つで、トークンが属する訪問者は多くても 1 人である(§7.12)。
+- `SEC-82` **プッシュの内容。** §7.12 の上限の中の書式のないテキストで、制御文字、双方向の制御文字、テンプレート変数、`PRIV-05` の検出が見つける個人データを含まない。リンクは §8.3 に従う。内容は `approved` のスナップショット(§7.13)からだけ届けるので、二人承認(`SEC-22`)が、セグメントのルールを含めて、送るものそのものを対象にする。
+- `SEC-83` **鍵を使わない Google への接続。** プッシュ送信ワーカーは自分の実行時の ID で認証する: GCP ではメタデータサーバーを通して自分のサービスのサービスアカウントで。AWS では自分のロールの一時的な資格情報で。`google-auth-library` がそれで AWS の `GetCallerIdentity` のリクエストに署名し、Google のトークン交換がそれを確かめる。Azure では `AYUMI_PUSH_AZURE_TOKEN_AUDIENCE` 向けの、自分のユーザー割り当てマネージド ID のトークンで。`local` では、アプリケーションの既定の資格情報を、種類 `authorized_user` と `external_account` のものだけ受け付ける。サービスアカウントの鍵は作らず、読まず、受け付けない: プッシュ通知を設定していて `GOOGLE_APPLICATION_CREDENTIALS` が設定されていれば API は起動を拒否し、種類 `service_account` の資格情報は拒否する。アクセストークンはメモリの中にだけ、期限の 5 分前まで持ち、ログには決して書かない。ワークロード ID のプロバイダーは、属性の条件で、ワーカーの AWS のロールかマネージド ID だけを受け入れる(README)。
+- `SEC-84` **多くても 1 回。** 1 台の端末が 1 つの送信で受け取るメッセージは多くても 1 つである(§7.14): 実行は区切りごとに、その最初のリクエストの前に区切りを処理中として記録し、処理中の区切りを二度と送らない。結果がわからないものは再試行しない。各メッセージはプッシュ通知の ID をまとめのキー(collapse key)として持つ。開封トークンが数えられるのは、プロフィールとプッシュ通知ごとに 1 回である(§7.15)。テスト送信は、その 1 回のリクエストの前に順番待ちから外すので、これも多くても 1 回しか送らない。
+- `SEC-85` **送信のための公開の入口はない。** プッシュ送信ワーカーに届くのは、クラウドのスケジューラーの ID だけである: IAM で認可された直接の呼び出し(AWS)、内部からの通信だけを受け付け、呼び出せるのがスケジューラーのサービスアカウントだけの Cloud Run サービス(GCP)、通信の入口のないジョブ(Azure)。受け付けるのは起動だけで、何を送るかを選ぶ入力は受け取らない。
+- `SEC-86` **送信の上限。** 同時に進行中のリクエストは多くても `AYUMI_PUSH_CONCURRENCY` 本、1 つのメッセージは多くても 3 回試し、`429` の後は `Retry-After` の間すべてのリクエストを止め、1 暦日に調べる端末は多くても `AYUMI_PUSH_DAILY_LIMIT` 台。
+
 ---
 
 ## 17. プライバシーの要件
 
 | ID | 要件 |
 |---|---|
-| `PRIV-01` | 外部送信ゼロ(P1)。どのコンポーネントも、外に向けて接続する先は運用者自身のデータベース、オブジェクトストア、シークレットストア、ログの保存先だけである。ただし運用者がシングルサインオンを設定している間だけは、API から `AYUMI_OIDC_ISSUER` で指定した 1 つの発行者の 3 つのアドレス(`SEC-27`)にも接続する。そのリクエストが運ぶのは、クライアントの資格情報、認可コード、PKCE の verifier だけで、訪問者のデータもほかの運用者のデータも運ばない。 |
+| `PRIV-01` | 外部送信ゼロ(P1)。どのコンポーネントも、外に向けて接続する先は運用者自身のデータベース、オブジェクトストア、シークレットストア、ログの保存先だけである。ただし運用者が選ぶ例外が 2 つあり、どちらも設定している間だけ働く: API から `AYUMI_OIDC_ISSUER` で指定した 1 つの発行者の 3 つのアドレス(`SEC-27`)への接続で、運ぶのはクライアントの資格情報、認可コード、PKCE の verifier だけである。そしてプッシュ送信ワーカーから `SEC-80` のアドレスへの接続で、メッセージごとに運ぶのは端末のトークン、通知のタイトル・本文・リンク、開封トークン(§7.15)だけ、トークン交換で運ぶのはワーカー自身の署名した ID だけである。それ以外の訪問者のデータと、運用者のデータがアカウントの外に出ることはない。 |
 | `PRIV-02` | IP アドレスと加工前のユーザーエージェント文字列は、決して保存もログへの記録もしない。派生物は 2 つだけある: プロセスごとのランダムな鍵の下でメモリ上に持つ制限のキーと、24 時間以内に期限切れになる、サインインの試行回数の制限のための鍵付きのハッシュである。エッジとプラットフォームのアクセスログは無効にするか対象から外す。 |
 | `PRIV-03` | アプリケーションのユーザー ID は仮名化し、決して保存しない(§5.2)。 |
 | `PRIV-04` | 直接の識別子であるプロフィール属性は仮名化する(§5.5)。 |
 | `PRIV-05` | 自由記述の文字列からメールアドレスと支払いカードの番号を伏せる(§5.5)。 |
 | `PRIV-06` | URL の衛生処理(§4.5)。 |
-| `PRIV-07` | 保持期間: イベント 180 日、活動のないプロフィール 395 日、セッションが 1 回だけの匿名のプロフィール 7 日。設定できる。データベース自身の有効期限の機能で行う。 |
+| `PRIV-07` | 保持期間: イベント 180 日、活動のないプロフィール 395 日、セッションが 1 回だけの匿名のプロフィール 7 日。設定できる。プッシュの端末は最後の登録から 60 日、プッシュの受け取りの記録と最近の送信の項目は 8 日、順番待ちのテスト送信(訪問者 ID を持つ)は 1 日。データベース自身の有効期限の機能で行う。プッシュの受け取りの記録は訪問者 ID の 64 ビットの鍵付きハッシュを持ち、1 件ずつは消さず、8 日以内に期限が切れる。 |
 | `PRIV-08` | 同意、オプトアウト、Global Privacy Control(§4.7)。 |
 | `PRIV-09` | 本人からの請求: 訪問者 ID またはユーザー ID による、1 人の人のデータの検索・書き出し・消去(§12.4)。識別子は URL とログに入れない。 |
 | `PRIV-10` | そのサイトやアプリ自身の保存領域だけを使う。cookie も、フィンガープリントも、サイトをまたぐ識別子も使わない。訪問者 ID はランダムで、組み込み先のサイトやアプリの範囲に限られる。 |
@@ -2395,6 +2709,7 @@ interface AuditVerification { valid: boolean; checked: number; headSeq: number; 
 | `PRIV-12` | 保存する運用者の個人データは、メールアドレスと表示名だけである。 |
 | `PRIV-13` | メッセージの描画は第三者に何も知らせない: 画像は運用者自身のオリジンからだけ読み込み(§8.3)、Android のメッセージの Web ビューは Safe Browsing を無効にしている(§8.7)。 |
 | `PRIV-14` | アップロードした画像は、保存された時点から公開される: メッセージが使っているかどうかにかかわらず、URL を知っている人は誰でも認証なしで取得できる。URL は内容から決まるので、同じファイルを持っている人は、ある環境がそのファイルを保存しているかどうかを確かめられる。コンソールは、アップロードの入力欄の横でそう伝える。位置が誤って公開されるのを防ぐため、メタデータが §8.8 に挙げた 2 つの形のどちらかで GPS の項目を持つ場合(Exif の GPS へのポインター、または文字列 `GPSLatitude` か `GPSLongitude`)は、アップロードを拒否する。検出するのはそれだけで、それ以外は何も保証せず、何も取り除かない: 地名、埋め込みの縮小画像、JPEG のファイルの最初のスキャンより後ろのデータ、圧縮されたテキストのチャンク、ほかのメタデータ(カメラのメーカーと機種、時刻、メーカー独自の情報、コメント)と絵そのものは、そのまま公開される。画像の取り下げは §8.8 の削除で行い、写しがどれだけ長く残るかもそこに書く。画像の配信についてアクセスログは残さない(`PRIV-02`)。 |
+| `PRIV-15` | プッシュ通知は個人データを運ばない: 文面は運用者が書き、テンプレート変数を含まず、`PRIV-05` の検出がメールアドレスかカード番号を見つけたら拒否する。メッセージの中の端末ごとの値は、端末のトークンと開封トークンだけで、開封トークンの訪問者との結び付きは、ランダムな訪問者 ID の切り詰めたハッシュである。コンソールは文面の横で、それが Google と Apple のサーバーを通ることを伝える。 |
 
 ---
 
@@ -2439,6 +2754,16 @@ API は環境変数だけで設定する。未知の `AYUMI_*` 変数は起動�
 | `AYUMI_OIDC_CLIENT_SECRET` | — | 発行者が発行したクライアントシークレット: 1〜512 文字の表示可能な ASCII。シークレットである(`SEC-44`)。 |
 | `AYUMI_OIDC_ALLOWED_DOMAINS` | 空 | シングルサインオンが受け付けるメールのドメインのカンマ区切りの一覧(小文字、多くても 50)。空なら、既存の運用者のどのドメインも受け付ける。 |
 | `AYUMI_PASSWORD_SIGN_IN` | `on` | `on` または `off`(`SEC-28`)。 |
+| `AYUMI_PUSH_FCM_PROJECT_ID` | — | アプリの Firebase のプロジェクト。`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`(§7.12)。設定しなければプッシュはない。 |
+| `AYUMI_PUSH_CREDENTIALS` | — | `gcp`、`aws`、`azure`: プッシュ送信ワーカーが Google のアクセストークンを得る方法(`SEC-83`)。プッシュには必須。`local` 以外では `AYUMI_CLOUD` と等しい。 |
+| `AYUMI_PUSH_WIF_AUDIENCE` | — | ワークロード ID のプロバイダー。`//iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>` で、プールとプロバイダーの ID は `^[a-z0-9-]{4,32}$` に一致する。`aws` と `azure` では必須、`gcp` では拒否する。シークレットではない。 |
+| `AYUMI_PUSH_WIF_SERVICE_ACCOUNT` | — | 交換の後に成り代わる、任意のサービスアカウントのメールアドレス(`<id>@<project>.iam.gserviceaccount.com`)。`aws` か `azure` のときだけ。 |
+| `AYUMI_PUSH_AZURE_TOKEN_AUDIENCE` | — | マネージド ID がトークンを求めるアプリケーション ID の URI。255 文字以下の `api:` の URI。`azure` では必須、それ以外では拒否する。 |
+| `AYUMI_PUSH_MAX_DEVICES` | `200000` | 1–1,000,000(`SEC-81`)。 |
+| `AYUMI_PUSH_DAILY_LIMIT` | `50000` | 1 暦日に調べる端末の数、0–1,000,000。`0` は送信を止める(`SEC-86`)。 |
+| `AYUMI_PUSH_TICK_MINUTES` | `1` | 1–15。モジュールが作るスケジューラーの間隔(§7.14)。 |
+| `AYUMI_PUSH_CONCURRENCY` | `20` | 同時に進行中のリクエスト、1–50。 |
+| `AYUMI_PUSH_FCM_ORIGIN`、`AYUMI_PUSH_STS_ORIGIN`、`AYUMI_PUSH_IAM_ORIGIN` | `https://fcm.googleapis.com`、`https://sts.googleapis.com`、`https://iamcredentials.googleapis.com` | ほかの値は、ローカルでの緩和の下で、ループバックのホストのオリジンとしてだけ(`SEC-80`)。テストが使う。 |
 | `AYUMI_SECRETS_PROVIDER` | `env` | `env`、または `aws-ssm`: シークレットを開始時に一度だけ `AYUMI_SECRETS_PREFIX` の下のパラメーターから読む。 |
 | `AYUMI_SECRETS_PREFIX` | — | パラメーターのパス。例: `/ayumi/prod`。 |
 | `AYUMI_BOOTSTRAP_ADMIN_EMAIL`、`AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH` | — | 最初のオーナー(`SEC-08`)。 |
@@ -2477,8 +2802,10 @@ API は次の場合に起動を拒否する。
 - `AYUMI_BOOTSTRAP_ADMIN_EMAIL` または `AYUMI_RECOVERY_OWNER_EMAIL` が、そのパスワードのハッシュなしで設定されている。
 - `AYUMI_OIDC_ISSUER`、`AYUMI_OIDC_CLIENT_ID`、`AYUMI_OIDC_CLIENT_SECRET` のどれかが、ほかの 2 つなしで設定されている。または `AYUMI_OIDC_ALLOWED_DOMAINS` がそれらなしで設定されている。
 - シングルサインオンなしで `AYUMI_PASSWORD_SIGN_IN=off` である。
+- `AYUMI_PUSH_*` の変数が `AYUMI_PUSH_FCM_PROJECT_ID` なしで設定されている、またはプロジェクト ID が `AYUMI_PUSH_CREDENTIALS` なしで設定されている。`AYUMI_PUSH_WIF_AUDIENCE` なしで `aws` か `azure` である。`AYUMI_PUSH_AZURE_TOKEN_AUDIENCE` なしで `azure` である。§18.1 の変数のうち、その方式が拒否するものがある。`local` 以外で `AYUMI_PUSH_CREDENTIALS` が `AYUMI_CLOUD` と違う。オリジンの上書きが、ローカルでの緩和の外にある、またはループバックのホストでない。
+- プッシュ通知を設定していて `GOOGLE_APPLICATION_CREDENTIALS` が設定されている(`SEC-83`)。
 
-API は起動のときに発行者へ接続しない。発行者につながらないときは、シングルサインオンのリクエストだけが `503` を答える(`SEC-27`)。
+API は起動のときに発行者へ接続しない。発行者につながらないときは、シングルサインオンのリクエストだけが `503` を答える(`SEC-27`)。API もプッシュ送信ワーカーも、起動のときに Google へ接続しない。Google が断ったときは、その送信だけが失敗する(§7.14)。
 
 **ローカルでの緩和** は、`AYUMI_CLOUD=local` で **かつ** 公開の URL のホストが `localhost`、`127.0.0.1`、`[::1]` のどれかの場合にだけ適用する。それ以外のすべての場合、公開の URL、許可したオリジン、画像のオリジン、シングルサインオンの発行者が `https:` でないとき、`AYUMI_ALLOW_HTTP_LINKS` が真のとき、保存が `memory`(クラウドでは `sqlite` も)のとき、またはオブジェクトストレージが `memory`(クラウドでは `directory` も)のときにも、API は起動を拒否する。
 
@@ -2500,6 +2827,8 @@ API は起動のときに発行者へ接続しない。発行者につながら�
 | オーナーの復旧 | `AYUMI_RECOVERY_*` | `recovery_owner_email`、`recovery_password_hash` | `--reset-admin` |
 | シングルサインオン | `AYUMI_OIDC_ISSUER`、`AYUMI_OIDC_CLIENT_ID`、`AYUMI_OIDC_CLIENT_SECRET`、`AYUMI_OIDC_ALLOWED_DOMAINS` | `oidc_issuer`、`oidc_client_id`、`oidc_client_secret`、`oidc_allowed_domains` | `--oidc-issuer`、`--oidc-client-id`、`--oidc-client-secret-stdin`、`--oidc-allowed-domains` |
 | パスワードでのサインイン | `AYUMI_PASSWORD_SIGN_IN` | `password_sign_in` | `--password-sign-in` |
+| プッシュ通知 | `AYUMI_PUSH_FCM_PROJECT_ID`、`AYUMI_PUSH_WIF_AUDIENCE`、`AYUMI_PUSH_WIF_SERVICE_ACCOUNT`、`AYUMI_PUSH_AZURE_TOKEN_AUDIENCE`。`AYUMI_PUSH_CREDENTIALS` はモジュールが設定する(`local` では `gcp`) | `push_fcm_project_id`、`push_wif_audience`、`push_wif_service_account`、`push_azure_token_audience` | `--push-fcm-project`、`--push-wif-audience`、`--push-wif-service-account`、`--push-azure-token-audience` |
+| プッシュの上限 | `AYUMI_PUSH_MAX_DEVICES`、`AYUMI_PUSH_DAILY_LIMIT`、`AYUMI_PUSH_TICK_MINUTES`、`AYUMI_PUSH_CONCURRENCY` | `push_max_devices`、`push_daily_limit`、`push_tick_minutes`、`push_concurrency` | `ayumi.json` を編集する |
 | タイムゾーン | `AYUMI_TIMEZONE` | `timezone` | `--timezone` |
 | 保持期間 | `AYUMI_EVENT_RETENTION_DAYS`、`AYUMI_PROFILE_RETENTION_DAYS` | `event_retention_days`、`profile_retention_days` | `ayumi.json` を編集する |
 | 内容ポリシー | `AYUMI_ASSET_ORIGINS`、`AYUMI_LINK_SCHEMES` | `asset_origins`、`link_schemes` | `--asset-origins`、`--link-schemes` |
@@ -2531,6 +2860,7 @@ API は起動のときに発行者へ接続しない。発行者につながら�
   | `string`、一時的で機密 | `admin_password_hash`、`recovery_password_hash`、`oidc_client_secret` |
 
   `AYUMI_*` 変数の値を持つ変数の既定値は、§18.1 にあるその変数の既定値である。`recovery_owner_email` の既定は空である。復旧の値はそれが設定されているときだけ書き、`recovery_password_hash` なしでそれが設定されていればモジュールは拒否する。同じように、どのクラウドでも `admin_email` と `admin_password_hash` は両方とも空にしておいてよく、その場合は初期設定の値を書かない。片方だけの場合、モジュールは拒否する。`oidc_issuer`、`oidc_client_id`、`oidc_client_secret` は 3 つとも設定するか、どれも設定しない。クライアントシークレットはパスワードのハッシュと同じようにシークレットストアに書き、`.tfvars` にも状態にも決して入れない。`oidc_allowed_domains` にはそれらが必要で、それらなしの `password_sign_in = "off"` をモジュールは拒否する。シングルサインオンのためにモジュールがネットワークのリソースを足すことはない。API はプラットフォームの既定の外向きの通信で発行者に届く。
+- **プッシュ通知**(§7.12–§7.15)。変数: `push_fcm_project_id`(既定は空)、`push_wif_audience` と `push_wif_service_account`(AWS と Azure。既定は空)、`push_azure_token_audience`(Azure)、`push_max_devices`、`push_daily_limit`、`push_concurrency`(既定は §18.1 のもの)、`push_tick_minutes`(1–15。既定は AWS と GCP では 1、Azure では 5。Azure ではジョブの実行のたびにコンテナを起動するため)。`push_fcm_project_id` が空なら、プッシュのリソースは何もない。AWS と Azure で `push_wif_audience` なしの `push_fcm_project_id` は、プッシュ送信ワーカーの ID だけを作り、`AYUMI_PUSH_*` の変数は設定せず、オーディエンスが与えられるまでプッシュは働かないと `warnings` で伝える。こうすることで、会社は先にその ID についてワークロード ID のプロバイダーを設定できる(README)。すべてが設定されていれば、モジュールはプッシュ送信ワーカー、その ID、そのスケジュール、それを起動する ID を作り(`SEC-85`)、API とワーカーに `AYUMI_PUSH_*` の変数を設定する。`push_fcm_project_id` なしの `push_wif_audience`、Azure では `push_azure_token_audience` なしのそれを、モジュールは拒否する。モジュールはサービスアカウントの鍵を決して作らず、Firebase のプロジェクトの中の何も変えず、プッシュのためにネットワークのリソースを足さない: ワーカーはプラットフォームの既定の外向きの通信で Google に届く。出力: `push_worker_identity`(AWS: ロールの ARN。GCP: サービスアカウントのメールアドレス。Azure: マネージド ID のプリンシパル ID とクライアント ID。プッシュがなければ空)と `push_google_member`(Firebase のプロジェクトでロールを与える IAM のメンバー。オーディエンスが設定されていない間は、`<project-number>` と `<pool>` を会社が埋めるように残す)。プッシュの何も `always_billed` には足さない。
 
 - **共通の出力:** `public_url`、`admin_url`、`snippet_url` と `snippet_integrity`(現在のバージョン付きのクライアントのファイル。`static_dir` の `ayumi-manifest.json` から読む)、`client_keys`、`database_name`、`uploaded_image_store`(アップロードした画像を置くストアの名前)、`identity_secret_ref`(アプリケーションのバックエンドが本人証明用シークレットを読む場所)、`dns_records`(`custom_domain` を設定したときに作る `{ name, type, value }` の一覧)、`always_billed`(この環境の資源のうち、使っていなくても課金されるもの)、`warnings`。
 - **振り分け:** `/v1/*` → API、決してキャッシュせず、すべてのメソッド。`/admin/*` とクライアントのファイル → 静的ファイル。ハッシュ付きやバージョン付きのファイルは長くキャッシュし、`index.html` はキャッシュしない。`/images/*` → アップロードした画像(§8.8)、`GET` と `HEAD` だけ、応答の `Cache-Control` のとおりに保持する。`/` と `/admin` は `/admin/` に恒久的にリダイレクトし(301 または 308)、`/admin/` は `/admin/index.html` を返す。コンソールはルートを URL のフラグメントに持つので、それ以外のパスに `index.html` への代替は要らない。
@@ -2553,6 +2883,7 @@ API は起動のときに発行者へ接続しない。発行者につながら�
 アップロードした画像: 2 つ目の非公開の S3 バケット(バージョニングなし。削除した画像が残らないようにするため。暗号化、公開アクセスの遮断、TLS だけのポリシー、読めるのはディストリビューションだけ) · `/images/*` のキャッシュの振る舞い。オリジンアクセスコントロールを通してバケットを読み、`GET` と `HEAD` だけを許し、静的ファイルのキャッシュのポリシー(クエリ文字列、ヘッダー、cookie を、キャッシュのキーにもバケットへのリクエストにも入れない)を使い、オリジンリクエストのポリシーは付けず、§8.8 のヘッダーのうちオブジェクトと一緒に保存しないものを持つ応答ヘッダーのポリシーを付ける。そのヘッダーはどれも、オリジンが送るものを上書きする · 関数のロールに、そのバケットの `images/*` への `s3:PutObject` と `s3:DeleteObject` だけ。関数が画像を読むことも配信することもない。
 
 固有の変数: `lambda_package_dir`(既定 `../../build/lambda`)、`api_rate_limit` と `api_burst_limit`(既定は毎秒 50 と 100 リクエスト)、`max_read_request_units` と `max_write_request_units`(既定 400 と 400)、`acm_certificate_arn`(`us-east-1` の証明書。`custom_domain` と一緒に必須)。`max_instances` は AWS では既定値を持たない — アカウントは 100 単位の同時実行数を予約せずに残しておかなければならないので、既定値があると小さなアカウントで失敗する。設定した場合は関数の予約済みの同時実行数になる。API Gateway の既定のホストは、エッジがオリジンとして使うので到達できるままである: エッジを通らなかったリクエストは `SEC-40` で拒否されるが、ステージの制限には数えられる。`warnings` の出力がそう伝える。
+プッシュ送信ワーカー(§19.1): 2 つ目の Lambda 関数(arm64、Node.js 24、`build/lambda-push` の束で `handler = "index.handler"`、512 MB、タイムアウト 120 秒、予約済みの同時実行数 1、非同期の呼び出しで再試行なし、イベントの最大の古さ 60 秒)。`SEC-43` に従う自分のロールと自分のロググループを持つ · EventBridge Scheduler のスケジュール `rate(<push_tick_minutes> minutes)`。柔軟な時間枠なし、再試行なし。その自分のロールはその関数を呼び出すことしかできず、入力は固定の `{"ayumi":"push-tick"}` · API Gateway のルートも関数の URL もない。固有の変数: `lambda_push_package_dir`(既定 `../../build/lambda-push`)。
 
 ### 19.3 GCP
 
@@ -2563,6 +2894,7 @@ Cloud Run のサービス(`packages/api` のコンテナで、静的ファイル
 アップロードした画像: リージョンの非公開の Cloud Storage のバケット(均一なバケットレベルのアクセス、公開アクセスの防止を強制、バージョニングなし、削除したオブジェクトの保持なし)。既定のロール `roles/storage.objectUser` を、そのバケットに限ってサービスアカウントに与える。このロールは、オブジェクトの作成・読み取り・削除のほかに、そのバケットのオブジェクトの一覧と上書きも含む(`SEC-43`)。サービスが自分で `/images/*` を配信する。エッジがある場合、Cloud CDN は応答をヘッダーのとおりに保持し、クエリ文字列はキャッシュのキーに入れず、振り分けのルールは足さない。エッジがない場合、`warnings` の出力は、アップロードした画像の表示が 1 回ごとにサービスへのリクエストになることを伝える。
 
 固有の変数: `gcp_project_id`、`max_request_concurrency`(1 インスタンスの同時リクエスト、`SEC-37`。既定 40、多くても 40)、`api_image_tag`(§19.6 の手順 4 で送ったタグ)、`api_image`(完全なイメージの参照。`create_registry` が false のときに代わりに必要)、`enable_edge`(既定 false)、`create_registry`(既定 true)。固有の出力: `image_repository`。`warnings` の出力は、データベースの上限がないことを伝える(`SEC-37`)。
+プッシュ送信ワーカー(§19.1): Cloud Scheduler の API を有効にする · `SEC-43` に従う専用のサービスアカウント · 同じイメージからの 2 つ目の Cloud Run サービス。引数 `dist/push-worker/index.mjs --http`、内部からの通信だけを受け付け、公開の呼び出し元はなく、インスタンスは多くても 1、同時リクエスト 1、0.5 vCPU、512 MiB、リクエストのタイムアウト 120 秒、使わないときは 0 まで縮む · そのサービスについてだけ `roles/run.invoker` を持つ 2 つ目のサービスアカウント · そのアカウントの OIDC トークン付きで `POST /tick` を送る Cloud Scheduler のジョブ `*/<push_tick_minutes> * * * *`(UTC)。再試行なし、試行の期限 150 秒。
 
 ### 19.4 Azure
 
@@ -2573,6 +2905,7 @@ Cloud Run のサービス(`packages/api` のコンテナで、静的ファイル
 アップロードした画像: データ用のリソースグループの中のストレージアカウント(HTTPS だけ、最低 TLS 1.2、blob への公開アクセスなし、共有キーによる認可は無効)。そのグループの削除のロックより先に破棄されるように宣言する。その中に非公開のコンテナ `uploads` を 1 つ。データ操作がちょうど `blobs/read`、`blobs/write`、`blobs/delete` である独自のロール(一覧も、コンテナに対する操作も含まない)を、そのコンテナの範囲でアプリの ID に割り当てる。アプリが自分で `/images/*` を配信する。エッジがある場合、Front Door は既存のルートを通して応答を保持する。そのルートのキャッシュのキーはクエリ文字列を含むので、アプリは、クエリ文字列の付いた画像のリクエストには、ストアを読まずに答える(§8.8)。エッジがない場合、`warnings` の出力は、アップロードした画像の表示が 1 回ごとにアプリへのリクエストになることを伝える。
 
 固有の変数: `subscription_id`。`api_image_tag`、`api_image`、`enable_edge`(既定 false)、`create_registry`(既定 true) は GCP と同じ意味である。`max_request_concurrency`(スケールのルールが別のレプリカを始める、レプリカあたりの同時リクエストの数。既定 40、多くても 40)。固有の出力: `image_repository`。`warnings` の出力は、データベースの上限がないことを伝える(`SEC-37`)。
+プッシュ送信ワーカー(§19.1): `SEC-43` に従うユーザー割り当てマネージド ID(最初の段階で作る)。カスタムの Cosmos DB のデータのロールと、環境のシークレットについての Key Vault の読み取りをそれに割り当てる · 同じイメージからの Container Apps のジョブ。コマンド `node dist/push-worker/index.mjs --once`、スケジュールのトリガー `*/<push_tick_minutes> * * * *`、並列数 1、レプリカの再試行なし、レプリカのタイムアウト 300 秒、0.25 vCPU と 0.5 GiB、その ID とその `AZURE_CLIENT_ID`。ジョブは通信の入口を持たない。ID の URI が `push_azure_token_audience` である Entra のアプリケーションは、モジュールではなく会社が作る(README)。
 
 ### 19.5 ビルドの成果物
 
@@ -2582,6 +2915,8 @@ Cloud Run のサービス(`packages/api` のコンテナで、静的ファイル
 |---|---|
 | `build/static/` | `admin/`(コンソール)、すべてのリリースの `ayumi-<version>.js`、`ayumi.js`、`ayumi.debug.js`、`ayumi-manifest.json` |
 | `build/lambda/` | `handler` をエクスポートする `index.mjs` と、`ayumi-manifest.json` |
+| `build/lambda-push/` | `index.mjs`。Lambda 用のプッシュ送信ワーカーで、`handler` をエクスポートし、スケジューラーの入力だけを受け付ける |
+| `packages/api/dist/push-worker/` | `index.mjs`。コンテナとローカル用のプッシュ送信ワーカー: `--once` は 1 回起動して終わり、`--http` は `PORT` で `POST /tick` だけを受け付ける |
 | `packages/api/dist/server/` | バンドルした Node.js のサーバーである `index.mjs`。`AYUMI_STORAGE=firestore` または `AYUMI_OBJECT_STORAGE=gcs` では、Firestore のクライアントがディスクからファイルを読み込み、Cloud Storage のドライバーが、アクセストークンを発行するライブラリを実行時に読み込むので、API のパッケージの本番用の依存をその隣にインストールしておく必要もある(Dockerfile がそれをインストールする) |
 | `packages/api/Dockerfile` | リポジトリのルートからコンテナイメージを作り、`build/static` を `/app/static` にコピーし、`AYUMI_STATIC_DIR=/app/static` を設定し、`PORT` で待ち受ける |
 
@@ -2600,6 +2935,7 @@ Cloud Run のサービス(`packages/api` のコンテナで、静的ファイル
 5. `terraform -chdir=infra/<cloud> apply -var-file="$PWD/environments/<env>/<cloud>.tfvars"`(GCP と Azure: `-var api_image_tag=<tag>` 付き)。独自ドメインを使う場合は、`dns_records` の出力のレコードを作る。
 6. 最終的なクライアントのコード片を書くために `ayumi-cx init --env <env> --public-url <the public_url output>`。
 7. コンソールにサインインし、二要素認証を登録する。
+8. プッシュ通知(任意): `--push-fcm-project` を付けて `init` し(AWS と Azure では最初はオーディエンスなしで)、apply する。会社に、README のとおりロールと、AWS と Azure ではワークロード ID のプロバイダーを、`push_worker_identity` の出力について作ってもらう。その後オーディエンスを付けて `init` し、もう一度 apply する。コンソールの設定の画面は、`push_tick_minutes` 分以内に動作の記録を示す。
 
 `init` は、選んだクラウド向けの正確なコマンドを表示する。アップグレードでは手順 1、3、4、5 を繰り返す。
 
@@ -2638,6 +2974,7 @@ CLI が書くパスはすべて、先に解決し、出力ディレクトリの�
 | 既存のエッジのポリシー | `--waf-policy-id <ID>` | 任意で、質問はしない。`waf_policy_id` に書く(§19.2、`SEC-49`)。AWS ではスコープ `CLOUDFRONT` の Web ACL の ARN(`arn:aws:wafv2:us-east-1:<アカウント>:global/webacl/<名前>/<ID>`)、GCP では `projects/<プロジェクト>/global/securityPolicies/<名前>`、Azure では Front Door のファイアウォールポリシーのリソース ID。`local`、`--edge on` のない GCP と Azure、ほかの形の値は、コード 2 で拒否する。空の値は記録された値を消す。 |
 | シングルサインオン | `--oidc-issuer <url>`、`--oidc-client-id <id>`、`--oidc-allowed-domains <list>` | 任意で、聞かない。§18.1 の規則に従う(`http:` は `local` のループバックのホストだけ)。発行者とクライアント ID は一緒に渡す。空の `--oidc-issuer` は、シングルサインオンを、そのクライアント ID、クライアントシークレット、ドメインと一緒に取り除く。発行者があってクライアントシークレットが保存されていないときは、クライアントシークレットを、入力を隠して聞くか、`--oidc-client-secret-stdin` で標準入力から読む。`--oidc-client-secret-stdin` には `--non-interactive` が必要で、`--admin-password-stdin` と一緒には使えない。それのない非対話の実行は、コード 2 で終わる。`--oidc-client-secret-stdin` をもう一度渡すと、保存したクライアントシークレットを置き換える。引用符(`'`)や逆スラッシュを含むクライアントシークレットは `.env.<env>` に書けないので、コード 2 で断る。クライアントシークレットは、フラグの値や環境変数では決して受け取らない。 |
 | パスワードでのサインイン | `--password-sign-in on\|off` | 任意で、聞かない。既定は `on`。`off` にはシングルサインオンが必要で(`SEC-28`)、なければ終了コード 2。 |
+| プッシュ通知 | `--push-fcm-project <id>`、`--push-wif-audience <audience>`、`--push-wif-service-account <email>`、`--push-azure-token-audience <uri>` | `ios`、`android`、`flutter` を選んだときだけ聞く: Firebase Cloud Messaging でプッシュ通知を送るかどうか(既定はいいえ)、次にプロジェクト ID、AWS と Azure ではオーディエンス(空なら、まずワーカーの ID だけを作る。§19.1)、Azure ではトークンのオーディエンス(既定 `api://<project>-<env>-push`)。§18.1 の決まりに従う。選んだクラウドに当てはまらないフラグ(GCP での `--push-wif-*`、Azure 以外での `--push-azure-token-audience`)は終了コード 2。空の `--push-fcm-project` は、ほかの値とともにプッシュを取り除く。プッシュの値はどれもシークレットではない: 値は `<cloud>.tfvars` に、`local` では `AYUMI_PUSH_CREDENTIALS=gcp` とともに `.env.<env>` に入る。AWS か Azure でオーディエンスが設定されていない間は、実行のたびに、README の会社向けのコマンドを、わかっている値をすべて埋めて表示する。 |
 | クラウド固有の設定 | `--gcp-project`、`--azure-subscription`、`--domain`、`--certificate-arn` | 選んだクラウドについてだけ聞く。選んだクラウドに当てはまらないフラグ(これらのどれか、GCP と Azure 以外での `--edge`、`local` での `--region` や `--project`)は、コード 2 で終わる。`--domain` は、種別が `production` の AWS と、エッジを使う GCP では必須である。AWS ではさらに `--certificate-arn`(`us-east-1` の ACM の証明書)が必要で、Azure では `--edge on` が必要である(§19.4)。それらのない非対話の実行は、コード 2 で終わる。 |
 | 公開の URL | `--public-url <url>` | 任意。最初のデプロイの後でわかる。`--domain` があれば `https://<domain>` で、それ以外の値はコード 2 で終わる。`local` では `http://localhost:8787`。 |
 
@@ -2834,9 +3171,10 @@ environments/  generated by `ayumi-cx init`
 | **取り決め** | `canonicalJson(value)`、`fnv1a32(text)`、`formatTimestamp(epochMs)`、`parseTimestamp(text)`、`dayKey(epochMs, timezone)`、`ulid(nowMs, randomBytes)`、`truncateUnits(text, max)`、`constantTimeEqual(a, b)` |
 | **検証** | `validateEventName(name)`、`validateProperties(input, kind)`、`validateUserId(userId)`、`validateScreenName(name)`、`truncateTitle(title)` — 適合性ベクトルでテストする |
 | **プライバシー** | `cleanUrl(input, { queryAllowlist })`、`cleanReferrer(input)`、`redactPath(path, patterns)`、`redactText(text)`、`isPiiKey(key, config)`、`userKey(keys, userId)`、`hashedValue(keys, key, value)` |
-| **鍵・トークン・証明** | `deriveKeys(masterSecret, environment)`(§16.7 のマスターシークレットの行ごとに 1 つの鍵を、フィールド `user`、`property`、`assign`、`field`、`csrf`、`throttle`、`audit`、`auditTarget`、`handle`、`meta`、`sso` に持つ)、`deriveTokenKey(tokenSecret, environment)`、`signDecisionToken(key, payload)`、`verifyDecisionToken(keys, token, { visitorId, now })`、`createIdentityProof(secret, input)`、`verifyIdentityProof(secrets, proof, input)`、`sealHandle(key, profileId, now, nonce?)`、`openHandle(key, handle, now)`、`auditHash(key, prevHash, entry)` |
+| **鍵・トークン・証明** | `deriveKeys(masterSecret, environment)`(§16.7 のマスターシークレットの行ごとに 1 つの鍵を、フィールド `user`、`property`、`assign`、`field`、`csrf`、`throttle`、`audit`、`auditTarget`、`handle`、`meta`、`sso`、`pushField`、`pushIndex`、`pushReceipt` に持つ)、`deriveTokenKey(tokenSecret, environment)`、`signDecisionToken(key, payload)`、`verifyDecisionToken(keys, token, { visitorId, now })`、`signPushOpenToken(key, payload)`、`verifyPushOpenToken(keys, token, { visitorId, now })`、`sealPushToken(key, token, visitorId)`、`openPushToken(key, sealed, visitorId)`、`pushReceiptHash(key, visitorId)`、`createIdentityProof(secret, input)`、`verifyIdentityProof(secrets, proof, input)`、`sealHandle(key, profileId, now, nonce?)`、`openHandle(key, handle, now)`、`auditHash(key, prevHash, entry)` |
 | **ルール** | `evaluateRule(rule, profile, ctx)`、`globMatch(pattern, input)`、`matchTargeting(targeting, segmentRules, profile, request, ctx)`、`inSchedule(schedule, now)`、`evaluateTriggerConditions(conditions, properties)`、`referencedEventKeys(definition, segmentRules)` |
 | **お知らせ** | `assignArm(key, campaignId, revision, profileId, variants)`、`checkFrequency(frequency, state, ctx)`、`experimentSignature(definition)`、`definitionHash(definition, segmentRules)`、`validateDefinition(definition, policy)`、`campaignTransition(campaign, action, ctx)` — §7.9 の表と決まりを 1 つの副作用のない関数にしたもの |
+| **プッシュ** | `pushContentProblems(content, policy)`、`pushDefinitionHash(definition, segmentRules)`、`pushTransition(pushCampaign, action, ctx)` — §7.13 の表と決まりを 1 つの副作用のない関数にしたもの、`pushAudienceMatches(definition, segmentRules, profile, platform, ctx)`、`frequencyCapped(counts, frequency)`、`pushTokenValid(token)`、`pushOpenData(data, linkPolicy)` と `pushRefreshDue(stored, digest, visitorId, nowMs)` — `push.json` で確かめる、`localTimeToInstant(date, time, timezone)`、`pushSnippet(client)` |
 | **プロフィール** | `prepareEvents(input)`、`applyEvents(profile, events, ctx)`、`mergeProfiles(identified, anonymous, ctx)` — §4.4、§5.3、§7.11 で、形は下のとおり。`ringKey(eventId)` — §5.1 |
 | **決定** | `decide(input)` — 1 つのプロフィールと公開セットについての §9.2 の手順 4.1–4.5。優先度の順に、配信対象の各お知らせについて選んだアームを、それ以外の各お知らせについて飛ばした理由を返す。トークンへの署名、内容の描画、応答の大きさの上限の適用は API が行う |
 | **内容** | `sanitizeContent(content, policy)`、`findTemplateProblems(content)`、`requiredVariables(html)`、`hasRelativeLinks(html)`、`compileContent(content, policy)`、`renderWebContent(compiled, profile)`、`renderAppContent(compiled, profile)`、`renderPreviewDocument(content, sampleProfile, policy)`、`renderSystemMessage(kind, code, platform)`、`validateBridgeMessage(json, linkCount)`、`BRIDGE_SCRIPT`、`BRIDGE_SCRIPT_HASH`、`SANITIZER_POLICY_VERSION`、`contentPolicyHash(policy)`。`compileContent` は、プロフィールに依存しない処理をすべて一度だけ行う。そのため API はその結果を公開セットと一緒に持っておき、決定ごとの描画を軽くできる |
@@ -2859,7 +3197,7 @@ interface LiveCampaign {                             // one entry of the live se
   requiredVariables: string[]                        // union over the enabled variants (§8.5)
 }
 
-type PreparedEvent = Omit<StoredEvent, 'profileId' | 'campaign' | 'preview'> & {
+type PreparedEvent = Omit<StoredEvent, 'profileId' | 'campaign' | 'preview' | 'push'> & {
   ringKey: string                                    // §5.1
   subject: { visitorId: string } | { userKey: string }
   link?: { userKey: string }                         // an accepted user_link
@@ -2867,10 +3205,12 @@ type PreparedEvent = Omit<StoredEvent, 'profileId' | 'campaign' | 'preview'> & {
     campaignId: string; arm: string; revision: number; issuedAt: number; preview: boolean
     label?: string; reason?: 'user' | 'navigation'; renderError?: string
   }
+  pushOpen?: { campaignId: string }                 // push_open の検証済みトークン
 }
 type CounterDelta =                                  // a campaign delta goes to the per-day and to the per-revision document
   | { kind: 'daily'; day: string; fields: Record<string, number> }
   | { kind: 'campaign'; campaignId: string; revision: number; arm: string; day: string; fields: Partial<ArmCounters> }
+  | { kind: 'push_open'; pushCampaignId: string; day: string; platform: 'ios' | 'android' }   // one applied open
 
 // asynchronous: schemas, time correction, hygiene, pseudonymization, proofs and tokens (§4.4)
 prepareEvents(input): Promise<{ prepared: PreparedEvent[]; rejected: EventIssue[]; warnings: EventIssue[] }>

@@ -32,6 +32,7 @@ import {
   Spinner,
   useToast,
 } from '../../ui/index.js'
+import { PushSettingsCard } from '../push/push-settings.js'
 import { checkWebClientIntegrity, type IntegrityResult } from './integrity.js'
 import { operationsMessages } from './messages.js'
 import { Section, StateMark, type MarkTone } from './shared.js'
@@ -579,6 +580,7 @@ export function SettingsScreen() {
         <SafetySection settings={query.data} />
         <ConfigurationSection settings={query.data} />
         <InstallationSection settings={query.data} />
+        <PushSettingsCard settings={query.data.push} />
       </>
     )
   }

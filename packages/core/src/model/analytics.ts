@@ -23,6 +23,7 @@ import {
   armIdSchema,
   campaignIdSchema,
   clientIdSchema,
+  prefixedIdPattern,
   profileIdSchema,
   sessionIdSchema,
   visitorIdSchema,
@@ -169,6 +170,12 @@ export const storedCampaignEventSchema = z.strictObject({
 })
 export type StoredCampaignEvent = z.infer<typeof storedCampaignEventSchema>
 
+export const storedPushEventSchema = z.strictObject({
+  campaignId: z.string().regex(prefixedIdPattern(ID_PREFIXES.pushCampaign)),
+  applied: z.boolean(),
+})
+export type StoredPushEvent = z.infer<typeof storedPushEventSchema>
+
 export const storedPlatformSchema = z.union([platformSchema, z.literal('server')])
 export type StoredPlatform = z.infer<typeof storedPlatformSchema>
 
@@ -197,6 +204,7 @@ export const storedEventSchema = z
     campaign: storedCampaignEventSchema.optional(),
     device: storedDeviceSchema.optional(),
     preview: z.literal(true).optional(),
+    push: storedPushEventSchema.optional(),
   })
   .refine((event) => (event.type === 'custom') === (event.name !== undefined), {
     error: 'a name is stored for custom events only',

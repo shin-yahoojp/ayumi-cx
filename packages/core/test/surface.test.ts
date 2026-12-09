@@ -38,6 +38,11 @@ const FUNCTIONS = [
   'deriveTokenKey',
   'signDecisionToken',
   'verifyDecisionToken',
+  'signPushOpenToken',
+  'verifyPushOpenToken',
+  'sealPushToken',
+  'openPushToken',
+  'pushReceiptHash',
   'createIdentityProof',
   'verifyIdentityProof',
   'sealHandle',
@@ -76,6 +81,16 @@ const FUNCTIONS = [
   'validateBridgeMessage',
   'contentPolicyHash',
   'installationSnippet',
+  'pushContentProblems',
+  'pushDefinitionHash',
+  'pushTransition',
+  'pushAudienceMatches',
+  'frequencyCapped',
+  'pushTokenValid',
+  'pushOpenData',
+  'pushRefreshDue',
+  'localTimeToInstant',
+  'pushSnippet',
   'wilsonInterval',
   'twoProportionTest',
   'buildCampaignReport',
@@ -203,6 +218,18 @@ const SPEC_TYPES = [
   'Image',
   'ImageUpload',
   'ImageList',
+  'PushDeviceRequest',
+  'PushCampaign',
+  'PushDefinition',
+  'PushContent',
+  'PushApproval',
+  'PushFailureReason',
+  'PushCounters',
+  'PushReport',
+  'PushCampaignInput',
+  'PushCampaignSummary',
+  'PushStatus',
+  'PushTest',
 ] as const
 
 const TYPES_WITHOUT_SCHEMA = [
@@ -520,7 +547,7 @@ type SpecLiveCampaign = {
   requiredVariables: string[]
 }
 
-type SpecPreparedEvent = Omit<core.StoredEvent, 'profileId' | 'campaign' | 'preview'> & {
+type SpecPreparedEvent = Omit<core.StoredEvent, 'profileId' | 'campaign' | 'preview' | 'push'> & {
   ringKey: string
   subject: { visitorId: string } | { userKey: string }
   link?: { userKey: string }
@@ -534,6 +561,7 @@ type SpecPreparedEvent = Omit<core.StoredEvent, 'profileId' | 'campaign' | 'prev
     reason?: 'user' | 'navigation'
     renderError?: string
   }
+  pushOpen?: { campaignId: string }
 }
 
 type SpecCounterDelta =
@@ -546,6 +574,7 @@ type SpecCounterDelta =
       day: string
       fields: Partial<core.ArmCounters>
     }
+  | { kind: 'push_open'; pushCampaignId: string; day: string; platform: 'ios' | 'android' }
 
 type SpecApplyContext = {
   profileId: string

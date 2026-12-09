@@ -427,6 +427,7 @@ export const campaignMessages = defineMessages({
     event_campaign_impression: 'Campaign impression',
     event_campaign_click: 'Campaign click',
     event_campaign_dismiss: 'Campaign closed',
+    event_push_open: 'Push notification opened',
     eventType_session_start: 'session_start',
     eventType_page_view: 'page_view',
     eventType_page_leave: 'page_leave',
@@ -440,6 +441,7 @@ export const campaignMessages = defineMessages({
     eventType_campaign_impression: 'campaign_impression',
     eventType_campaign_click: 'campaign_click',
     eventType_campaign_dismiss: 'campaign_dismiss',
+    eventType_push_open: 'push_open',
 
     save: 'Save',
     saved: 'Campaign saved.',
@@ -1108,6 +1110,7 @@ export const campaignMessages = defineMessages({
     event_campaign_impression: 'お知らせの表示',
     event_campaign_click: 'お知らせのクリック',
     event_campaign_dismiss: 'お知らせを閉じた',
+    event_push_open: 'プッシュ通知を開いた',
     eventType_session_start: '訪問の開始',
     eventType_page_view: 'ページの表示',
     eventType_page_leave: 'ページからの離脱',
@@ -1121,6 +1124,7 @@ export const campaignMessages = defineMessages({
     eventType_campaign_impression: 'お知らせの表示',
     eventType_campaign_click: 'お知らせのクリック',
     eventType_campaign_dismiss: 'お知らせを閉じた',
+    eventType_push_open: 'プッシュ通知を開いた',
 
     save: '保存',
     saved: 'お知らせを保存しました。',

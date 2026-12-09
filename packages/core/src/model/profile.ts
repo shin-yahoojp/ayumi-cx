@@ -15,6 +15,7 @@ import {
 
 const EVENT_KEY_PATTERN = new RegExp(`^(?:${BUILT_IN_EVENT_KEY_SOURCE}|${CUSTOM_EVENT_KEY_SOURCE})$`)
 const CAMPAIGN_KEY_PATTERN = prefixedIdPattern(ID_PREFIXES.campaign)
+const PUSH_CAMPAIGN_KEY_PATTERN = prefixedIdPattern(ID_PREFIXES.pushCampaign)
 const RING_KEY_PATTERN = new RegExp(`^[A-Za-z0-9_-]{${RING_KEY_UNITS}}$`)
 
 export const MAX_PROFILE_COUNTERS = 50
@@ -22,6 +23,7 @@ export const MAX_PROFILE_CAMPAIGNS = 50
 export const MAX_COUNTER_DAYS = 31
 export const MAX_RECENT_EVENT_IDS = 64
 export const MAX_MERGED_VISITORS = 8
+export const MAX_PROFILE_PUSH_OPENS = 50
 
 export const eventKeySchema = z.string().regex(EVENT_KEY_PATTERN)
 export const ringKeySchema = z.string().regex(RING_KEY_PATTERN)
@@ -57,6 +59,10 @@ export const profileSchema = z
     }),
     recentEventIds: z.array(ringKeySchema).max(MAX_RECENT_EVENT_IDS),
     mergedVisitors: z.array(visitorIdSchema).max(MAX_MERGED_VISITORS),
+    pushOpens: safeRecord(timestampSchema, {
+      keyPattern: PUSH_CAMPAIGN_KEY_PATTERN,
+      maxKeys: MAX_PROFILE_PUSH_OPENS,
+    }).optional(),
   })
   .refine((profile) => profile.id.startsWith('u:') === (profile.kind === 'identified'), {
     error: 'the kind of a profile follows from its id',

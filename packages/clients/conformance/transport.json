@@ -673,6 +673,32 @@
     "expected": 0
   },
   {
+    "name": "overflow: a push open is kept",
+    "scope": "apps",
+    "input": {
+      "kind": "overflow",
+      "queue": [
+        "push_open",
+        "page_view",
+        "custom"
+      ]
+    },
+    "expected": 1
+  },
+  {
+    "name": "overflow: a push open and campaign events only",
+    "scope": "apps",
+    "input": {
+      "kind": "overflow",
+      "queue": [
+        "push_open",
+        "campaign_click",
+        "user_link"
+      ]
+    },
+    "expected": 0
+  },
+  {
     "name": "status: 0",
     "input": {
       "kind": "status",

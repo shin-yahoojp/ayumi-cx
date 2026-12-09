@@ -56,6 +56,7 @@ import java.io.InputStream
 import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Collections
 import java.util.WeakHashMap
@@ -134,6 +135,26 @@ object Ayumi {
 
     fun preview(on: Boolean) = guarded { commands.preview(on) }
 
+    fun setPushToken(token: String?) = guarded { commands.setPushToken(token) }
+
+    fun pushOpened(data: Map<String, String>): Uri? =
+        try {
+            commands.pushOpened(data)?.let { Uri.parse(it) }
+        } catch (_: Exception) {
+            null
+        }
+
+    fun pushOpened(extras: Bundle?): Uri? {
+        if (extras == null) return null
+        return try {
+            val data = HashMap<String, String>()
+            for (key in listOf("ayumi", "ayumi_link")) extras.getString(key)?.let { data[key] = it }
+            pushOpened(data)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     internal fun lifecycle(foreground: Boolean) = guarded { commands.lifecycle(foreground) }
 
     private fun prepare(platform: AyumiPlatform, config: AyumiConfig) {
@@ -162,6 +183,9 @@ internal class AyumiCommands(private val executor: Executor) {
     // Invariant: `engine` and `buffered` are read and written only on `executor`.
     private var engine: AyumiEngine? = null
     private val buffered = ArrayList<(AyumiEngine) -> Unit>()
+
+    @Volatile
+    private var linkRules: Pair<List<String>, Boolean>? = null
 
     fun record(name: String, properties: Map<String, Any>) {
         val converted = AyumiValues.scalarMap(properties)
@@ -194,6 +218,17 @@ internal class AyumiCommands(private val executor: Executor) {
 
     fun preview(on: Boolean) = dispatch { it.preview(on) }
 
+    fun setPushToken(token: String?) = dispatch { it.setPushToken(token) }
+
+    fun pushOpened(data: Map<String, Any?>): String? {
+        val rules = linkRules
+        val opened = AyumiRules.pushOpenData(data, rules?.first.orEmpty(), rules?.second == true)
+        val token = data["ayumi"] as? String
+        if (!opened.record || token == null) return null
+        dispatch { it.pushOpened(token) }
+        return if (rules == null) null else opened.link
+    }
+
     fun lifecycle(foreground: Boolean) {
         executor.execute(
             AyumiSafe {
@@ -216,6 +251,7 @@ internal class AyumiCommands(private val executor: Executor) {
 
     fun activate(created: AyumiEngine) {
         engine = created
+        linkRules = created.config.linkSchemes to created.config.allowHttpLinks
         val pending = buffered.toList()
         buffered.clear()
         for (command in pending) AyumiSafe { command(created) }.run()
@@ -659,6 +695,7 @@ internal object AyumiRules {
             "campaign_impression",
             "campaign_click",
             "campaign_dismiss",
+            "push_open",
         )
     private const val CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"
 
@@ -950,11 +987,46 @@ internal object AyumiRules {
         return AyumiBatch(expired, take)
     }
 
-    fun isProtectedEvent(type: String): Boolean = type == "user_link" || type.startsWith("campaign_")
+    fun isProtectedEvent(type: String): Boolean =
+        type == "user_link" || type == "push_open" || type.startsWith("campaign_")
 
     fun overflowIndex(types: List<String>): Int {
         val index = types.indexOfFirst { !isProtectedEvent(it) }
         return if (index < 0) 0 else index
+    }
+
+    // Push (SPEC §14.4, CL-17)
+
+    const val PUSH_REFRESH_MS = 30L * 24 * 60 * 60 * 1000
+
+    private fun isPushTokenUnit(c: Char): Boolean = isLetter(c) || isDigit(c) || c == '_' || c == '.' || c == ':' || c == '-'
+
+    private fun isBase64UrlUnit(c: Char): Boolean = isLetter(c) || isDigit(c) || c == '_' || c == '-'
+
+    fun pushTokenValid(value: Any?): Boolean = value is String && allUnits(value, 32, 4096, ::isPushTokenUnit)
+
+    fun openTokenShape(value: Any?): Boolean {
+        if (value !is String || value.length > 1024) return false
+        val parts = value.split('.')
+        return parts.size == 2 && parts.all { it.isNotEmpty() && it.all(::isBase64UrlUnit) }
+    }
+
+    fun pushOpenData(data: Map<String, Any?>, linkSchemes: List<String>, allowHttpLinks: Boolean): AyumiPushOpen {
+        if (!openTokenShape(data["ayumi"])) return AyumiPushOpen(false, null)
+        val link = data["ayumi_link"] as? String
+        val followed = link != null && mayFollowLink(link, linkSchemes, allowHttpLinks)
+        return AyumiPushOpen(true, if (followed) link else null)
+    }
+
+    fun pushTokenDigest(token: String): String =
+        MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8)).take(8)
+            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
+    fun pushRefreshDue(stored: AyumiPushRecord?, digest: String?, visitorId: String, nowMs: Long): String {
+        if (digest == null) return if (stored == null) "none" else "remove"
+        if (stored == null || stored.digest != digest || stored.visitorId != visitorId) return "register"
+        if (nowMs < stored.atMs || nowMs - stored.atMs >= PUSH_REFRESH_MS) return "register"
+        return "none"
     }
 
     fun classifyStatus(status: Int): String =
@@ -1075,6 +1147,15 @@ internal interface AyumiStore {
 
 internal class AyumiResponse(val status: Int, val retryAfter: String?, val body: String?)
 
+internal data class AyumiPushOpen(val record: Boolean, val link: String?)
+
+internal data class AyumiPushRecord(val digest: String, val visitorId: String, val atMs: Long)
+
+internal class AyumiPushRequest(val visitorId: String, val token: String?, val digest: String?, val pendingRemoval: Boolean) {
+    var request: AyumiCancellable? = null
+    var timeout: AyumiCancellable? = null
+}
+
 internal interface AyumiTransport {
     fun post(url: String, body: String, completion: (AyumiResponse?) -> Unit): AyumiCancellable
 }
@@ -1116,6 +1197,8 @@ internal object AyumiKeys {
     const val CONSENT = "ayumi.c"
     const val QUEUE = "ayumi.q"
     const val LEAVE = "ayumi.l"
+    const val PUSH = "ayumi.push"
+    const val PUSH_REMOVAL = "ayumi.pr"
 }
 
 internal class AyumiSession(val id: String, var last: Long)
@@ -1151,7 +1234,12 @@ internal class AyumiDecision(val locationSeq: Int) {
     var deadline: AyumiCancellable? = null
 }
 
-internal class AyumiFlight(val ids: Set<String>, val decision: AyumiDecision?, val generation: Int) {
+internal class AyumiFlight(
+    val ids: Set<String>,
+    val decision: AyumiDecision?,
+    val generation: Int,
+    val visitorId: String,
+) {
     var request: AyumiCancellable? = null
     var timeout: AyumiCancellable? = null
 }
@@ -1370,6 +1458,15 @@ internal class AyumiEngine private constructor(
         private set
     val presented = ArrayList<AyumiPresented>()
     private var device: Json.Obj = Json.Obj(emptyMap())
+    var pushToken: String? = null
+        private set
+    private var pushKnown = false
+    var pushHalted = false
+        private set
+    private var pushAckedVisitor: String? = null
+    private var pushFlight: AyumiPushRequest? = null
+    private var pushFailures = 0
+    private var pushTimer: AyumiCancellable? = null
 
     val allowed: Boolean get() = consent == "granted" || (consent == "unset" && !config.requireConsent)
 
@@ -1392,6 +1489,8 @@ internal class AyumiEngine private constructor(
         consent = if (stored == "granted" || stored == "denied") stored else "unset"
         if (!allowed) {
             purgePersistedState()
+            keepPushRemoval()
+            if (!deliveryHeld) pushCheck()
             return true
         }
         loadState()
@@ -1401,6 +1500,7 @@ internal class AyumiEngine private constructor(
             enqueue(previous)
         }
         if (isForeground && config.autoLifecycle) recordStartingSession("app_foreground", emptyMap())
+        if (!deliveryHeld) pushCheck()
         return true
     }
 
@@ -1526,6 +1626,11 @@ internal class AyumiEngine private constructor(
         leave = null
         previewCode = null
         purgePersistedState()
+        pushTimer?.cancel()
+        pushTimer = null
+        pushFailures = 0
+        keepPushRemoval()
+        pushCheck()
         debug("opted out")
     }
 
@@ -1817,6 +1922,7 @@ internal class AyumiEngine private constructor(
 
     fun releaseDelivery() {
         deliveryHeld = false
+        pushCheck()
         if (!flushHeld) return
         flushHeld = false
         requestFlush()
@@ -1868,7 +1974,7 @@ internal class AyumiEngine private constructor(
             previewCode?.let { envelope["previewCode"] = Json.Str(it) }
         }
         val path = if (decide) "/v1/decide" else "/v1/events"
-        val current = AyumiFlight(events.map { it.id }.toSet(), if (decide) decision else null, generation)
+        val current = AyumiFlight(events.map { it.id }.toSet(), if (decide) decision else null, generation, batchVisitor)
         flight = current
         state = AyumiTransportState.SENDING
         debug("request $path with ${events.size} event(s)")
@@ -1905,6 +2011,7 @@ internal class AyumiEngine private constructor(
         }
         removeIds(answered.ids)
         failures = 0
+        if (outcome == "remove" && answered.ids.isNotEmpty()) pushAckedVisitor = answered.visitorId
         val decision = answered.decision
         if (decision != null && decision === pending) {
             clearPending()
@@ -1916,6 +2023,146 @@ internal class AyumiEngine private constructor(
         if (flushRequested || queue.size >= AyumiRules.BATCH_EVENTS || pending != null) {
             flushRequested = false
             send()
+        }
+        pushCheck()
+    }
+
+    // Push registration (SPEC §14.4, CL-17)
+
+    fun setPushToken(token: String?) {
+        if (token != null && !AyumiRules.pushTokenValid(token)) {
+            debug("push token ignored: invalid")
+            return
+        }
+        pushToken = token
+        pushKnown = true
+        pushCheck()
+    }
+
+    fun pushOpened(token: String) {
+        if (!allowed) return
+        recordStartingSession("push_open", mapOf("token" to Json.Str(token)))
+    }
+
+    private fun whole(value: Double?): Long? =
+        value?.takeIf { it == Math.rint(it) && it >= 0 && it <= AyumiRules.MAX_SAFE_INTEGER }?.toLong()
+
+    fun storedPush(): AyumiPushRecord? {
+        val map = Json.parse(env.store.read(AyumiKeys.PUSH), 4096)?.fieldsOrNull ?: return null
+        val digest = map["d"]?.string?.takeIf { it.length == 16 } ?: return null
+        val visitor = map["v"]?.string?.takeIf { AyumiRules.validClientId(it) } ?: return null
+        val at = whole(map["t"]?.number) ?: return null
+        return AyumiPushRecord(digest, visitor, at)
+    }
+
+    private fun pendingRemoval(): String? {
+        val text = env.store.read(AyumiKeys.PUSH_REMOVAL) ?: return null
+        val map = Json.parse(text, 4096)?.fieldsOrNull
+        val visitor = map?.get("v")?.string?.takeIf { AyumiRules.validClientId(it) }
+        val at = whole(map?.get("t")?.number)
+        if (visitor == null || at == null) {
+            env.store.remove(AyumiKeys.PUSH_REMOVAL)
+            return null
+        }
+        if (now - at > AyumiRules.WEEK_MS) {
+            env.store.remove(AyumiKeys.PUSH_REMOVAL)
+            debug("push removal dropped after 7 days")
+            return null
+        }
+        return visitor
+    }
+
+    private fun writePushRemoval(visitor: String) {
+        val text = Json.obj("v" to Json.Str(visitor), "p" to Json.Str(PLATFORM), "t" to Json.Num(now.toDouble())).encoded()
+        env.store.write(AyumiKeys.PUSH_REMOVAL, text)
+    }
+
+    private fun keepPushRemoval() {
+        storedPush()?.let { writePushRemoval(it.visitorId) }
+        env.store.remove(AyumiKeys.PUSH)
+    }
+
+    private fun pushCheck() {
+        if (pushFlight != null || pushTimer != null) return
+        val removal = pendingRemoval()
+        if (removal != null) {
+            sendPush(AyumiPushRequest(removal, null, null, pendingRemoval = true))
+            return
+        }
+        val visitor = visitorId
+        if (!allowed || !pushKnown || pushHalted || state != AyumiTransportState.IDLE || flight != null) return
+        if (visitor == null || pushAckedVisitor != visitor) return
+        val stored = storedPush()
+        val token = pushToken
+        val digest = token?.let { AyumiRules.pushTokenDigest(it) }
+        when (AyumiRules.pushRefreshDue(stored, digest, visitor, now)) {
+            "register" -> if (token != null) sendPush(AyumiPushRequest(visitor, token, digest, pendingRemoval = false))
+            "remove" -> if (stored != null) sendPush(AyumiPushRequest(stored.visitorId, null, null, pendingRemoval = false))
+        }
+    }
+
+    private fun sendPush(current: AyumiPushRequest) {
+        val body =
+            Json.obj(
+                "clientKey" to Json.Str(config.clientKey),
+                "visitorId" to Json.Str(current.visitorId),
+                "platform" to Json.Str(PLATFORM),
+                "token" to (current.token?.let { Json.Str(it) } ?: Json.Null),
+            ).encoded()
+        pushFlight = current
+        debug(if (current.token == null) "push removal request" else "push registration request")
+        val execute = env.execute
+        current.request = env.transport.post("$endpoint/v1/push/devices", body) { response ->
+            execute { onPushResponse(current, response) }
+        }
+        current.timeout = env.schedule(REQUEST_TIMEOUT_MS) {
+            if (pushFlight === current) {
+                current.request?.cancel()
+                onPushResponse(current, null)
+            }
+        }
+    }
+
+    private fun onPushResponse(answered: AyumiPushRequest, response: AyumiResponse?) {
+        if (answered !== pushFlight) return
+        pushFlight = null
+        answered.timeout?.cancel()
+        val outcome = response?.let { AyumiRules.classifyStatus(it.status) } ?: "retry"
+        debug("push response ${response?.status?.toString() ?: "network error"} ($outcome)")
+        if (outcome == "retry") {
+            pushFailures += 1
+            val delay = AyumiRules.backoffDelayMs(pushFailures, response?.retryAfter, AyumiRules.unitInterval(env.random))
+            pushTimer = env.schedule(delay) {
+                pushTimer = null
+                pushCheck()
+            }
+            return
+        }
+        pushFailures = 0
+        when {
+            answered.pendingRemoval -> env.store.remove(AyumiKeys.PUSH_REMOVAL)
+            outcome != "remove" -> haltPush(response?.status ?: 0)
+            answered.digest == null -> env.store.remove(AyumiKeys.PUSH)
+            allowed -> {
+                val text =
+                    Json.obj(
+                        "d" to Json.Str(answered.digest),
+                        "v" to Json.Str(answered.visitorId),
+                        "t" to Json.Num(now.toDouble()),
+                    ).encoded()
+                env.store.write(AyumiKeys.PUSH, text)
+            }
+            else -> writePushRemoval(answered.visitorId)
+        }
+        pushCheck()
+    }
+
+    private fun haltPush(status: Int) {
+        pushHalted = true
+        when (status) {
+            404 -> debug("push is not configured; registration stops for this run")
+            409 -> debug("push registration waits for the next start")
+            else -> debug("push registration dropped")
         }
     }
 

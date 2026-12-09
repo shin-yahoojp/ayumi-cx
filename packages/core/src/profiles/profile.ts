@@ -8,6 +8,7 @@ import {
   isForbiddenKey,
   profileIdSchema,
 } from '../model/index.js'
+import { clonePushOpens } from './push-opens.js'
 
 export function kindOfProfileId(profileId: string): ProfileKind {
   if (!profileIdSchema.safeParse(profileId).success) throw new TypeError('profileId is not a profile id')
@@ -59,6 +60,7 @@ export function cloneProfile(profile: Profile): Profile {
     mergedVisitors: [...profile.mergedVisitors],
   }
   if (profile.previousSeenAt !== undefined) copy.previousSeenAt = profile.previousSeenAt
+  if (profile.pushOpens !== undefined) copy.pushOpens = clonePushOpens(profile.pushOpens)
   return copy
 }
 

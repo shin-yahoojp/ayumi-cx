@@ -73,3 +73,13 @@ output "image_repository" {
   description = "Artifact Registry path to tag and push the API image to (<image_repository>:<tag>); null when create_registry is false."
   value       = local.image_repository
 }
+
+output "push_worker_identity" {
+  description = "E-mail of the push worker's service account, which needs the send role on the Firebase project; empty without push."
+  value       = local.has_push ? google_service_account.push[0].email : ""
+}
+
+output "push_google_member" {
+  description = "IAM member to grant the send role on the Firebase project; empty without push."
+  value       = local.has_push ? "serviceAccount:${google_service_account.push[0].email}" : ""
+}

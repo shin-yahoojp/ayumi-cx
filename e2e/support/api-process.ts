@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url'
 import { hashPassword } from '@ayumi-cx/core/node'
 
 const SERVER_BUNDLE = fileURLToPath(import.meta.resolve('@ayumi-cx/api/server'))
+const PUSH_WORKER_BUNDLE = fileURLToPath(
+  new URL('../../packages/api/dist/push-worker/index.mjs', import.meta.url),
+)
 export const STATIC_DIR = fileURLToPath(new URL('../../build/static/', import.meta.url))
 const START_TIMEOUT_MS = 30_000
 const STOP_TIMEOUT_MS = 15_000
@@ -30,6 +33,7 @@ export interface ApiOptions {
   readonly port?: number
   readonly publicHost?: '127.0.0.1' | 'localhost'
   readonly singleSignOn?: SingleSignOn
+  readonly environment?: Readonly<Record<string, string>>
 }
 
 function singleSignOnEnvironment(settings: SingleSignOn | undefined): Record<string, string> {
@@ -47,6 +51,7 @@ export interface ApiProcess {
   readonly clientKey: string
   readonly owner: Operator
   readonly logs: readonly string[]
+  readonly environment: Readonly<Record<string, string>>
   stop(): Promise<void>
 }
 
@@ -144,6 +149,7 @@ export async function startApi(options: ApiOptions): Promise<ApiProcess> {
     AYUMI_MFA: options.mfa,
     AYUMI_PUBLISH_APPROVAL: options.approval,
     ...singleSignOnEnvironment(options.singleSignOn),
+    ...options.environment,
   }
   const logs: string[] = []
   const child = spawn(process.execPath, ['--no-warnings', SERVER_BUNDLE], {
@@ -158,5 +164,27 @@ export async function startApi(options: ApiOptions): Promise<ApiProcess> {
     await stopChild(child)
     throw error
   }
-  return { origin, clientKey, owner, logs, stop: () => stopChild(child) }
+  return { origin, clientKey, owner, logs, environment, stop: () => stopChild(child) }
+}
+
+export function runPushWorkerOnce(api: ApiProcess): Promise<{ code: number | null; output: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--no-warnings', PUSH_WORKER_BUNDLE], {
+      env: api.environment,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let output = ''
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => (output += chunk))
+    child.stderr.on('data', (chunk: string) => (output += chunk))
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+    }, START_TIMEOUT_MS * 4)
+    child.once('error', reject)
+    child.once('exit', (code) => {
+      clearTimeout(timer)
+      resolve({ code, output })
+    })
+  })
 }

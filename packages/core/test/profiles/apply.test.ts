@@ -122,7 +122,8 @@ describe('applyEvents: a new profile', () => {
     expect(Object.getPrototypeOf(profile.counters)).toBeNull()
     expect(Object.getPrototypeOf(profile.campaigns)).toBeNull()
     expect(Object.getPrototypeOf(profile.counters['custom:viewed']?.days)).toBeNull()
-    expect(Object.getPrototypeOf(deltas[0]?.fields)).toBeNull()
+    const first = deltas[0]
+    expect(first?.kind === 'push_open' ? null : Object.getPrototypeOf(first?.fields)).toBeNull()
   })
 
   it('returns a profile that starts now when there is nothing to apply', () => {

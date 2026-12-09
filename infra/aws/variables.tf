@@ -583,3 +583,101 @@ variable "uploaded_image_total_mb" {
     error_message = "uploaded_image_total_mb must be a whole number from 0 to 1000."
   }
 }
+
+variable "push_fcm_project_id" {
+  type        = string
+  default     = ""
+  description = "Firebase project of the apps that receive push notifications (AYUMI_PUSH_FCM_PROJECT_ID). Empty means no push resource."
+
+  validation {
+    condition     = var.push_fcm_project_id == "" || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.push_fcm_project_id))
+    error_message = "push_fcm_project_id must be empty or match ^[a-z][a-z0-9-]{4,28}[a-z0-9]$."
+  }
+}
+
+variable "push_wif_audience" {
+  type        = string
+  default     = ""
+  description = "Workload identity provider that admits the push worker's role (AYUMI_PUSH_WIF_AUDIENCE). Empty with push_fcm_project_id creates only the worker's role."
+
+  validation {
+    condition     = var.push_wif_audience == "" || (length(var.push_wif_audience) <= 255 && can(regex("^//iam\\.googleapis\\.com/projects/[0-9]{1,20}/locations/global/workloadIdentityPools/[a-z0-9-]{4,32}/providers/[a-z0-9-]{4,32}$", var.push_wif_audience)))
+    error_message = "push_wif_audience must be empty or //iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider> with pool and provider ids of 4 to 32 characters [a-z0-9-]."
+  }
+
+  validation {
+    condition     = var.push_wif_audience == "" || var.push_fcm_project_id != ""
+    error_message = "push_wif_audience needs push_fcm_project_id."
+  }
+}
+
+variable "push_wif_service_account" {
+  type        = string
+  default     = ""
+  description = "Optional service account that the push worker impersonates after the token exchange (AYUMI_PUSH_WIF_SERVICE_ACCOUNT). It has no key."
+
+  validation {
+    condition     = var.push_wif_service_account == "" || (length(var.push_wif_service_account) <= 254 && can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.push_wif_service_account)))
+    error_message = "push_wif_service_account must be empty or <id>@<project>.iam.gserviceaccount.com."
+  }
+
+  validation {
+    condition     = var.push_wif_service_account == "" || var.push_fcm_project_id != ""
+    error_message = "push_wif_service_account needs push_fcm_project_id."
+  }
+}
+
+variable "push_max_devices" {
+  type        = number
+  default     = 200000
+  description = "Push devices an environment may hold (AYUMI_PUSH_MAX_DEVICES), 1 to 1000000."
+
+  validation {
+    condition     = var.push_max_devices == floor(var.push_max_devices) && var.push_max_devices >= 1 && var.push_max_devices <= 1000000
+    error_message = "push_max_devices must be a whole number from 1 to 1000000."
+  }
+}
+
+variable "push_daily_limit" {
+  type        = number
+  default     = 50000
+  description = "Push devices examined per calendar day (AYUMI_PUSH_DAILY_LIMIT), 0 to 1000000; 0 pauses sending (spend ceiling, SEC-86)."
+
+  validation {
+    condition     = var.push_daily_limit == floor(var.push_daily_limit) && var.push_daily_limit >= 0 && var.push_daily_limit <= 1000000
+    error_message = "push_daily_limit must be a whole number from 0 to 1000000."
+  }
+}
+
+variable "push_tick_minutes" {
+  type        = number
+  default     = 1
+  description = "Minutes between two starts of the push worker (AYUMI_PUSH_TICK_MINUTES), 1 to 15."
+
+  validation {
+    condition     = var.push_tick_minutes == floor(var.push_tick_minutes) && var.push_tick_minutes >= 1 && var.push_tick_minutes <= 15
+    error_message = "push_tick_minutes must be a whole number from 1 to 15."
+  }
+}
+
+variable "push_concurrency" {
+  type        = number
+  default     = 20
+  description = "Requests to FCM in flight at once (AYUMI_PUSH_CONCURRENCY), 1 to 50."
+
+  validation {
+    condition     = var.push_concurrency == floor(var.push_concurrency) && var.push_concurrency >= 1 && var.push_concurrency <= 50
+    error_message = "push_concurrency must be a whole number from 1 to 50."
+  }
+}
+
+variable "lambda_push_package_dir" {
+  type        = string
+  default     = "../../build/lambda-push"
+  description = "Directory with the push worker bundle (index.mjs) produced by the build. Read only while push is configured."
+
+  validation {
+    condition     = var.lambda_push_package_dir != ""
+    error_message = "lambda_push_package_dir must not be empty."
+  }
+}

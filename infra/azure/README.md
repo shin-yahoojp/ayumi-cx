@@ -62,11 +62,16 @@ Types and defaults are those of `variables.tf`; every variable has a validation 
 | `oidc_allowed_domains` | list(string) | empty | E-mail domains that may sign in through single sign-on; empty allows every domain; needs `oidc_issuer` |
 | `password_sign_in` | string | `on` | `on` or `off` (`AYUMI_PASSWORD_SIGN_IN`); `off` keeps password sign-in only for the recovery owner and needs `oidc_issuer` |
 | `oidc_client_secret` | string, ephemeral, sensitive | empty | Client secret of single sign-on, stored as the key vault secret `oidc-client-secret`; set exactly when `oidc_issuer` is set; supply as `TF_VAR_oidc_client_secret` |
+| `push_fcm_project_id` | string | empty | Firebase project of the apps (`AYUMI_PUSH_FCM_PROJECT_ID`); empty means no push resource |
+| `push_wif_audience` | string | empty | Workload identity provider that admits the push identity; needs `push_fcm_project_id` and `push_azure_token_audience`; empty with a project id is phase 1 |
+| `push_azure_token_audience` | string | empty | `api://` application ID URI for which the managed identity requests its token, for example `api://<project>-<env>-push` |
+| `push_wif_service_account` | string | empty | Service account (without a key) to impersonate after the exchange |
+| `push_max_devices`, `push_daily_limit`, `push_tick_minutes`, `push_concurrency` | number | 200000, 50000, 5, 20 | 1–1000000, 0–1000000 (0 pauses sending), 1–15, 1–50 |
 | `secret_versions` | map(number) | 1 each | `token`, `identity`, `edge`, `admin_password`, `recovery_password`, `oidc_client_secret` |
 
 ## Outputs
 
-`public_url`, `admin_url`, `snippet_url`, `snippet_integrity`, `client_keys`, `database_name`, `identity_secret_ref` (the Key Vault secret URL, without version), `dns_records`, `always_billed`, `warnings`, `uploaded_image_store` (`<storage account>/uploads`), and `image_repository` (push the API image to `<image_repository>:<tag>`; empty when `create_registry` is false).
+`public_url`, `admin_url`, `snippet_url`, `snippet_integrity`, `client_keys`, `database_name`, `identity_secret_ref` (the Key Vault secret URL, without version), `dns_records`, `always_billed`, `warnings`, `uploaded_image_store` (`<storage account>/uploads`), and `image_repository` (push the API image to `<image_repository>:<tag>`; empty when `create_registry` is false). `push_worker_identity` is the principal id and client id of the push identity (null without push) and `push_google_member` the IAM member to grant the send role on the Firebase project (empty without push).
 
 ## Names
 
@@ -129,6 +134,17 @@ Images that operators upload (SPEC §8.8) live in the container `uploads` of a s
 - **Deletion.** The account sits in the data resource group and depends on its lock, like the Cosmos DB account. With `deletion_protection = true` Azure refuses to delete the account, even an empty one, and the destroy stops; with `false` the account is deleted with its images.
 - **Removing the edge copy at once.** After a deletion Front Door can serve its copy for up to one day. To remove it sooner, use your own administrator credentials (the API identity cannot): `az afd endpoint purge --resource-group <project>-<env>-rg --profile-name <project>-<env>-fd --endpoint-name <project>-<env>-edge-<suffix> --content-paths "/images/<id>.<ext>"`.
 - **Open point.** Creating the container through the management plane while shared keys are disabled has not been tried on a real account.
+
+## Push notifications
+
+Off while `push_fcm_project_id` is empty: no push resource exists. Push is set up in two phases, because the company first creates the Entra application and the workload identity provider for the worker's managed identity (README at the repository root):
+
+| Phase | Variables | What exists |
+|---|---|---|
+| 1 | `push_fcm_project_id` | Only the user-assigned managed identity `<project>-<env>-push-id` (output `push_worker_identity`: principal id and client id); no `AYUMI_PUSH_*` variable; `warnings` says that push stays off. |
+| 2 | and `push_wif_audience`, `push_azure_token_audience` (optionally `push_wif_service_account`) | The custom Cosmos DB data role and `Key Vault Secrets User` on the environment's secrets assigned to that identity (and `AcrPull` with `create_registry`), and the Container Apps job `<project>-<env>-push` from the API image with the command `node dist/push-worker/index.mjs --once`, a schedule trigger `*/<push_tick_minutes> * * * *` (default every 5 minutes, because every run starts a container), parallelism 1, no replica retry, a replica timeout of 300 seconds, 0.25 vCPU and 0.5 GiB, that identity and its `AZURE_CLIENT_ID`. The `AYUMI_PUSH_*` variables reach the API and the job, with `AYUMI_PUSH_CREDENTIALS=azure`. |
+
+A job has no ingress (`SEC-85`); the identity has no access to the image store (`SEC-43`) and no Google key (`SEC-83`): the job requests a token of its managed identity for `push_azure_token_audience` and exchanges it at Google's token exchange. The module never creates the Entra application, because that needs directory rights the deploying identity should not have. Nothing of push is billed while idle; `push_daily_limit` bounds the Cosmos DB request units of a day (`SEC-86`).
 
 ## Spend ceilings (SEC-37)
 

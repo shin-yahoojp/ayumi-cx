@@ -1,9 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { compose } from '../../src/compose.js'
 import { describeStartupFailure } from '../../src/entry/startup.js'
-import { startServer } from '../../src/entry/node.js'
+import { startLocalPushTimer, startServer } from '../../src/entry/node.js'
 import { ConfigError } from '../../src/kernel/config/config.js'
 import { StaticFilesError } from '../../src/static/index.js'
 import { createTestEnvironment, testSecret } from '../support/config.js'
@@ -53,6 +54,38 @@ describe('node entry point', () => {
       .find((entry) => entry.event === 'listening')
     expect(listening).toMatchObject({ port: running.port, staticFiles: 8 })
     expect(lines.join('\n')).not.toContain(testSecret(1))
+  })
+
+  it('runs the push tick on an in-process timer only in the local cloud with push configured', async () => {
+    const variables = createTestEnvironment({
+      PORT: '0',
+      AYUMI_PUSH_FCM_PROJECT_ID: 'example-push',
+      AYUMI_PUSH_CREDENTIALS: 'gcp',
+      AYUMI_PUSH_TICK_MINUTES: '2',
+    })
+    const composition = await compose({ variables, logSink })
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const stopTimer = startLocalPushTimer(composition, variables)
+      const push = composition.deps.repositories.push
+      vi.advanceTimersByTime(60_000)
+      expect((await push.dueList(Date.now(), 11)).heartbeat).toBeNull()
+      vi.advanceTimersByTime(60_000)
+      await vi.waitFor(async () => {
+        expect((await push.dueList(Date.now(), 11)).heartbeat).not.toBeNull()
+      })
+      stopTimer()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+      await composition.close()
+    }
+    const off = await compose({ variables: createTestEnvironment({ PORT: '0' }), logSink })
+    try {
+      startLocalPushTimer(off, variables)()
+    } finally {
+      await off.close()
+    }
   })
 
   it('serves no static file without AYUMI_STATIC_DIR', async () => {

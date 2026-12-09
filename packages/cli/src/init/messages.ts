@@ -45,6 +45,11 @@ const PROBLEMS_EN: Readonly<Record<string, string>> = {
   query_name: 'contains a query parameter name that is not accepted',
   path_pattern: 'contains a path pattern that is not accepted',
   integer_range: 'is outside the accepted range',
+  fcm_project: 'is not a Firebase project id such as example-app-1',
+  wif_audience:
+    'must be a workload identity provider: //iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>',
+  wif_service_account: 'must be a service account e-mail: <id>@<project>.iam.gserviceaccount.com',
+  azure_token_audience: 'must be an application ID URI such as api://ayumi-prod-push, at most 255 characters',
   passwords_differ: 'the two entries differ',
 }
 
@@ -93,6 +98,13 @@ const PROBLEMS_JA: Readonly<Record<string, string>> = {
   query_name: 'に受け付けられないクエリパラメーター名があります',
   path_pattern: 'に受け付けられないパスのパターンがあります',
   integer_range: 'が範囲の外です',
+  fcm_project: 'は example-app-1 のような Firebase のプロジェクト ID ではありません',
+  wif_audience:
+    'はワークロード ID プロバイダーにしてください: //iam.googleapis.com/projects/<番号>/locations/global/workloadIdentityPools/<プール>/providers/<プロバイダー>',
+  wif_service_account:
+    'はサービスアカウントのメールアドレスにしてください: <ID>@<プロジェクト>.iam.gserviceaccount.com',
+  azure_token_audience:
+    'は api://ayumi-prod-push のようなアプリケーション ID の URI(255 文字まで)にしてください',
   passwords_differ: '二回の入力が一致しません',
 }
 
@@ -162,6 +174,16 @@ export interface InitMessages {
   promptDomainRequired: string
   promptCertificate: string
   promptPublicUrl: string
+  promptPush: string
+  promptPushProject: string
+  promptPushAudience: string
+  pushAudienceHint: string
+  promptPushTokenAudience: string
+  pushNeedsProject: string
+  pushNeedsAppClient: string
+  pushPhaseOne(project: string): string
+  pushKeyPolicy: string
+  pushPhaseTwo: string
   promptRecoveryEmail: string
   promptRecoveryPassword: string
   promptReview: string
@@ -226,6 +248,8 @@ const EN: InitMessages = {
     '  --oidc-issuer <url>                   --oidc-client-id <id>',
     '  --oidc-allowed-domains <list>         --oidc-client-secret-stdin',
     '  --password-sign-in on|off',
+    '  --push-fcm-project <id>               --push-wif-audience <audience>',
+    '  --push-wif-service-account <email>    --push-azure-token-audience <uri>',
   ].join('\n'),
   invalidValue: (flag, problem) => `${flag} ${problem}.`,
   missingFlag: (flag) => `${flag} is required with --non-interactive.`,
@@ -300,6 +324,19 @@ const EN: InitMessages = {
   promptDomainRequired: 'Custom domain',
   promptCertificate: 'ACM certificate ARN in us-east-1',
   promptPublicUrl: 'Public URL (empty if not known yet)',
+  promptPush:
+    "Send push notifications to the apps through Firebase Cloud Messaging? (needs the app team's Firebase project)",
+  promptPushProject: 'Firebase project id of the apps',
+  promptPushAudience: 'Workload identity provider that admits the push worker (audience)',
+  pushAudienceHint: 'empty: create only the worker identity first',
+  promptPushTokenAudience: 'Application ID URI for which the push worker requests its token',
+  pushNeedsProject:
+    '--push-wif-audience, --push-wif-service-account and --push-azure-token-audience need --push-fcm-project.',
+  pushNeedsAppClient: '--push-fcm-project needs an app client (ios, android or flutter).',
+  pushPhaseOne: (project) =>
+    `Push notifications stay off until the Firebase project ${project} trusts the push worker. After the deployment above, someone with rights on that project runs:`,
+  pushKeyPolicy: 'Recommended: forbid service-account keys in that project:',
+  pushPhaseTwo: 'Then turn push on and deploy again:',
   promptRecoveryEmail: 'E-mail address of the owner to recover',
   promptRecoveryPassword: 'New password for that owner',
   promptReview: 'Go through every answer again?',
@@ -369,6 +406,8 @@ const JA: InitMessages = {
     '  --oidc-issuer <URL>                   --oidc-client-id <ID>',
     '  --oidc-allowed-domains <一覧>         --oidc-client-secret-stdin',
     '  --password-sign-in on|off',
+    '  --push-fcm-project <ID>               --push-wif-audience <オーディエンス>',
+    '  --push-wif-service-account <メール>   --push-azure-token-audience <URI>',
   ].join('\n'),
   invalidValue: (flag, problem) => `${flag} ${problem}。`,
   missingFlag: (flag) => `--non-interactive では ${flag} が必要です。`,
@@ -446,6 +485,20 @@ const JA: InitMessages = {
   promptDomainRequired: '独自ドメイン',
   promptCertificate: 'us-east-1 の ACM 証明書の ARN',
   promptPublicUrl: '公開 URL(まだ分からなければ空のまま)',
+  promptPush:
+    'アプリに Firebase Cloud Messaging でプッシュ通知を送りますか?(アプリのチームの Firebase プロジェクトが必要)',
+  promptPushProject: 'アプリの Firebase プロジェクト ID',
+  promptPushAudience: 'プッシュのワーカーを受け入れるワークロード ID プロバイダー(オーディエンス)',
+  pushAudienceHint: '空のままなら、先にワーカーの ID だけを作ります',
+  promptPushTokenAudience: 'プッシュのワーカーがトークンを求めるアプリケーション ID の URI',
+  pushNeedsProject:
+    '--push-wif-audience・--push-wif-service-account・--push-azure-token-audience には --push-fcm-project が必要です。',
+  pushNeedsAppClient:
+    '--push-fcm-project にはアプリのクライアント(ios・android・flutter のどれか)が必要です。',
+  pushPhaseOne: (project) =>
+    `Firebase プロジェクト ${project} がプッシュのワーカーを信頼するまで、プッシュ通知は止まったままです。上のデプロイの後、そのプロジェクトの権限を持つ人が次を実行します:`,
+  pushKeyPolicy: '推奨: そのプロジェクトでサービスアカウントの鍵を作れないようにします:',
+  pushPhaseTwo: 'その後、プッシュを有効にしてもう一度デプロイします:',
   promptRecoveryEmail: '復旧するオーナーのメールアドレス',
   promptRecoveryPassword: 'そのオーナーの新しいパスワード',
   promptReview: 'すべての回答をもう一度確認しますか?',

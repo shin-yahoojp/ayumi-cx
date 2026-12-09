@@ -125,6 +125,24 @@ describe.each(['aws', 'gcp', 'azure'])('init for %s', (cloud) => {
     expect(generated.get('secret_versions')).toBe('map(number)')
   })
 
+  it('writes push variables that the stack declares with the same types', async () => {
+    const audience =
+      '//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/ayumi/providers/ayumi-stg'
+    const federated = cloud === 'gcp' ? [] : ['--push-wif-audience', audience]
+    const { io, code } = await init([
+      ...cloudArgs(cloud),
+      '--push-fcm-project',
+      'example-app-1',
+      ...federated,
+    ])
+    expect(code, io.output()).toBe(0)
+    const generated = tfvarsTypes(io.fs.file(envPath('stg', `${cloud}.tfvars`))!.content)
+    const declared = declaredVariables(cloud)
+    const pushNames = [...generated.keys()].filter((name) => name.startsWith('push_'))
+    expect(pushNames.length).toBeGreaterThanOrEqual(5)
+    for (const name of pushNames) expect(declared.get(name)?.type, name).toBe(generated.get(name))
+  })
+
   it('passes the iOS and Android keys of the Flutter client to the stack', async () => {
     const args = cloudArgs(cloud).map((value) => (value === 'web,ios' ? 'web,flutter' : value))
     const { io, code } = await init(args)

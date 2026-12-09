@@ -3,6 +3,7 @@ import { type ArmCounters, type CounterDelta, createSafeMap } from '../model/ind
 export interface DeltaCollector {
   daily(day: string, field: string): void
   campaign(target: CampaignDeltaTarget, field: keyof ArmCounters): void
+  pushOpen(target: Omit<Extract<CounterDelta, { kind: 'push_open' }>, 'kind'>): void
   list(): CounterDelta[]
 }
 
@@ -20,6 +21,7 @@ function increment(fields: Record<string, number>, field: string): void {
 export function createDeltaCollector(): DeltaCollector {
   const daily = new Map<string, Extract<CounterDelta, { kind: 'daily' }>>()
   const campaign = new Map<string, Extract<CounterDelta, { kind: 'campaign' }>>()
+  const pushOpens: CounterDelta[] = []
   return {
     daily(day, field) {
       let delta = daily.get(day)
@@ -38,8 +40,11 @@ export function createDeltaCollector(): DeltaCollector {
       }
       increment(delta.fields, field)
     },
+    pushOpen(target) {
+      pushOpens.push({ kind: 'push_open', ...target })
+    },
     list() {
-      return [...daily.values(), ...campaign.values()]
+      return [...daily.values(), ...campaign.values(), ...pushOpens]
     },
   }
 }

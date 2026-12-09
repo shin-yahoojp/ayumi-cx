@@ -9,6 +9,7 @@ import {
   MAX_RECENT_EVENT_IDS,
   type Profile,
 } from '../model/index.js'
+import { mergePushOpens } from './push-opens.js'
 import { dayNumber } from '../rules/days.js'
 import { type States, boundStates } from './campaign-state.js'
 import { type Counters, boundCounters, liveEventKeys, newestDay, pruneCounters } from './counters.js'
@@ -212,6 +213,7 @@ function mergeInto(target: Profile, anonymous: Profile): void {
   target.platforms = union(target.platforms, anonymous.platforms)
   mergeCounters(target.counters, anonymous.counters)
   mergeStates(target.campaigns, anonymous.campaigns)
+  mergePushOpens(target, anonymous)
   target.recentEventIds = mergeRings(target.recentEventIds, anonymous.recentEventIds)
 }
 

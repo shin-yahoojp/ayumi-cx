@@ -4,7 +4,7 @@
 
 Ayumi is an open-source platform for first-party behavioral measurement and on-site / in-app engagement (pop-ups, banners and in-app messages). It runs entirely inside your own cloud account — AWS, Google Cloud or Azure — and depends on no third-party SaaS: page views, taps and customer attributes are never sent outside your account. The software is free; what you pay is your cloud provider's bill.
 
-> **Status: 0.1.5, a beta.** The behaviour is fixed by the specification and covered by the tests described in [Development](#development), but the project has not yet run in production. The AWS stack has been applied to one development account; the Google Cloud and Azure stacks pass their offline Terraform tests only. The iOS and Android clients are tested on simulators and with unit tests, not yet on physical devices. Expect changes before 1.0. If Ayumi is useful to you, a star on [GitHub](https://github.com/shin-yahoojp/ayumi-cx) helps other teams find it.
+> **Status: 0.1.6, a beta.** The behaviour is fixed by the specification and covered by the tests described in [Development](#development), but the project has not yet run in production. The AWS stack has been applied to one development account; the Google Cloud and Azure stacks pass their offline Terraform tests only. The iOS and Android clients are tested on simulators and with unit tests, not yet on physical devices. Expect changes before 1.0. If Ayumi is useful to you, a star on [GitHub](https://github.com/shin-yahoojp/ayumi-cx) helps other teams find it.
 
 The normative specification is [SPEC.md](SPEC.md) ([日本語](SPEC.ja.md)). Where this README and the specification disagree, the specification wins.
 
@@ -19,6 +19,7 @@ The normative specification is [SPEC.md](SPEC.md) ([日本語](SPEC.ja.md)). Whe
 - [Deploying to a cloud](#deploying-to-a-cloud)
 - [Installing the clients](#installing-the-clients)
 - [Identity proof](#identity-proof)
+- [Push notifications](#push-notifications)
 - [Reaching people through your own channels](#reaching-people-through-your-own-channels)
 - [Migrating existing instrumentation](#migrating-existing-instrumentation)
 - [Rotation and recovery](#rotation-and-recovery)
@@ -49,20 +50,21 @@ Ayumi answers with three ideas:
 - **Segments and campaigns** — a rule language without regular expressions (glob matching instead), targeting, schedules, triggers (immediately, after a dwell time, on scroll, on an event), frequency caps, variants with a holdout, goals and attribution.
 - **Safe message content** — operator-written HTML and CSS pass a strict allow-list sanitizer and are rendered in an isolated surface (two shadow roots on the web, a locked-down web view in apps).
 - **Uploaded images** — PNG, JPEG, GIF and WebP files for messages, kept in a private store in your own cloud and served from the environment's own address; files with GPS location fields are refused.
-- **Works with your own delivery channels** — your backend asks which of its users belong to which segments and sends push notifications or e-mail through its own channels; Ayumi itself sends nothing out.
+- **Push notifications to your apps (optional)** — push campaigns to your own iOS and Android apps through Firebase Cloud Messaging, approved like campaigns and sent once by a private worker that reaches Google with its cloud identity and no key file; nothing is sent while you have not configured it.
+- **Works with your own delivery channels** — for e-mail, SMS and every other channel, your backend asks which of its users belong to which segments and sends through its own service; Ayumi sends nothing out for them.
 - **Change control** — roles and permissions, publishing approval, an audit log with a hash chain.
 - **Admin console** — a single-page application served from the same origin as the API.
 - **Four single-file clients** — Web (TypeScript), iOS (Swift), Android (Kotlin) and Flutter (Dart), sharing behavior through conformance vectors.
 - **CLI `ayumi-cx`** — `init` writes one environment's configuration and client files; `migrate` reads existing instrumentation and prepares its move to Ayumi.
 - **Terraform** — one self-contained module per cloud, one isolated stack per environment.
 
-Version 1 deliberately has no push notifications, e-mail or SMS, no outbound webhooks or exports to other services, no operator-supplied script in messages, and no cross-site identifiers (SPEC §1.5). [Reaching people through your own channels](#reaching-people-through-your-own-channels) shows how to use such channels next to Ayumi.
+Version 1 deliberately has no e-mail, SMS or web push, no outbound webhooks or exports to other services, no operator-supplied script in messages, and no cross-site identifiers (SPEC §1.5). Push notifications to apps are the one channel that leaves the account, only through Firebase Cloud Messaging and only while you configure it ([Push notifications](#push-notifications)). [Reaching people through your own channels](#reaching-people-through-your-own-channels) shows how to use other channels next to Ayumi.
 
 ## Principles and security
 
 In plain words:
 
-- **Your data stays in your account.** No component sends visitor or operator data anywhere outside your cloud account. The clients talk only to your Ayumi endpoint; the API talks only to your database and your secret store. No analytics beacons, no remote fonts, no update checks. The CLI makes no network requests.
+- **Your data stays in your account.** No component sends visitor or operator data anywhere outside your cloud account. The clients talk only to your Ayumi endpoint; the API talks only to your database and your secret store. No analytics beacons, no remote fonts, no update checks. The CLI makes no network requests. The two exceptions are yours to switch on: company sign-in talks to your identity provider, and push notifications let a private worker send the device token, the notification text and link, and an open token to Firebase Cloud Messaging (on AWS and Azure after exchanging its cloud identity at Google's token service) — never profile data.
 - **Less personal data in the first place.** Identifiers are pseudonymized, IP addresses and raw user-agent strings are never stored, URLs are cleaned of query parameters you have not allowed, and opt-out signals are honored. Profile properties that hold direct identifiers (e-mail, phone, name and the keys you add) are pseudonymized, and e-mail addresses and payment-card numbers found in text are redacted.
 - **Safe by default.** The safest setting is the default: the second factor is required for operators, publishing needs a second person's approval, and identity proofs are required. Weakening any of these needs an explicit setting.
 - **Operators.** Passwords are hashed with scrypt, the second factor is TOTP (time-based one-time codes) or passkeys (WebAuthn, verified without any third-party library) with single-use recovery codes, sessions are server-side, and every change is written to an audit log.
@@ -90,7 +92,7 @@ The full list of security and privacy requirements is in SPEC §16 and §17.
 | Component      | Location                                     | Role                                                                                                              |
 | -------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Core           | `packages/core`                              | Domain model, validation, rule engine, experiments, sanitizer, surfaces, pseudonymization, tokens, statistics.    |
-| API            | `packages/api`                               | HTTP API (Hono) with storage drivers for memory, SQLite, DynamoDB, Firestore and Cosmos DB.                       |
+| API            | `packages/api`                               | HTTP API (Hono) with storage drivers for memory, SQLite, DynamoDB, Firestore and Cosmos DB, and the push worker (a second entry point without a public address). |
 | Admin console  | `packages/admin`                             | Single-page application (React).                                                                                  |
 | CLI            | `packages/cli`                               | `ayumi-cx init` and `ayumi-cx migrate`.                                                                           |
 | Clients        | `packages/clients/{web,ios,android,flutter}` | Single-file clients and their shared conformance vectors.                                                         |
@@ -176,6 +178,7 @@ You need Terraform 1.11 or newer and credentials for the target account in your 
 5. Apply: `terraform -chdir=infra/<cloud> apply -var-file="$PWD/environments/<env>/<cloud>.tfvars"` (Google Cloud and Azure add `-var api_image_tag=<tag>`). With a custom domain, create the records of the `dns_records` output.
 6. Write the final client snippets: `node packages/cli/dist/index.js init --env <env> --public-url <the public_url output>`.
 7. Sign in at the `admin_url` output and enroll the second factor.
+8. Optional: push notifications, as described in [Push notifications](#push-notifications).
 
 **Upgrade:** repeat steps 1, 3, 4 and 5 with a new image tag.
 
@@ -323,9 +326,132 @@ export function identityProof(secretBase64, environment, userId, expiry, binding
 }
 ```
 
+## Push notifications
+
+Ayumi can send push notifications to your own iOS and Android apps through **Firebase Cloud Messaging (FCM)** (SPEC §7.12–§7.15). It is optional and off until you configure it. FCM delivers to iOS devices through APNs with the Apple key your app team registered in Firebase; Ayumi never handles that key, connects to no other push service and offers no web push.
+
+How it fits together:
+
+- **Registration.** Your app gets its token from its own Firebase SDK and hands it to Ayumi with `setPushToken`; the client sends it to `POST /v1/push/devices` with its client key. Ayumi stores the token encrypted, one per app installation, and forgets it 60 days after the app last registered it (the client registers again at least every 30 days).
+- **Push campaigns.** Operators write a title, a text and an optional link, choose platforms and segments, and send at once or at a time. A push campaign needs the same two-person approval as a campaign, and only the approved snapshot is sent. A device receives at most one message per push campaign and, by default, at most one push campaign every 24 hours (raise it per push campaign up to 20 in 168 hours). The text is plain, has no template variables, and is refused when it contains an e-mail address or a card number, because it travels through Google's and Apple's servers.
+- **Sending.** A private **push worker**, started every minute (every 5 minutes on Azure) by the cloud's own scheduler, sends in slices of 500 devices and never sends a slice twice, whatever is interrupted. It has no public address. It is the only component that talks to Google, and only to `fcm.googleapis.com`, plus `sts.googleapis.com` on AWS and Azure.
+- **No key file, ever.** The worker authenticates with its own cloud identity: its service account on Google Cloud, or Workload Identity Federation from its AWS role or Azure managed identity. Ayumi refuses to start with push configured while `GOOGLE_APPLICATION_CREDENTIALS` is set. In the Firebase project, the worker's identity gets one custom role with the single permission `cloudmessaging.messages.create`: it can send messages and do nothing else.
+- **Opens.** Each message carries a signed open token; `pushOpened` records it as a `push_open` event, counted once per profile, so the report shows opens and a segment can name people who opened a notification.
+
+### In the app
+
+Call `start` first, as usual. Then pass every token the Firebase SDK reports and every opened notification:
+
+```swift
+// iOS: in messaging(_:didReceiveRegistrationToken:)
+Ayumi.shared.setPushToken(fcmToken)
+// in userNotificationCenter(_:didReceive:withCompletionHandler:)
+if let url = Ayumi.shared.pushOpened(response.notification.request.content.userInfo) { open(url) }
+```
+
+```kotlin
+// Android: in onNewToken of your messaging service
+Ayumi.setPushToken(token)
+// in the launch activity's onCreate and onNewIntent
+Ayumi.pushOpened(intent.extras)?.let { openLink(it) }
+```
+
+```dart
+// Flutter: the token stream, getInitialMessage and the opened-app stream of your messaging plugin
+Ayumi.instance.setPushToken(token);
+final link = Ayumi.instance.pushOpened(message.data);
+```
+
+The client returns the link only when it passes your link rules and never opens it itself. When the person turns notifications off in your app, also delete the token with your Firebase SDK. `optOut()` makes the client ask Ayumi once to delete the registration. The console's Settings page shows the same snippets.
+
+### Setting it up
+
+The Firebase project usually belongs to the app team. Someone with `roles/iam.roleAdmin` and `resourcemanager.projectIamAdmin` on it runs the Google Cloud commands below; the Terraform modules never need rights there and never change anything in it.
+
+**1. In the Firebase project (every cloud):**
+
+```sh
+FIREBASE_PROJECT=<firebase project id>
+PROJECT_NUMBER=$(gcloud projects describe "$FIREBASE_PROJECT" --format='value(projectNumber)')
+gcloud services enable fcm.googleapis.com --project "$FIREBASE_PROJECT"
+gcloud iam roles create ayumiPushSender --project "$FIREBASE_PROJECT" \
+  --title "Ayumi push sender" --permissions cloudmessaging.messages.create --stage GA
+# recommended: forbid service-account keys in this project (or the whole organization)
+gcloud resource-manager org-policies enable-enforce iam.disableServiceAccountKeyCreation --project "$FIREBASE_PROJECT"
+```
+
+**2a. Google Cloud (one phase).** Run `init` with the project id and apply; then grant the role to the worker's service account, which the `push_worker_identity` output names:
+
+```sh
+node packages/cli/dist/index.js init --env prod --push-fcm-project "$FIREBASE_PROJECT"
+terraform -chdir=infra/gcp apply -var-file="$PWD/environments/prod/gcp.tfvars" -var api_image_tag=<tag>
+gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
+  --role "projects/$FIREBASE_PROJECT/roles/ayumiPushSender" --condition None \
+  --member "serviceAccount:<the push_worker_identity output>"
+```
+
+**2b. AWS (two phases).** Phase 1: `init` with the project id only and apply. This creates only the worker's role; push stays off and the `warnings` output says so. Then let Google trust exactly that role:
+
+```sh
+AWS_ACCOUNT=<12-digit account id>
+ROLE=<project>-<env>-push                       # the push_worker_identity output names it
+gcloud services enable iam.googleapis.com sts.googleapis.com --project "$FIREBASE_PROJECT"
+gcloud iam workload-identity-pools create ayumi --project "$FIREBASE_PROJECT" --location global \
+  --display-name "Ayumi"
+gcloud iam workload-identity-pools providers create-aws "ayumi-<env>" --project "$FIREBASE_PROJECT" \
+  --location global --workload-identity-pool ayumi --account-id "$AWS_ACCOUNT" \
+  --attribute-condition "attribute.aws_role == 'arn:aws:sts::$AWS_ACCOUNT:assumed-role/$ROLE'"
+gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
+  --role "projects/$FIREBASE_PROJECT/roles/ayumiPushSender" --condition None \
+  --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/attribute.aws_role/arn:aws:sts::$AWS_ACCOUNT:assumed-role/$ROLE"
+echo "//iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/providers/ayumi-<env>"
+```
+
+Phase 2: `init --env <env> --push-fcm-project "$FIREBASE_PROJECT" --push-wif-audience "<the printed audience>"` and apply again. The attribute condition admits only the worker role of this environment, so no other role of the account can federate, even with the audience string in hand. `init` prints these commands with every value it already knows while the audience is missing.
+
+**2c. Azure (two phases).** Phase 1: `init` with the project id (and the token audience, default `api://<project>-<env>-push`) and apply. This creates only the worker's managed identity. Then create the Entra application without any secret or certificate, and let Google trust exactly that identity:
+
+```sh
+TENANT_ID=$(az account show --query tenantId -o tsv)
+PRINCIPAL_ID=<the principal id in the push_worker_identity output>
+az ad app create --display-name "<project>-<env>-push" --identifier-uris "api://<project>-<env>-push"
+gcloud services enable iam.googleapis.com sts.googleapis.com --project "$FIREBASE_PROJECT"
+gcloud iam workload-identity-pools create ayumi --project "$FIREBASE_PROJECT" --location global --display-name "Ayumi"
+gcloud iam workload-identity-pools providers create-oidc "ayumi-<env>" --project "$FIREBASE_PROJECT" \
+  --location global --workload-identity-pool ayumi \
+  --issuer-uri "https://sts.windows.net/$TENANT_ID/" --allowed-audiences "api://<project>-<env>-push" \
+  --attribute-mapping "google.subject=assertion.sub" --attribute-condition "assertion.sub == '$PRINCIPAL_ID'"
+gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
+  --role "projects/$FIREBASE_PROJECT/roles/ayumiPushSender" --condition None \
+  --member "principal://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/subject/$PRINCIPAL_ID"
+```
+
+Phase 2: `init` with `--push-wif-audience` and `--push-azure-token-audience api://<project>-<env>-push`, then apply again.
+
+**Fallback on AWS and Azure: impersonating a service account.** By default the worker sends the federated access token from Google's token exchange straight to FCM. Whether FCM accepts a federated token directly has not been verified on a real account yet. If FCM refuses it (the send fails with *Google refused to send*), create a service account in the Firebase project **without any key**, grant it the `ayumiPushSender` role, allow the federated principal above to use it (`roles/iam.workloadIdentityUser` on that service account) and pass `--push-wif-service-account <id>@<project>.iam.gserviceaccount.com` to `init`. The worker then exchanges the federated token once more for a short-lived token of that account, which adds the host `iamcredentials.googleapis.com`.
+
+**Local.** On your own machine `init` sets `AYUMI_PUSH_CREDENTIALS=gcp` in `.env.local`; the worker uses your own application default credentials, accepted only of the types `authorized_user` and `external_account` (a service-account key is refused).
+
+**Limits** (edit them in `ayumi.json`): at most 200,000 registered devices (`maxDevices`, up to 1,000,000), at most 50,000 devices examined per day across all sends (`dailyLimit`, the spend ceiling of push; `0` pauses sending), the worker's interval (`tickMinutes`, 1 on AWS and Google Cloud, 5 on Azure) and 20 requests in flight (`concurrency`). With the defaults a 100,000-device audience takes about 10 minutes on AWS and Google Cloud and about 45 minutes on Azure; when an audience exceeds what is left of the day's limit, the send continues after local midnight.
+
+### Checking that it works
+
+1. The console's Settings page says that push notifications are available, names the Firebase project and shows when the sending worker last ran. If that time is more than two hours old, check the cloud's scheduled run.
+2. Open a draft push campaign and use **Test send**: enter the visitor id of one of your own devices (the device must have registered). It skips approval, reaches only that device, and is limited to 10 per operator per hour; the result appears in the editor marked as a test and never in the reports.
+3. For a full check, approve a push campaign to a segment that holds only your team's devices, for example by a profile property you set only on them.
+
+### When a send fails
+
+| Reason in the console | What to check |
+| --- | --- |
+| Google refused to send | The `ayumiPushSender` role is granted to the worker's identity on the Firebase project; on AWS and Azure, the provider's attribute condition names this environment's role or identity; otherwise use the fallback above. |
+| Google did not accept the notification | The text and the link; that `AYUMI_PUSH_FCM_PROJECT_ID` is the Firebase project of the apps. |
+| iOS devices could not be reached | The Apple key registered in Firebase. |
+| Not sent within 24 hours of the scheduled time | The worker did not run: the scheduled run in the cloud, the heartbeat on the Settings page, and whether push was switched off meanwhile. |
+
 ## Reaching people through your own channels
 
-Ayumi delivers messages inside your site and app, and nothing else: it has no push notifications, e-mail or SMS, and it never sends data out on its own. To reach people through such a channel, your backend **asks** Ayumi who belongs to a segment and then sends through the delivery service you already use (SPEC §12.5).
+Ayumi sends push notifications to your apps itself ([Push notifications](#push-notifications)). For every other channel — e-mail, SMS or a notification service of your own — it sends nothing out on its own: your backend **asks** Ayumi who belongs to a segment and then sends through the delivery service you already use (SPEC §12.5).
 
 1. In the admin console, create a segment (for example "has not been here for three days") and an API key with the scopes `segment:match` and `events:write`.
 2. On a schedule of your choice, send your users to Ayumi, up to 100 per request:
@@ -480,6 +606,57 @@ Arithmetic, 1 M column: 2,628,000 s × 0.5 vCPU × $0.000024; 2,628,000 s × 1 G
 - **What the spend ceilings (`SEC-37`) amount to:** compute is bounded by `max_instances` (10) replicas — at most $315.36 for vCPU and $78.84 for memory in a month of continuous load at 1024 MB. **Cosmos DB serverless has no operator-set ceiling**, and Log Analytics ingestion has none either. As a yardstick, every 100 requests per second sustained for a month (262.8 million requests) adds about $115.63 for Container Apps requests (289.08 million with the static files) and $3,894.70 for Cosmos DB request units under the assumptions above (plus $283.82 for Front Door requests with the edge). Without the edge, every display of an uploaded image is one more Container Apps request and one blob read; the stored images are bounded by `uploaded_image_total_mb`. Set a budget alert on the resource group.
 - **Could not be confirmed:** the price of a WAF policy attached to Front Door **Standard**. The Azure WAF page lists prices for Front Door (classic) and says WAF is included in Front Door Premium, but states nothing for Standard; check the [Azure pricing calculator](https://azure.microsoft.com/en-us/pricing/calculator/) before enabling `enable_waf`. Data transfer from the app to Front Door was not priced.
 - Sources: [Azure Retail Prices API](https://prices.azure.com/api/retail/prices) (filtered by service and `japaneast`), and the pages for [Container Apps](https://azure.microsoft.com/en-us/pricing/details/container-apps/), [Cosmos DB](https://azure.microsoft.com/en-us/pricing/details/cosmos-db/serverless/), [Front Door](https://azure.microsoft.com/en-us/pricing/details/frontdoor/), [Web Application Firewall](https://azure.microsoft.com/en-us/pricing/details/web-application-firewall/), [Azure Monitor](https://azure.microsoft.com/en-us/pricing/details/monitor/), [Key Vault](https://azure.microsoft.com/en-us/pricing/details/key-vault/), [Container Registry](https://azure.microsoft.com/en-us/pricing/details/container-registry/), [Bandwidth](https://azure.microsoft.com/en-us/pricing/details/bandwidth/).
+
+### Push notifications
+
+Push notifications are off unless you configure them, and nothing they create is charged while idle except the stored registrations in the existing database. FCM and Workload Identity Federation have no charge. The figures below come from the unit prices of the tables above and are **not measured**.
+
+**Assumptions:** 100,000 registered devices; 110,000 registration requests a month (each device refreshes once in 30 days, plus 10 % new or moved tokens); **3 sends a day to every device** (90 a month, the most expensive audience to examine); a 24-hour frequency window; the worker started every minute on AWS and Google Cloud (43,200 starts a month) and every 5 minutes on Azure (8,640). Per send: 100,000 device records read (about 60 MB), about 600 receipt reads, 200 campaign re-reads, 800 small writes and 200 daily-limit increments, about 500 seconds of worker time. A send to segments reads about 1.3 profiles more per device. Stored data: about 110 MB (device records and index 80 MB, receipts of the last 8 days 26 MB). **This traffic examines 300,000 devices a day, so it needs `dailyLimit` raised to at least 300,000; with the default of 50,000 the sends of the day stop at 50,000 devices and continue the next day** (see the ceiling below).
+
+| Item (AWS)                                  | Unit price                    | Sends to every device | Extra for sends to segments |
+| ------------------------------------------- | ----------------------------- | --------------------: | --------------------------: |
+| DynamoDB on-demand reads                    | $0.1425 / million RRU         |                 $0.24 |                      +$1.67 |
+| DynamoDB on-demand writes                   | $0.715 / million WRU          |                 $0.23 |                             |
+| DynamoDB storage, 0.11 GB                   | $0.285 / GB-month             |                 $0.03 |                             |
+| DynamoDB point-in-time recovery, 0.11 GB    | $0.228 / GB-month             |                 $0.03 |                             |
+| API Gateway (registrations)                 | $1.29 / million               |                 $0.14 |                             |
+| CloudFront HTTPS requests (registrations)   | $0.012 / 10,000               |                 $0.13 |                             |
+| Lambda requests (API and worker)            | $0.20 / million               |                 $0.03 |                             |
+| Lambda duration (arm64)                     | $0.0000133334 / GB-second     |                 $0.40 |                             |
+| **Total**                                   |                               |             **$1.23** |                  **+$1.67** |
+| **After the permanent free tiers**          |                               |         **about $0.77** |                  **+$1.67** |
+
+Arithmetic: reads 1.4 M RRU for the sends + 43,200 for idle starts + 220,000 for registrations = 1.66 M × $0.1425 / M; writes 180,000 + 140,000 WRU = 0.32 M × $0.715 / M; 0.11 GB × $0.285; 0.11 GB × $0.228; 0.11 M × $1.29 / M; 0.11 M ÷ 10,000 × $0.012; 0.153 M × $0.20 / M; (90 sends × 500 s × 0.5 GB + 43,200 starts × 0.05 GB-s + 110,000 × 0.05 s × 1 GB) = 30,160 GB-s × $0.0000133334. Segments: 11.7 M RRU × $0.1425 / M. Free tiers subtracted in the last row: Lambda 1 million requests and 400,000 GB-seconds a month, DynamoDB storage 25 GB-month. EventBridge Scheduler's 43,200 invocations are within its free 14 million a month.
+
+| Item (Google Cloud)                         | Unit price                    | Sends to every device | Extra for sends to segments |
+| ------------------------------------------- | ----------------------------- | --------------------: | --------------------------: |
+| Firestore document reads                    | $0.038 / 100,000              |                 $3.55 |                      +$4.45 |
+| Firestore document writes                   | $0.115 / 100,000              |                 $0.26 |                             |
+| Firestore stored data, 0.11 GiB             | $0.115 / GiB-month            |                 $0.01 |                             |
+| Firestore point-in-time recovery data       | $0.195 / GiB-month            |                 $0.02 |                             |
+| Cloud Run requests (API and worker)         | $0.40 / million               |                 $0.06 |                             |
+| Cloud Run CPU                               | $0.000024 / vCPU-second       |                 $0.86 |                             |
+| Cloud Run memory                            | $0.0000025 / GiB-second       |                 $0.09 |                             |
+| **Total**                                   |                               |             **$4.85** |                  **+$4.45** |
+| **After the permanent free tiers**          |                               |         **about $3.00** |                  **+$4.45** |
+
+Arithmetic: reads 9.09 M for the sends (303,000 a day) + 43,200 for idle starts + 222,000 for registrations = 9.355 M ÷ 100,000 × $0.038; writes 90,000 + 132,000 + 720 = 222,720 ÷ 100,000 × $0.115; 0.11 GiB × $0.115; 0.11 GiB × $0.195; 0.153 M × $0.40 / M; (90 × 500 s × 0.5 vCPU + 2,160 vCPU-s idle + 110,000 × 0.1 s × 1 vCPU) = 35,660 vCPU-s × $0.000024; 35,660 GiB-s × $0.0000025. Segments: 11.7 M reads ÷ 100,000 × $0.038. Free tiers subtracted in the last row: Firestore 50,000 reads (1.5 M a month), 20,000 writes and 20,000 deletes a day and 1 GiB of storage; Cloud Run 2 million requests, 180,000 vCPU-seconds and 360,000 GiB-seconds a month. The scheduler job is one of the three free Cloud Scheduler jobs. **The reads of the sends are what costs: 3 × 100,000 reads a day are six times Firestore's free 50,000.** Push stays within the free tiers up to about 13,000 devices with 3 sends a day, or about 40,000 with one.
+
+| Item (Azure)                                | Unit price                    | Sends to every device | Extra for sends to segments |
+| ------------------------------------------- | ----------------------------- | --------------------: | --------------------------: |
+| Cosmos DB serverless request units          | $0.285 / million RU           |                 $3.51 |                      +$3.33 |
+| Cosmos DB stored data, 0.11 GB              | $0.2825 / GB-month            |                 $0.03 |                             |
+| Container Apps job vCPU (0.25 vCPU)         | $0.000024 / vCPU-second       |                 $0.53 |                             |
+| Container Apps job memory (0.5 GiB)         | $0.000003 / GiB-second        |                 $0.13 |                             |
+| Container Apps requests (registrations)     | $0.40 / million               |                 $0.04 |                             |
+| **Total**                                   |                               |             **$4.24** |                  **+$3.33** |
+| **After the permanent free tiers**          |                               |         **about $3.54** |                  **+$3.33** |
+
+Arithmetic: 10.8 M RU for the sends + 26,000 for idle starts + 1.5 M for registrations = 12.33 M × $0.285 / M; 0.11 GB × $0.2825; (90 × 500 s + 8,640 starts × 5 s) × 0.25 vCPU = 22,050 vCPU-s × $0.000024; 44,100 GiB-s × $0.000003; 0.11 M × $0.40 / M. Segments: 11.7 M RU × $0.285 / M. Free tiers subtracted in the last row: Container Apps 180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests a month. Registrations reach the API replica that the main table already counts.
+
+- **The decision behind these figures:** push is allowed to cost a small amount for large audiences, because reading every registered device (and, for segments, the profiles) on every send is billed per read on all three clouds: DynamoDB on demand and Cosmos DB serverless have no free request tier, and Firestore's free reads cover about 13,000 devices at 3 sends a day. Storage and compute stay within the free tiers everywhere. The figures differ slightly from the design estimate (0.6 / 2.9 / 3.6 USD) because the CloudFront requests of registrations are included here.
+- **The spend ceiling of push is `dailyLimit`** (`AYUMI_PUSH_DAILY_LIMIT`, default 50,000 devices examined per day, `SEC-86`). At the default, Google Cloud's overrun above the free reads is at most about $0.10 a month for sends to every device and about $0.90 with segments; on AWS the reads of sends come to at most about 0.24 M read units a month (about $0.03, about $0.31 with segments), and on Azure to about 1.8 M RU a month (about $0.51, about $1.07 with segments). `maxDevices` (default 200,000) bounds the stored registrations. Raising `dailyLimit` for large audiences raises the ceiling in proportion.
+- **Charged while idle:** only the stored registrations and receipts in the existing database (about 110 MB at 100,000 devices) and, on AWS, their point-in-time recovery. The worker, its schedule and its identity cost nothing while idle; nothing of push is added to `always_billed`.
 
 ### Local
 

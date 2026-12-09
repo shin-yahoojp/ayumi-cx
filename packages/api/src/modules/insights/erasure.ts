@@ -115,6 +115,7 @@ async function eraseDeviceStep(deps: ModuleDeps, profileId: string, progress: Pr
     return
   }
   await deleteLinkOf(deps, device.visitorId, profileId)
+  await deps.repositories.push.removeDevice(device.visitorId)
   await deps.repositories.profiles.deleteDevice(userKey, device.visitorId)
   progress.state = { s: 'devices' }
 }
@@ -144,6 +145,9 @@ export async function eraseProfile(
     if (progress.state.s === 'devices') await eraseDeviceStep(deps, profileId, progress)
     else if (progress.state.s === 'own') await eraseOwnStep(deps, profileId, progress)
     else {
+      if (profileId.startsWith(VISITOR_PREFIX)) {
+        await deps.repositories.push.removeDevice(profileId.slice(VISITOR_PREFIX.length))
+      }
       await deleteProfileDocument(deps, profileId)
       return { done: true, state: progress.state, erased: progress.erased }
     }

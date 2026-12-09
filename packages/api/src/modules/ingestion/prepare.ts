@@ -28,8 +28,10 @@ export interface Preparer {
 
 const LOCATION_PROBE_ID = '00000000-0000-4000-8000-000000000000'
 
-export function createPreparer(deps: Pick<ModuleDeps, 'config' | 'secrets'>): Preparer {
+export function createPreparer(deps: Pick<ModuleDeps, 'config' | 'secrets' | 'repositories'>): Preparer {
   const { config, secrets } = deps
+  const pushCampaignExists = async (id: string): Promise<boolean> =>
+    (await deps.repositories.push.getCampaign(id)) !== null
 
   function input(origin: PrepareOrigin, events: readonly unknown[], now: number): PrepareEventsInput {
     return {
@@ -38,6 +40,7 @@ export function createPreparer(deps: Pick<ModuleDeps, 'config' | 'secrets'>): Pr
       now,
       keys: secrets.keys,
       tokenKeys: secrets.tokenKeys,
+      pushCampaignExists,
       identity: {
         verification: config.identityVerification,
         environment: config.env,

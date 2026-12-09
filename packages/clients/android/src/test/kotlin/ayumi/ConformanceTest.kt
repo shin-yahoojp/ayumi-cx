@@ -164,6 +164,53 @@ class ConformanceTest {
         }
     }
 
+    private fun plain(value: Json?): Any? =
+        when (value) {
+            null, Json.Null -> null
+            is Json.Bool -> value.value
+            is Json.Num -> value.value
+            is Json.Str -> value.value
+            is Json.Arr -> value.items.map { plain(it) }
+            is Json.Obj -> value.fields.mapValues { plain(it.value) }
+        }
+
+    @Test
+    fun push() {
+        val kinds = HashSet<String>()
+        run("push.json") { case ->
+            val kind = case.input["kind"]!!.string!!
+            kinds.add(kind)
+            when (kind) {
+                "token" -> assertEquals(case.name, case.expected, Json.Bool(AyumiRules.pushTokenValid(plain(case.input["value"]))))
+                "digest" -> assertEquals(case.name, case.expected.string, AyumiRules.pushTokenDigest(case.input["token"]!!.string!!))
+                "open" -> {
+                    val data = case.input["data"]!!.fieldsOrNull!!.mapValues { plain(it.value) }
+                    val schemes = (case.input["linkSchemes"] as Json.Arr).items.map { it.string!! }
+                    val allowHttp = case.input["allowHttpLinks"] == Json.Bool(true)
+                    val result = AyumiRules.pushOpenData(data, schemes, allowHttp)
+                    val actual = Json.obj("record" to Json.Bool(result.record), "link" to (result.link?.let { Json.Str(it) } ?: Json.Null))
+                    assertEquals(case.name, case.expected, actual)
+                }
+                "refresh" -> {
+                    val stored =
+                        case.input["stored"]?.fieldsOrNull?.let {
+                            AyumiPushRecord(it["digest"]!!.string!!, it["visitorId"]!!.string!!, it["atMs"]!!.number!!.toLong())
+                        }
+                    val result =
+                        AyumiRules.pushRefreshDue(
+                            stored,
+                            case.input["digest"]?.string,
+                            case.input["visitorId"]!!.string!!,
+                            case.input["nowMs"]!!.number!!.toLong(),
+                        )
+                    assertEquals(case.name, case.expected.string, result)
+                }
+                else -> throw AssertionError("unknown kind in ${case.name}")
+            }
+        }
+        assertEquals(setOf("token", "digest", "open", "refresh"), kinds)
+    }
+
     @Test
     fun bridgeMessages() {
         run("bridge-messages.json") { case ->

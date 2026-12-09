@@ -63,6 +63,28 @@ export function orderedClientKeys(keys: ClientKeys): Record<string, string> {
   return ordered
 }
 
+function pushTfvarsEntries(answers: Answers, tuning: Tuning): (readonly [string, HclValue])[] {
+  if (answers.pushFcmProject === null) return []
+  const federated: (readonly [string, HclValue])[] =
+    answers.cloud === 'aws' || answers.cloud === 'azure'
+      ? [
+          ['push_wif_audience', answers.pushWifAudience ?? ''],
+          ['push_wif_service_account', answers.pushWifServiceAccount ?? ''],
+        ]
+      : []
+  const azure: (readonly [string, HclValue])[] =
+    answers.cloud === 'azure' ? [['push_azure_token_audience', answers.pushAzureTokenAudience ?? '']] : []
+  return [
+    ['push_fcm_project_id', answers.pushFcmProject],
+    ...federated,
+    ...azure,
+    ['push_max_devices', tuning.pushMaxDevices],
+    ['push_daily_limit', tuning.pushDailyLimit],
+    ['push_tick_minutes', tuning.pushTickMinutes],
+    ['push_concurrency', tuning.pushConcurrency],
+  ]
+}
+
 export function tfvarsEntries(
   answers: Answers,
   tuning: Tuning,
@@ -115,6 +137,7 @@ export function tfvarsEntries(
   return [
     ...common,
     ...specific,
+    ...pushTfvarsEntries(answers, tuning),
     ['client_keys', orderedClientKeys(clientKeys)],
     ['secret_versions', secretVersions],
   ]
@@ -150,6 +173,18 @@ export interface EnvSecrets {
   readonly recoveryPasswordHash: string | null
   readonly oidcClientSecret: string | null
   readonly local: LocalSecrets | null
+}
+
+function localPushEntries(answers: Answers, tuning: Tuning): (readonly [string, string])[] {
+  if (answers.pushFcmProject === null) return []
+  return [
+    ['AYUMI_PUSH_FCM_PROJECT_ID', answers.pushFcmProject],
+    ['AYUMI_PUSH_CREDENTIALS', 'gcp'],
+    ['AYUMI_PUSH_MAX_DEVICES', String(tuning.pushMaxDevices)],
+    ['AYUMI_PUSH_DAILY_LIMIT', String(tuning.pushDailyLimit)],
+    ['AYUMI_PUSH_TICK_MINUTES', String(tuning.pushTickMinutes)],
+    ['AYUMI_PUSH_CONCURRENCY', String(tuning.pushConcurrency)],
+  ]
 }
 
 export function localEnvEntries(
@@ -218,6 +253,7 @@ export function localEnvEntries(
     ['AYUMI_URL_PATH_REDACT', listValue(tuning.urlPathRedact)],
     ['AYUMI_ASSET_ORIGINS', listValue(answers.assetOrigins)],
     ['AYUMI_LINK_SCHEMES', listValue(answers.linkSchemes)],
+    ...localPushEntries(answers, tuning),
   ]
 }
 

@@ -291,6 +291,31 @@ export function checkOidcClientSecret(text: string): Checked<string> {
   return OIDC_CLIENT_SECRET_PATTERN.test(text) ? ok(text) : fail('oidc_client_secret')
 }
 
+const MAX_PUSH_UNITS = 255
+const WIF_AUDIENCE_PATTERN =
+  /^\/\/iam\.googleapis\.com\/projects\/[0-9]{1,20}\/locations\/global\/workloadIdentityPools\/[a-z0-9-]{4,32}\/providers\/[a-z0-9-]{4,32}$/
+const WIF_SERVICE_ACCOUNT_PATTERN =
+  /^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$/
+const TOKEN_AUDIENCE_PATTERN = /^api:\/\/[A-Za-z0-9][A-Za-z0-9._~/-]*$/
+
+export function checkFcmProject(text: string): Checked<string> {
+  return GCP_PROJECT_PATTERN.test(text) ? ok(text) : fail('fcm_project')
+}
+
+export function checkWifAudience(text: string): Checked<string> {
+  return text.length <= MAX_PUSH_UNITS && WIF_AUDIENCE_PATTERN.test(text) ? ok(text) : fail('wif_audience')
+}
+
+export function checkWifServiceAccount(text: string): Checked<string> {
+  return WIF_SERVICE_ACCOUNT_PATTERN.test(text) ? ok(text) : fail('wif_service_account')
+}
+
+export function checkTokenAudience(text: string): Checked<string> {
+  return text.length <= MAX_PUSH_UNITS && TOKEN_AUDIENCE_PATTERN.test(text)
+    ? ok(text)
+    : fail('azure_token_audience')
+}
+
 export function checkDomainList(text: string): Checked<string[]> {
   const entries = splitList(text)
   if (entries === null || entries.length > MAX_ALLOWED_DOMAINS) return fail('list_too_long')

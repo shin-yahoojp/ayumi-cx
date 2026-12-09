@@ -97,7 +97,9 @@ export function ShellLayout({
   const [drawerPath, setDrawerPath] = useState<string | null>(null)
   const full = status === 'full'
   const bare = !full && status !== 'loading' && status !== 'error'
-  const items = full ? navigation.filter((item) => can(item.permission)) : []
+  const items = full
+    ? navigation.filter((item) => can(item.permission) && (item.requiresPush !== true || meta?.push === 'on'))
+    : []
   const notices = standingNotices(meta, session)
   const drawer = viewport === 'narrow'
   const forced = EDITOR_PATH.test(pathname) || viewport !== 'wide'

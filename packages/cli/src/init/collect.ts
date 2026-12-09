@@ -12,6 +12,7 @@ import {
   defaultApproval,
   defaultEdge,
   defaultMfa,
+  defaultPushTokenAudience,
   defaultRegion,
   hasAppClient,
   suggestKind,
@@ -37,6 +38,7 @@ import {
   checkDomain,
   checkEmail,
   checkEnv,
+  checkFcmProject,
   checkGcpProject,
   checkIdentityVerification,
   checkKind,
@@ -50,6 +52,9 @@ import {
   checkRegion,
   checkSubscription,
   checkTimezone,
+  checkTokenAudience,
+  checkWifAudience,
+  checkWifServiceAccount,
   localRelaxed,
 } from './validate.js'
 import type { Checked } from './validate.js'
@@ -83,6 +88,10 @@ export const INIT_FLAGS: FlagSpec = {
   '--oidc-allowed-domains': 'string',
   '--oidc-client-secret-stdin': 'boolean',
   '--password-sign-in': 'string',
+  '--push-fcm-project': 'string',
+  '--push-wif-audience': 'string',
+  '--push-wif-service-account': 'string',
+  '--push-azure-token-audience': 'string',
   '--out': 'string',
   '--rotate-client-keys': 'boolean',
   '--reset-admin': 'boolean',
@@ -633,6 +642,107 @@ async function collectSingleSignOn(context: CollectContext, cloud: Cloud): Promi
   return { oidcIssuer: issuer, oidcClientId: clientId, oidcAllowedDomains: domains, passwordSignIn }
 }
 
+interface PushAnswers {
+  readonly pushFcmProject: string | null
+  readonly pushWifAudience: string | null
+  readonly pushWifServiceAccount: string | null
+  readonly pushAzureTokenAudience: string | null
+}
+
+const NO_PUSH: PushAnswers = {
+  pushFcmProject: null,
+  pushWifAudience: null,
+  pushWifServiceAccount: null,
+  pushAzureTokenAudience: null,
+}
+
+const PUSH_DETAIL_FLAGS = ['--push-wif-audience', '--push-wif-service-account', '--push-azure-token-audience']
+
+interface PushTarget {
+  readonly cloud: Cloud
+  readonly env: string
+  readonly project: string
+  readonly clients: readonly Client[]
+}
+
+function rejectPushFlags(context: CollectContext, cloud: Cloud): void {
+  if (cloud !== 'aws' && cloud !== 'azure') {
+    rejectFlag(context, '--push-wif-audience', 'aws, azure')
+    rejectFlag(context, '--push-wif-service-account', 'aws, azure')
+  }
+  if (cloud !== 'azure') rejectFlag(context, '--push-azure-token-audience', 'azure')
+}
+
+async function collectPushProject(context: CollectContext, apps: boolean): Promise<string | null> {
+  const m = context.messages
+  const check = optionalText(checkFcmProject)
+  if (!apps) {
+    const flagged = fromFlag(context, '--push-fcm-project', check)
+    if (flagged !== undefined && flagged !== null) throw new InputError(m.pushNeedsAppClient)
+    return null
+  }
+  return resolve<string | null>(context, {
+    flag: '--push-fcm-project',
+    check,
+    storedValue: context.stored === null ? undefined : context.stored.answers.pushFcmProject,
+    fallback: null,
+    ask: async (initial) => {
+      const wanted = await context.io.prompts.confirm({
+        message: m.promptPush,
+        initialValue: initial !== null,
+      })
+      if (!wanted) return null
+      return askText(context, m.promptPushProject, checkFcmProject, initial ?? '')
+    },
+  })
+}
+
+async function collectPushAudience(context: CollectContext): Promise<string | null> {
+  const m = context.messages
+  const stored = context.stored?.answers
+  const check = optionalText(checkWifAudience)
+  return resolve<string | null>(context, {
+    flag: '--push-wif-audience',
+    check,
+    storedValue: stored === undefined || stored.pushFcmProject === null ? undefined : stored.pushWifAudience,
+    fallback: null,
+    ask: (initial) =>
+      askText(context, `${m.promptPushAudience} (${m.pushAudienceHint})`, check, initial ?? ''),
+  })
+}
+
+async function collectPush(context: CollectContext, target: PushTarget): Promise<PushAnswers> {
+  const m = context.messages
+  const stored = context.stored?.answers
+  rejectPushFlags(context, target.cloud)
+  const pushFcmProject = await collectPushProject(context, hasAppClient(target.clients))
+  if (pushFcmProject === null) {
+    const detailed = PUSH_DETAIL_FLAGS.some((flag) => (context.strings.get(flag)?.trim() ?? '') !== '')
+    if (detailed) throw new InputError(m.pushNeedsProject)
+    return NO_PUSH
+  }
+  if (target.cloud !== 'aws' && target.cloud !== 'azure') return { ...NO_PUSH, pushFcmProject }
+  const pushWifAudience = await collectPushAudience(context)
+  const pushWifServiceAccount = await resolve<string | null>(context, {
+    flag: '--push-wif-service-account',
+    check: optionalText(checkWifServiceAccount),
+    storedValue: stored?.pushWifServiceAccount ?? undefined,
+    fallback: null,
+    ask: null,
+  })
+  const pushAzureTokenAudience =
+    target.cloud === 'azure'
+      ? await resolve<string>(context, {
+          flag: '--push-azure-token-audience',
+          check: checkTokenAudience,
+          storedValue: stored?.pushAzureTokenAudience ?? undefined,
+          fallback: defaultPushTokenAudience(target.project, target.env),
+          ask: (initial) => askText(context, m.promptPushTokenAudience, checkTokenAudience, initial ?? ''),
+        })
+      : null
+  return { pushFcmProject, pushWifAudience, pushWifServiceAccount, pushAzureTokenAudience }
+}
+
 export async function collectAnswers(context: CollectContext, env: string): Promise<Answers> {
   const basics = await collectCloudBasics(context, env)
   const localUrl = await collectLocalPublicUrl(context, basics.cloud)
@@ -648,6 +758,7 @@ export async function collectAnswers(context: CollectContext, env: string): Prom
   recheckOrigins(context, basics.cloud, publicUrl, clients.allowedOrigins, '--allowed-origins')
   recheckOrigins(context, basics.cloud, publicUrl, clients.assetOrigins, '--asset-origins')
   const singleSignOn = await collectSingleSignOn(context, basics.cloud)
+  const push = await collectPush(context, { ...basics, env, clients: clients.clients })
   return {
     ...basics,
     env,
@@ -661,5 +772,6 @@ export async function collectAnswers(context: CollectContext, env: string): Prom
     publicUrl,
     recoveryOwnerEmail: context.stored?.answers.recoveryOwnerEmail ?? null,
     ...singleSignOn,
+    ...push,
   }
 }

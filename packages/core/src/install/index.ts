@@ -9,3 +9,4 @@ export {
   escapeSwiftString,
   installationSnippet,
 } from './snippets.js'
+export { pushSnippet } from './push-snippet.js'

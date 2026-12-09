@@ -27,6 +27,7 @@ export function makeMeta(overrides: Partial<MetaResponse> = {}): MetaResponse {
     approval: 'required',
     singleSignOn: 'off',
     passwordSignIn: 'on',
+    push: 'off',
     ...overrides,
   })
 }

@@ -20,7 +20,7 @@ final class ConformanceTests: XCTestCase {
 
     static let files = [
         "validation", "trigger-conditions", "timestamps", "backoff", "transport", "sessions", "gate", "links",
-        "bridge-messages", "url-hygiene",
+        "bridge-messages", "url-hygiene", "push",
     ]
 
     func load(_ file: String) throws -> [Vector] {
@@ -198,6 +198,59 @@ final class ConformanceTests: XCTestCase {
                 url, linkSchemes: schemes.compactMap(\.string), allowHttpLinks: allowHttp)
             XCTAssertEqual(.bool(result), vector.expected, vector.name)
         }
+    }
+
+    static func plain(_ value: AyumiJSON) -> Any {
+        switch value {
+        case .null: return NSNull()
+        case .bool(let flag): return flag
+        case .number(let number): return number
+        case .string(let text): return text
+        case .array(let items): return items.map(plain)
+        case .object(let map): return map.mapValues(plain)
+        }
+    }
+
+    func testPush() throws {
+        var kinds: Set<String> = []
+        try run("push") { vector in
+            let kind = try XCTUnwrap(vector.input["kind"]?.string)
+            kinds.insert(kind)
+            switch kind {
+            case "token":
+                let value = vector.input["value"].map(Self.plain)
+                XCTAssertEqual(.bool(AyumiRules.pushTokenValid(value)), vector.expected, vector.name)
+            case "digest":
+                let token = try XCTUnwrap(vector.input["token"]?.string)
+                XCTAssertEqual(.string(AyumiRules.pushTokenDigest(token)), vector.expected, vector.name)
+            case "open":
+                let data = try XCTUnwrap(vector.input["data"]?.objectValue).mapValues(Self.plain)
+                guard case .array(let schemes)? = vector.input["linkSchemes"],
+                    case .bool(let allowHttp)? = vector.input["allowHttpLinks"]
+                else { return XCTFail(vector.name) }
+                let result = AyumiRules.pushOpenData(
+                    data, linkSchemes: schemes.compactMap(\.string), allowHttpLinks: allowHttp)
+                let expected = AyumiJSON.object([
+                    "record": .bool(result.record), "link": result.link.map { .string($0) } ?? .null,
+                ])
+                XCTAssertEqual(expected, vector.expected, vector.name)
+            case "refresh":
+                var stored: AyumiPushRecord?
+                if let map = vector.input["stored"]?.objectValue {
+                    stored = AyumiPushRecord(
+                        digest: try XCTUnwrap(map["digest"]?.string), visitorId: try XCTUnwrap(map["visitorId"]?.string),
+                        atMs: Int64(try XCTUnwrap(map["atMs"]?.number)))
+                }
+                let result = AyumiRules.pushRefreshDue(
+                    stored: stored, digest: vector.input["digest"]?.string,
+                    visitorId: try XCTUnwrap(vector.input["visitorId"]?.string),
+                    nowMs: Int64(try XCTUnwrap(vector.input["nowMs"]?.number)))
+                XCTAssertEqual(.string(result), vector.expected, vector.name)
+            default:
+                XCTFail("unknown kind in \(vector.name)")
+            }
+        }
+        XCTAssertEqual(kinds, ["token", "digest", "open", "refresh"])
     }
 
     func testBridgeMessages() throws {

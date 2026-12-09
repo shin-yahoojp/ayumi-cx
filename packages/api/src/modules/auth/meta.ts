@@ -16,6 +16,7 @@ export function metaRoutes(runtime: AuthRuntime): RouteDefinition[] {
     approval: config.publishApproval,
     singleSignOn: config.oidc === null ? 'off' : 'on',
     passwordSignIn: config.passwordSignIn ? 'on' : 'off',
+    push: config.push === null ? 'off' : 'on',
   })
   return [
     {

@@ -44,6 +44,7 @@ function settings() {
       integrity: `sha384-${'A'.repeat(64)}`,
       aliasUrl: 'https://measure.example.com/client/ayumi.js',
     },
+    push: { configured: false, tickMinutes: 1, dailyLimit: 50000, maxDevices: 200000 },
   }
 }
 

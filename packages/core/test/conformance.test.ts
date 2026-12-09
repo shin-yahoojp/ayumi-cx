@@ -8,6 +8,10 @@ import {
   evaluateTriggerConditions,
   formatTimestamp,
   parseTimestamp,
+  pushOpenData,
+  pushRefreshDue,
+  pushTokenDigest,
+  pushTokenValid,
   truncateTitle,
   validateBridgeMessage,
   validateEventName,
@@ -24,6 +28,7 @@ const CORE_FILES = [
   'url-hygiene.json',
   'trigger-conditions.json',
   'bridge-messages.json',
+  'push.json',
 ] as const
 type CoreFile = (typeof CORE_FILES)[number]
 
@@ -36,7 +41,7 @@ interface Vector {
   expected: unknown
 }
 
-type Check = (vector: Vector) => void
+type Check = (vector: Vector) => void | Promise<void>
 
 function load(file: CoreFile): Vector[] {
   return JSON.parse(readFileSync(new URL(file, DIRECTORY), 'utf8')) as Vector[]
@@ -75,6 +80,32 @@ const URL_CHECKS: Readonly<Record<string, Check>> = {
   },
 }
 
+const PUSH_CHECKS: Readonly<Record<string, Check>> = {
+  token: ({ input, expected }) => {
+    expect(pushTokenValid(input.value)).toBe(expected)
+  },
+  digest: async ({ input, expected }) => {
+    expect(await pushTokenDigest(input.token as string)).toBe(expected)
+  },
+  open: ({ input, expected }) => {
+    const policy = {
+      linkSchemes: input.linkSchemes as string[],
+      allowHttpLinks: input.allowHttpLinks as boolean,
+    }
+    expect(pushOpenData(input.data as Record<string, unknown>, policy)).toEqual(expected)
+  },
+  refresh: ({ input, expected }) => {
+    const stored = input.stored as Parameters<typeof pushRefreshDue>[0]
+    const due = pushRefreshDue(
+      stored,
+      input.digest as string | null,
+      input.visitorId as string,
+      input.nowMs as number,
+    )
+    expect(due).toBe(expected)
+  },
+}
+
 function byKind(checks: Readonly<Record<string, Check>>): (vector: Vector) => Check | undefined {
   return (vector) => {
     const kind = vector.input.kind
@@ -95,6 +126,7 @@ const SELECTORS: Readonly<Record<CoreFile, (vector: Vector) => Check | undefined
     const properties = vector.input.properties as Record<string, unknown>
     expect(evaluateTriggerConditions(conditions, properties)).toBe(vector.expected)
   },
+  'push.json': byKind(PUSH_CHECKS),
   'bridge-messages.json': () => (vector) => {
     const message = validateBridgeMessage(vector.input.json as string, vector.input.linkCount as number)
     expect(message).toEqual(vector.expected)
@@ -111,7 +143,7 @@ function cases(file: CoreFile): [string, number, Vector][] {
 }
 
 describe('the shared conformance vectors', () => {
-  it('are the ten files this test knows about', () => {
+  it('are the eleven files this test knows about', () => {
     const files = readdirSync(DIRECTORY).filter((name) => name.endsWith('.json'))
     expect(files.sort()).toEqual([...CORE_FILES, ...CLIENT_ONLY_FILES].sort())
   })
@@ -123,10 +155,10 @@ describe('the shared conformance vectors', () => {
   })
 
   describe.each(CORE_FILES)('%s', (file) => {
-    it.each(cases(file))('%s', (_name, index, vector) => {
+    it.each(cases(file))('%s', async (_name, index, vector) => {
       const check = SELECTORS[file](vector)
       expect(check, 'no check of Core covers this entry').toBeDefined()
-      check?.(vector)
+      await check?.(vector)
       consumed.get(file)?.add(index)
     })
   })

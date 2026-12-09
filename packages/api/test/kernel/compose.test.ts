@@ -12,6 +12,7 @@ import { createCampaignsModule } from '../../src/modules/campaigns/index.js'
 import { MODULE_FACTORIES, createModules } from '../../src/modules/index.js'
 import { createIngestionModule } from '../../src/modules/ingestion/index.js'
 import { createInsightsModule } from '../../src/modules/insights/index.js'
+import { createPushModule } from '../../src/modules/push/index.js'
 import {
   createFakeClock,
   createInstrumentedStore,
@@ -52,16 +53,23 @@ describe('openStore', () => {
 })
 
 describe('modules', () => {
-  it('lists the four module factories in a fixed order and each module registers its routes', async () => {
+  it('lists the five module factories in a fixed order and each module registers its routes', async () => {
     const test = await createTestApplication()
     expect(MODULE_FACTORIES).toEqual([
       createIngestionModule,
       createAuthModule,
       createCampaignsModule,
       createInsightsModule,
+      createPushModule,
     ])
     const modules = createModules(test.deps)
-    expect(modules.map((module) => module.name)).toEqual(['ingestion', 'auth', 'campaigns', 'insights'])
+    expect(modules.map((module) => module.name)).toEqual([
+      'ingestion',
+      'auth',
+      'campaigns',
+      'insights',
+      'push',
+    ])
     for (const module of modules) expect(module.routes.length).toBeGreaterThan(0)
     expect((await test.request('/v1/health')).status).toBe(200)
     expect((await test.request('/v1/admin/meta')).status).toBe(200)

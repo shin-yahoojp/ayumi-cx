@@ -85,29 +85,32 @@ describe.each(['hooks', 'hooks-min'] as const)(
       expect(Math.abs(delay - (expected as { delayMs: number }).delayMs)).toBeLessThanOrEqual(1)
     })
 
-    it.each(vectors('transport'))('transport: $name', ({ input, expected }) => {
-      if (input.kind === 'status') {
-        expect(['retry', 'remove', 'drop'][hooks.classify(input.status as number)]).toBe(expected)
-      } else if (input.kind === 'overflow') {
-        const queue = (input.queue as string[]).map((type, index) => [
-          'visitor-0000000000',
-          { id: `e${index}`, type },
-        ])
-        expect(hooks.victim(queue)).toBe(expected)
-      } else {
-        const queue = (input.queue as Json[]).map((entry, index) => [
-          entry.visitorId,
-          {
-            id: `e${index}`,
-            timestamp: new Date(entry.createdAtMs as number).toISOString(),
-            bytes: entry.bytes,
-          },
-        ])
-        const [alive, take] = hooks.plan(queue, input.nowMs as number, (event) => event.bytes as number)
-        const expired = queue.flatMap((entry, index) => (alive.includes(entry) ? [] : [index]))
-        expect({ expired, take }).toEqual(expected)
-      }
-    })
+    it.each(vectors('transport').filter((vector) => vector.scope !== 'apps'))(
+      'transport: $name',
+      ({ input, expected }) => {
+        if (input.kind === 'status') {
+          expect(['retry', 'remove', 'drop'][hooks.classify(input.status as number)]).toBe(expected)
+        } else if (input.kind === 'overflow') {
+          const queue = (input.queue as string[]).map((type, index) => [
+            'visitor-0000000000',
+            { id: `e${index}`, type },
+          ])
+          expect(hooks.victim(queue)).toBe(expected)
+        } else {
+          const queue = (input.queue as Json[]).map((entry, index) => [
+            entry.visitorId,
+            {
+              id: `e${index}`,
+              timestamp: new Date(entry.createdAtMs as number).toISOString(),
+              bytes: entry.bytes,
+            },
+          ])
+          const [alive, take] = hooks.plan(queue, input.nowMs as number, (event) => event.bytes as number)
+          const expired = queue.flatMap((entry, index) => (alive.includes(entry) ? [] : [index]))
+          expect({ expired, take }).toEqual(expected)
+        }
+      },
+    )
 
     it.each(vectors('sessions'))('sessions: $name', ({ input, expected }) => {
       expect(

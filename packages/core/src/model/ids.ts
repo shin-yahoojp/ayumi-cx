@@ -18,6 +18,8 @@ export const ID_PREFIXES = {
   operatorSession: 'ses',
   auditEntry: 'aud',
   passkey: 'pk',
+  pushCampaign: 'psh',
+  pushTest: 'tst',
 } as const
 export type IdPrefix = (typeof ID_PREFIXES)[keyof typeof ID_PREFIXES]
 

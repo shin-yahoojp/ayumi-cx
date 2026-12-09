@@ -9,6 +9,7 @@ import { answerEverythingWithNotFound, endpointOf, isAllowed } from './endpoints
 
 const CAMPAIGN_ID = 'cmp_01j9k2m3n4p5q6r7s8t9v0w1a1'
 const SEGMENT_ID = 'seg_01j9k2m3n4p5q6r7s8t9v0w1c1'
+const PUSH_ID = 'psh_01j9k2m3n4p5q6r7s8t9v0w1d1'
 
 interface RouteExpectation {
   sample: string
@@ -49,6 +50,8 @@ const EXPECTED: Readonly<Record<string, RouteExpectation>> = {
     endpoints: ['GET /campaigns/:id'],
     reachedBy: 'link',
   },
+  push: { sample: '/push', endpoints: ['GET /push-campaigns'], reachedBy: 'navigation' },
+  'push/:id': { sample: `/push/${PUSH_ID}`, endpoints: ['GET /push-campaigns/:id'], reachedBy: 'link' },
   account: { sample: '/account', endpoints: ['GET /auth/sessions', 'GET /auth/passkeys'], reachedBy: 'link' },
   redeem: { sample: '/redeem', endpoints: [], reachedBy: 'link' },
   team: { sample: '/team', endpoints: ['GET /operators'], reachedBy: 'navigation' },

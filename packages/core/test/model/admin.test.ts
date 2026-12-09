@@ -102,6 +102,7 @@ describe('meta and authentication', () => {
       approval: 'off',
       singleSignOn: 'on',
       passwordSignIn: 'off',
+      push: 'on',
     }
     rejectsUnknownKey(admin.metaResponseSchema, meta)
     for (const key of Object.keys(meta)) rejects(admin.metaResponseSchema, without(meta, key))
@@ -891,6 +892,14 @@ describe('settings, export and import', () => {
       url: 'https://ayumi.example.com/ayumi-1.2.0.js',
       integrity: `sha384-${'A'.repeat(64)}`,
       aliasUrl: 'https://ayumi.example.com/ayumi.js',
+    },
+    push: {
+      configured: true,
+      projectId: 'example-project',
+      credentials: 'aws',
+      tickMinutes: 1,
+      dailyLimit: 50_000,
+      maxDevices: 200_000,
     },
   }
 

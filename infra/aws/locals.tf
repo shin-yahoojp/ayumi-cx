@@ -22,6 +22,11 @@ locals {
     headers_files   = "${local.name_prefix}-headers-client"
     headers_uploads = "${local.name_prefix}-headers-uploads"
     origin_api      = "${local.name_prefix}-api-origin"
+    push_function   = "${local.name_prefix}-push"
+    push_role       = "${local.name_prefix}-push"
+    push_log_group  = "/aws/lambda/${local.name_prefix}-push"
+    push_scheduler  = "${local.name_prefix}-push-tick"
+    push_schedule   = "${local.name_prefix}-push"
   }
 
   tags = merge(var.labels, {
@@ -55,6 +60,8 @@ locals {
   has_custom_domain   = var.custom_domain != ""
   waf_enabled         = var.waf_policy_id != "" || (var.enable_waf != null ? var.enable_waf : var.env_kind == "production")
   waf_owned           = local.waf_enabled && var.waf_policy_id == ""
+  has_push_identity   = var.push_fcm_project_id != ""
+  has_push            = local.has_push_identity && var.push_wif_audience != ""
 
   # The API reads every name in one GetParameters call, which IAM refuses as a whole when one name is not allowed, so the optional parameters are allowed even when they do not exist.
   secret_parameter_arns = [
@@ -134,7 +141,32 @@ locals {
       AYUMI_OIDC_CLIENT_ID       = var.oidc_client_id
       AYUMI_OIDC_ALLOWED_DOMAINS = join(",", var.oidc_allowed_domains)
     } : {},
+    local.has_push ? local.push_environment : {},
   )
+
+  push_environment = merge(
+    {
+      AYUMI_PUSH_FCM_PROJECT_ID = var.push_fcm_project_id
+      AYUMI_PUSH_CREDENTIALS    = "aws"
+      AYUMI_PUSH_WIF_AUDIENCE   = var.push_wif_audience
+      AYUMI_PUSH_MAX_DEVICES    = tostring(var.push_max_devices)
+      AYUMI_PUSH_DAILY_LIMIT    = tostring(var.push_daily_limit)
+      AYUMI_PUSH_TICK_MINUTES   = tostring(var.push_tick_minutes)
+      AYUMI_PUSH_CONCURRENCY    = tostring(var.push_concurrency)
+    },
+    var.push_wif_service_account == "" ? {} : { AYUMI_PUSH_WIF_SERVICE_ACCOUNT = var.push_wif_service_account },
+  )
+
+  push_worker_environment = { for name, value in local.api_environment : name => value if name != "AYUMI_WEB_MANIFEST" }
+  push_zip_path           = "${path.module}/.build/push.zip"
+  push_timeout_seconds    = 120
+  push_memory_mb          = 512
+  push_tick_input         = jsonencode({ ayumi = "push-tick" })
+  push_schedule           = var.push_tick_minutes == 1 ? "rate(1 minute)" : "rate(${var.push_tick_minutes} minutes)"
+  push_role_session_arn   = "arn:aws:sts::${data.aws_caller_identity.current.account_id}:assumed-role/${local.names.push_role}"
+  push_project_number     = var.push_wif_audience == "" ? "<project-number>" : regex("/projects/([0-9]+)/", var.push_wif_audience)[0]
+  push_pool               = var.push_wif_audience == "" ? "<pool>" : regex("/workloadIdentityPools/([a-z0-9-]+)/", var.push_wif_audience)[0]
+  push_google_member      = "principalSet://iam.googleapis.com/projects/${local.push_project_number}/locations/global/workloadIdentityPools/${local.push_pool}/attribute.aws_role/${local.push_role_session_arn}"
 
   manifest          = jsondecode(file("${var.static_dir}/ayumi-manifest.json"))
   manifest_current  = try(local.manifest.files[local.manifest.current], null)

@@ -17,6 +17,9 @@ export interface DerivedKeys {
   readonly handle: CryptoKey
   readonly meta: CryptoKey
   readonly sso: CryptoKey
+  readonly pushField: CryptoKey
+  readonly pushIndex: CryptoKey
+  readonly pushReceipt: CryptoKey
 }
 
 export type KeyPurpose =
@@ -31,6 +34,9 @@ export type KeyPurpose =
   | 'handle'
   | 'meta'
   | 'sso'
+  | 'push-field'
+  | 'push-index'
+  | 'push-receipt'
   | 'token'
 
 export function isEnvironmentName(environment: unknown): environment is string {
@@ -69,7 +75,27 @@ export async function deriveKeys(masterSecret: string, environment: string): Pro
       hmac('meta'),
       hmac('sso'),
     ])
-  return { user, property, assign, field, csrf, throttle, audit, auditTarget, handle, meta, sso }
+  const [pushField, pushIndex, pushReceipt] = await Promise.all([
+    aes('push-field'),
+    hmac('push-index'),
+    hmac('push-receipt'),
+  ])
+  return {
+    user,
+    property,
+    assign,
+    field,
+    csrf,
+    throttle,
+    audit,
+    auditTarget,
+    handle,
+    meta,
+    sso,
+    pushField,
+    pushIndex,
+    pushReceipt,
+  }
 }
 
 export async function deriveTokenKey(tokenSecret: string, environment: string): Promise<CryptoKey> {

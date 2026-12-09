@@ -59,6 +59,7 @@ const meta = {
   approval: 'required',
   singleSignOn: 'off',
   passwordSignIn: 'on',
+  push: 'off',
 }
 
 describe('createApiClient', () => {

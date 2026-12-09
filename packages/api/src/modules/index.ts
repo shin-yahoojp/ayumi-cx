@@ -4,6 +4,7 @@ import { createCampaignsModule } from './campaigns/index.js'
 import type { ModuleDeps } from './deps.js'
 import { createIngestionModule } from './ingestion/index.js'
 import { createInsightsModule } from './insights/index.js'
+import { createPushModule } from './push/index.js'
 
 export type ModuleFactory = (deps: ModuleDeps) => ApiModule
 
@@ -12,6 +13,7 @@ export const MODULE_FACTORIES: readonly ModuleFactory[] = Object.freeze([
   createAuthModule,
   createCampaignsModule,
   createInsightsModule,
+  createPushModule,
 ])
 
 export function createModules(deps: ModuleDeps): ApiModule[] {

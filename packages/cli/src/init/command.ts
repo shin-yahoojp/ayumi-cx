@@ -14,8 +14,8 @@ import { initMessages, problemText } from './messages.js'
 import type { InitMessages } from './messages.js'
 import {
   DEFAULT_SECRET_VERSIONS,
-  DEFAULT_TUNING,
   SECRET_VERSION_NAMES,
+  defaultTuning,
   envFileName,
   environmentDirectory,
   platformsOf,
@@ -406,7 +406,7 @@ async function prepare(
   const keys = resolveClientKeys(platformsOf(answers.clients), stored?.clientKeys ?? {}, rotate, (length) =>
     session.io.randomBytes(length),
   )
-  const tuning = stored?.tuning ?? DEFAULT_TUNING
+  const tuning = stored?.tuning ?? defaultTuning(answers.cloud)
   const changes = stored === null ? [] : answerChanges(session, stored.answers, answers)
   if (keys.generated.length > 0) {
     const platforms = keys.generated.join(', ')
@@ -538,12 +538,17 @@ function printClosing(session: Session, prepared: Prepared): void {
     )
   }
   if (prepared.answers.publicUrl === null) session.io.out(m.snippetsLater)
+  const { answers } = prepared
   const steps = nextSteps(
     {
-      cloud: prepared.answers.cloud,
-      env: prepared.answers.env,
-      domain: prepared.answers.domain,
-      publicUrl: prepared.answers.publicUrl,
+      cloud: answers.cloud,
+      env: answers.env,
+      project: answers.project,
+      domain: answers.domain,
+      publicUrl: answers.publicUrl,
+      pushFcmProject: answers.pushFcmProject,
+      pushWifAudience: answers.pushWifAudience,
+      pushAzureTokenAudience: answers.pushAzureTokenAudience,
     },
     m,
   )

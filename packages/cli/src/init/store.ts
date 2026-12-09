@@ -1,11 +1,12 @@
 import { base64Decode, isPlainRecord } from '@ayumi-cx/core'
-import type { Client, Platform } from '@ayumi-cx/core'
+import type { Client, Cloud, Platform } from '@ayumi-cx/core'
 import {
   DEFAULT_SECRET_VERSIONS,
   DEFAULT_TUNING,
   MAX_SECRET_VERSION,
   PLATFORM_ORDER,
   SECRET_VERSION_NAMES,
+  defaultPushTickMinutes,
   platformsOf,
 } from './model.js'
 import type {
@@ -28,6 +29,7 @@ import {
   checkDomainList,
   checkEmail,
   checkEnv,
+  checkFcmProject,
   checkGcpProject,
   checkIdentityVerification,
   checkInteger,
@@ -47,6 +49,9 @@ import {
   checkRegion,
   checkSubscription,
   checkTimezone,
+  checkTokenAudience,
+  checkWifAudience,
+  checkWifServiceAccount,
   localRelaxed,
 } from './validate.js'
 import type { Checked } from './validate.js'
@@ -98,6 +103,10 @@ const ANSWER_FIELDS = [
   'oidcClientId',
   'oidcAllowedDomains',
   'passwordSignIn',
+  'pushFcmProject',
+  'pushWifAudience',
+  'pushWifServiceAccount',
+  'pushAzureTokenAudience',
 ] as const
 
 const TUNING_FIELDS = [
@@ -110,6 +119,10 @@ const TUNING_FIELDS = [
   'urlQueryAllowlist',
   'urlPathRedact',
   'uploadedImageTotalMb',
+  'pushMaxDevices',
+  'pushDailyLimit',
+  'pushTickMinutes',
+  'pushConcurrency',
 ] as const
 
 const RECORD_FIELDS: ReadonlySet<string> = new Set([
@@ -156,6 +169,29 @@ function nullable<T>(
 ): T | null {
   const value = nullableText(source, field)
   return value === null ? null : take(field, check(value))
+}
+
+type PushFields = Pick<
+  Answers,
+  'pushFcmProject' | 'pushWifAudience' | 'pushWifServiceAccount' | 'pushAzureTokenAudience'
+>
+
+function readPush(source: Readonly<Record<string, unknown>>, cloud: Cloud): PushFields {
+  const push: PushFields = {
+    pushFcmProject: nullable(source, 'pushFcmProject', checkFcmProject),
+    pushWifAudience: nullable(source, 'pushWifAudience', checkWifAudience),
+    pushWifServiceAccount: nullable(source, 'pushWifServiceAccount', checkWifServiceAccount),
+    pushAzureTokenAudience: nullable(source, 'pushAzureTokenAudience', checkTokenAudience),
+  }
+  const federated = cloud === 'aws' || cloud === 'azure'
+  const detailed = push.pushWifAudience !== null || push.pushWifServiceAccount !== null
+  if (push.pushFcmProject === null && (detailed || push.pushAzureTokenAudience !== null)) {
+    throw new RecordError('pushFcmProject')
+  }
+  if (!federated && detailed) throw new RecordError('pushWifAudience')
+  const azurePush = cloud === 'azure' && push.pushFcmProject !== null
+  if (azurePush !== (push.pushAzureTokenAudience !== null)) throw new RecordError('pushAzureTokenAudience')
+  return push
 }
 
 function readAnswers(source: Readonly<Record<string, unknown>>): Answers {
@@ -205,10 +241,21 @@ function readAnswers(source: Readonly<Record<string, unknown>>): Answers {
       source.passwordSignIn === undefined
         ? 'on'
         : take('passwordSignIn', checkOnOff(text(source, 'passwordSignIn'))),
+    ...readPush(source, cloud),
   }
 }
 
-function readTuning(source: Readonly<Record<string, unknown>>): Tuning {
+function optionalInteger(
+  source: Readonly<Record<string, unknown>>,
+  field: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  return source[field] === undefined ? fallback : take(field, checkInteger(source[field], min, max))
+}
+
+function readTuning(source: Readonly<Record<string, unknown>>, cloud: Cloud): Tuning {
   return {
     eventRetentionDays: take('eventRetentionDays', checkInteger(source.eventRetentionDays, 1, 3650)),
     profileRetentionDays: take('profileRetentionDays', checkInteger(source.profileRetentionDays, 30, 3650)),
@@ -222,6 +269,10 @@ function readTuning(source: Readonly<Record<string, unknown>>): Tuning {
       source.uploadedImageTotalMb === undefined
         ? DEFAULT_TUNING.uploadedImageTotalMb
         : take('uploadedImageTotalMb', checkInteger(source.uploadedImageTotalMb, 0, 1000)),
+    pushMaxDevices: optionalInteger(source, 'pushMaxDevices', DEFAULT_TUNING.pushMaxDevices, 1, 1_000_000),
+    pushDailyLimit: optionalInteger(source, 'pushDailyLimit', DEFAULT_TUNING.pushDailyLimit, 0, 1_000_000),
+    pushTickMinutes: optionalInteger(source, 'pushTickMinutes', defaultPushTickMinutes(cloud), 1, 15),
+    pushConcurrency: optionalInteger(source, 'pushConcurrency', DEFAULT_TUNING.pushConcurrency, 1, 50),
   }
 }
 
@@ -316,7 +367,7 @@ export function parseRecord(content: string, env: string): EnvironmentRecord {
   if (answers.env !== env) throw new RecordError('env')
   return {
     answers,
-    tuning: readTuning(parsed),
+    tuning: readTuning(parsed, answers.cloud),
     clientKeys: readClientKeys(parsed.clientKeys ?? {}, answers.clients),
     secretVersions: readSecretVersions(parsed.secretVersions),
     files: readFiles(parsed.files),

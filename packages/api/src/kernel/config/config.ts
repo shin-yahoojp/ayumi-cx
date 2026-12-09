@@ -15,6 +15,7 @@ import {
   mfaModeSchema,
   platformSchema,
   propertyKeySchema,
+  PUSH_PROJECT_ID_PATTERN,
 } from '@ayumi-cx/core'
 import type { Cloud, EnvKind, Platform } from '@ayumi-cx/core'
 import { z } from 'zod'
@@ -22,7 +23,7 @@ import { LOG_LEVELS } from '../ports/logger.js'
 import type { LogLevel } from '../ports/logger.js'
 import type { SecretName, SecretValues } from '../ports/secrets.js'
 
-export const API_VERSION = '0.1.5'
+export const API_VERSION = '0.1.6'
 export const DEFAULT_PORT = 8787
 export const DEFAULT_QUERY_ALLOWLIST: readonly string[] = [
   'utm_source',
@@ -66,6 +67,36 @@ export interface OidcConfig {
   readonly clientId: string
   readonly allowedDomains: readonly string[]
 }
+
+export type PushCredentials = 'gcp' | 'aws' | 'azure'
+
+export interface PushConfig {
+  readonly projectId: string
+  readonly credentials: PushCredentials
+  readonly wifAudience: string | null
+  readonly wifServiceAccount: string | null
+  readonly azureTokenAudience: string | null
+  readonly maxDevices: number
+  readonly dailyLimit: number
+  readonly tickMinutes: number
+  readonly concurrency: number
+  readonly fcmOrigin: string
+  readonly stsOrigin: string
+  readonly iamOrigin: string
+}
+
+export const PUSH_DEFAULTS = Object.freeze({
+  maxDevices: 200_000,
+  dailyLimit: 50_000,
+  tickMinutes: 1,
+  concurrency: 20,
+})
+
+export const PUSH_DEFAULT_ORIGINS = Object.freeze({
+  fcm: 'https://fcm.googleapis.com',
+  sts: 'https://sts.googleapis.com',
+  iam: 'https://iamcredentials.googleapis.com',
+})
 
 export interface Config {
   readonly env: string
@@ -111,6 +142,7 @@ export interface Config {
   readonly staticDir: string | null
   readonly webManifestPath: string | null
   readonly logLevel: LogLevel
+  readonly push: PushConfig | null
 }
 
 export type ViolationProblem = 'missing' | 'malformed' | 'unknown' | 'weak_secret' | 'insecure' | 'conflict'
@@ -202,6 +234,18 @@ export const SETTING_VARIABLES = [
   'AYUMI_STATIC_DIR',
   'AYUMI_WEB_MANIFEST',
   'AYUMI_LOG_LEVEL',
+  'AYUMI_PUSH_FCM_PROJECT_ID',
+  'AYUMI_PUSH_CREDENTIALS',
+  'AYUMI_PUSH_WIF_AUDIENCE',
+  'AYUMI_PUSH_WIF_SERVICE_ACCOUNT',
+  'AYUMI_PUSH_AZURE_TOKEN_AUDIENCE',
+  'AYUMI_PUSH_MAX_DEVICES',
+  'AYUMI_PUSH_DAILY_LIMIT',
+  'AYUMI_PUSH_TICK_MINUTES',
+  'AYUMI_PUSH_CONCURRENCY',
+  'AYUMI_PUSH_FCM_ORIGIN',
+  'AYUMI_PUSH_STS_ORIGIN',
+  'AYUMI_PUSH_IAM_ORIGIN',
 ] as const
 
 export const KNOWN_VARIABLES: ReadonlySet<string> = new Set<string>([
@@ -227,6 +271,13 @@ const CLIENT_ID_PATTERN = /^[\x21-\x7e]{1,255}$/
 const DOMAIN_PATTERN =
   /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/
 const MAX_ALLOWED_DOMAINS = 50
+const LARGE_INTEGER_PATTERN = /^(?:0|[1-9][0-9]{0,6})$/
+const WIF_AUDIENCE_PATTERN =
+  /^\/\/iam\.googleapis\.com\/projects\/[0-9]{1,20}\/locations\/global\/workloadIdentityPools\/[a-z0-9-]{4,32}\/providers\/[a-z0-9-]{4,32}$/
+const WIF_SERVICE_ACCOUNT_PATTERN =
+  /^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$/
+const TOKEN_AUDIENCE_PATTERN = /^api:\/\/[A-Za-z0-9][A-Za-z0-9._~/-]*$/
+const MAX_PUSH_UNITS = 255
 const EXCLUDED_LINK_SCHEMES: readonly string[] = [
   'javascript',
   'data',
@@ -294,6 +345,10 @@ function isIssuer(text: string): boolean {
 
 function isCustomLinkScheme(scheme: string): boolean {
   return LINK_SCHEME_PATTERN.test(scheme) && !EXCLUDED_LINK_SCHEMES.includes(scheme)
+}
+
+function largeIntegerSchema(min: number, max: number): z.ZodType<number> {
+  return z.string().regex(LARGE_INTEGER_PATTERN).transform(Number).pipe(z.int().min(min).max(max))
 }
 
 function listSchema(item: z.ZodType<string>, max: number): z.ZodType<string[]> {
@@ -371,6 +426,18 @@ const settingSchemas = {
   AYUMI_STATIC_DIR: pathSchema,
   AYUMI_WEB_MANIFEST: pathSchema,
   AYUMI_LOG_LEVEL: z.enum(LOG_LEVELS),
+  AYUMI_PUSH_FCM_PROJECT_ID: z.string().regex(PUSH_PROJECT_ID_PATTERN),
+  AYUMI_PUSH_CREDENTIALS: z.enum(['gcp', 'aws', 'azure']),
+  AYUMI_PUSH_WIF_AUDIENCE: z.string().max(MAX_PUSH_UNITS).regex(WIF_AUDIENCE_PATTERN),
+  AYUMI_PUSH_WIF_SERVICE_ACCOUNT: z.string().regex(WIF_SERVICE_ACCOUNT_PATTERN),
+  AYUMI_PUSH_AZURE_TOKEN_AUDIENCE: z.string().max(MAX_PUSH_UNITS).regex(TOKEN_AUDIENCE_PATTERN),
+  AYUMI_PUSH_MAX_DEVICES: largeIntegerSchema(1, 1_000_000),
+  AYUMI_PUSH_DAILY_LIMIT: largeIntegerSchema(0, 1_000_000),
+  AYUMI_PUSH_TICK_MINUTES: integerSchema(1, 15),
+  AYUMI_PUSH_CONCURRENCY: integerSchema(1, 50),
+  AYUMI_PUSH_FCM_ORIGIN: originSchema,
+  AYUMI_PUSH_STS_ORIGIN: originSchema,
+  AYUMI_PUSH_IAM_ORIGIN: originSchema,
 } as const
 
 type SettingName = keyof typeof settingSchemas
@@ -514,6 +581,112 @@ function readOidc(reader: Reader): OidcConfig | null {
   return { issuer, clientId, allowedDomains }
 }
 
+const PUSH_DETAIL_VARIABLES = [
+  'AYUMI_PUSH_CREDENTIALS',
+  'AYUMI_PUSH_WIF_AUDIENCE',
+  'AYUMI_PUSH_WIF_SERVICE_ACCOUNT',
+  'AYUMI_PUSH_AZURE_TOKEN_AUDIENCE',
+  'AYUMI_PUSH_MAX_DEVICES',
+  'AYUMI_PUSH_DAILY_LIMIT',
+  'AYUMI_PUSH_TICK_MINUTES',
+  'AYUMI_PUSH_CONCURRENCY',
+  'AYUMI_PUSH_FCM_ORIGIN',
+  'AYUMI_PUSH_STS_ORIGIN',
+  'AYUMI_PUSH_IAM_ORIGIN',
+] as const
+
+type PushOriginVariable = 'AYUMI_PUSH_FCM_ORIGIN' | 'AYUMI_PUSH_STS_ORIGIN' | 'AYUMI_PUSH_IAM_ORIGIN'
+
+// SEC-80: an origin other than Google's is only for tests, on a loopback host of a local environment.
+function readPushOrigin(
+  reader: Reader,
+  variable: PushOriginVariable,
+  fallback: string,
+  relaxed: boolean,
+): string {
+  const value = reader.optional(variable)
+  if (value === undefined || value === fallback) return fallback
+  if (!relaxed || !LOOPBACK_HOSTS.includes(new URL(value).hostname)) {
+    reader.report(
+      variable,
+      'insecure',
+      'may differ from its default only on a loopback host of a local environment',
+    )
+  }
+  return value
+}
+
+function pushIdentityViolations(
+  reader: Reader,
+  credentials: PushCredentials,
+  cloud: Cloud | undefined,
+): void {
+  const federated = credentials === 'aws' || credentials === 'azure'
+  if (federated && reader.text('AYUMI_PUSH_WIF_AUDIENCE') === undefined) {
+    reader.report('AYUMI_PUSH_WIF_AUDIENCE', 'missing', 'is required when the credentials are aws or azure')
+  }
+  for (const variable of ['AYUMI_PUSH_WIF_AUDIENCE', 'AYUMI_PUSH_WIF_SERVICE_ACCOUNT']) {
+    if (!federated && reader.text(variable) !== undefined) {
+      reader.report(variable, 'conflict', 'applies only when the credentials are aws or azure')
+    }
+  }
+  const tokenAudience = reader.text('AYUMI_PUSH_AZURE_TOKEN_AUDIENCE') !== undefined
+  if (credentials === 'azure' && !tokenAudience) {
+    reader.report('AYUMI_PUSH_AZURE_TOKEN_AUDIENCE', 'missing', 'is required when the credentials are azure')
+  }
+  if (credentials !== 'azure' && tokenAudience) {
+    reader.report(
+      'AYUMI_PUSH_AZURE_TOKEN_AUDIENCE',
+      'conflict',
+      'applies only when the credentials are azure',
+    )
+  }
+  if (cloud !== undefined && cloud !== 'local' && cloud !== credentials) {
+    reader.report('AYUMI_PUSH_CREDENTIALS', 'conflict', 'must equal AYUMI_CLOUD outside a local environment')
+  }
+  if (reader.text('GOOGLE_APPLICATION_CREDENTIALS') !== undefined) {
+    reader.report(
+      'GOOGLE_APPLICATION_CREDENTIALS',
+      'conflict',
+      'must not be set while push is configured: no key file is accepted',
+    )
+  }
+}
+
+function readPush(
+  reader: Reader,
+  cloud: Cloud | undefined,
+  publicUrl: string | undefined,
+): PushConfig | null {
+  const projectId = reader.optional('AYUMI_PUSH_FCM_PROJECT_ID')
+  if (reader.text('AYUMI_PUSH_FCM_PROJECT_ID') === undefined) {
+    for (const variable of PUSH_DETAIL_VARIABLES) {
+      if (reader.text(variable) !== undefined) {
+        reader.report(variable, 'conflict', 'is set without AYUMI_PUSH_FCM_PROJECT_ID')
+      }
+    }
+    return null
+  }
+  const credentials = reader.required('AYUMI_PUSH_CREDENTIALS')
+  if (credentials !== undefined) pushIdentityViolations(reader, credentials, cloud)
+  const relaxed =
+    cloud === 'local' && publicUrl !== undefined && LOOPBACK_HOSTS.includes(new URL(publicUrl).hostname)
+  const push = {
+    wifAudience: reader.optional('AYUMI_PUSH_WIF_AUDIENCE') ?? null,
+    wifServiceAccount: reader.optional('AYUMI_PUSH_WIF_SERVICE_ACCOUNT') ?? null,
+    azureTokenAudience: reader.optional('AYUMI_PUSH_AZURE_TOKEN_AUDIENCE') ?? null,
+    maxDevices: reader.optional('AYUMI_PUSH_MAX_DEVICES') ?? PUSH_DEFAULTS.maxDevices,
+    dailyLimit: reader.optional('AYUMI_PUSH_DAILY_LIMIT') ?? PUSH_DEFAULTS.dailyLimit,
+    tickMinutes: reader.optional('AYUMI_PUSH_TICK_MINUTES') ?? PUSH_DEFAULTS.tickMinutes,
+    concurrency: reader.optional('AYUMI_PUSH_CONCURRENCY') ?? PUSH_DEFAULTS.concurrency,
+    fcmOrigin: readPushOrigin(reader, 'AYUMI_PUSH_FCM_ORIGIN', PUSH_DEFAULT_ORIGINS.fcm, relaxed),
+    stsOrigin: readPushOrigin(reader, 'AYUMI_PUSH_STS_ORIGIN', PUSH_DEFAULT_ORIGINS.sts, relaxed),
+    iamOrigin: readPushOrigin(reader, 'AYUMI_PUSH_IAM_ORIGIN', PUSH_DEFAULT_ORIGINS.iam, relaxed),
+  }
+  if (projectId === undefined || credentials === undefined) return null
+  return { projectId, credentials, ...push }
+}
+
 function readSecrets(reader: Reader, provider: SecretsProvider): SecretValues {
   const values: Partial<Record<SecretName, string>> = {}
   for (const name of Object.keys(SECRET_VARIABLES) as SecretName[]) {
@@ -557,6 +730,7 @@ export function parseConfig(variables: EnvironmentVariables): ConfigResult {
       'is required when the secrets are read from the secret store',
     )
   }
+  const push = readPush(reader, cloud, publicUrl)
   const staticDir = reader.optional('AYUMI_STATIC_DIR') ?? null
   const manifest = reader.optional('AYUMI_WEB_MANIFEST')
 
@@ -624,6 +798,7 @@ export function parseConfig(variables: EnvironmentVariables): ConfigResult {
     secretsPrefix,
     staticDir,
     webManifestPath: manifest ?? (staticDir === null ? null : join(staticDir, WEB_MANIFEST_FILE)),
+    push,
   })
   environmentSecrets.set(config, secrets)
   return { ok: true, config }

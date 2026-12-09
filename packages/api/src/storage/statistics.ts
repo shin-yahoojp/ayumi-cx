@@ -112,6 +112,10 @@ export function createStatisticsRepository(deps: StatisticsDependencies): Statis
           add(keys.dailyCounters(delta.day, shard), delta.fields)
           continue
         }
+        if (delta.kind === 'push_open') {
+          add(keys.pushOpens(delta.pushCampaignId, delta.day, shard), { [delta.platform]: 1 })
+          continue
+        }
         const { campaignId, revision, arm, day } = delta
         add(keys.campaignDayCounters(campaignId, revision, day, arm, shard), delta.fields)
         add(keys.campaignRevisionCounters(campaignId, revision, arm, shard), delta.fields)

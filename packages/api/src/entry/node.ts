@@ -11,6 +11,7 @@ import { createImageResponder } from '../static/images.js'
 import type { ImageResponder } from '../static/images.js'
 import { loadStaticSite } from '../static/index.js'
 import type { StaticSite } from '../static/index.js'
+import { createPushTick } from './push.js'
 import { describeStartupFailure } from './startup.js'
 
 export const SHUTDOWN_GRACE_MS = 10_000
@@ -54,6 +55,24 @@ function listen(server: Server, port: number, host: string): Promise<number> {
       resolve((server.address() as AddressInfo).port)
     })
   })
+}
+
+export function startLocalPushTimer(
+  composition: Composition,
+  environment: ServerOptions['variables'],
+): () => void {
+  const { config, logger } = composition
+  if (config.cloud !== 'local' || config.push === null) return () => undefined
+  const tick = createPushTick(composition, { environment })
+  const timer = setInterval(() => {
+    tick().catch((error: unknown) => {
+      logger.error('push_tick_failed', describeError(error))
+    })
+  }, config.push.tickMinutes * 60_000)
+  timer.unref()
+  return () => {
+    clearInterval(timer)
+  }
 }
 
 function stop(server: Server, graceMs: number): Promise<void> {
@@ -105,8 +124,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     )
     const port = await listen(server, config.port, config.host)
     logger.info('listening', { port, staticFiles: site?.size ?? 0 })
+    const stopPushTimer = startLocalPushTimer(composition, options.variables)
     let closing: Promise<void> | null = null
     const close = (): Promise<void> => {
+      stopPushTimer()
       closing ??= stop(server, SHUTDOWN_GRACE_MS).then(() => composition.close())
       return closing
     }

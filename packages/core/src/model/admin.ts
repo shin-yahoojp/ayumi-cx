@@ -3,6 +3,7 @@ import { base64UrlDecode } from '../conventions/bytes.js'
 import { permissionSchema, roleSchema } from '../access/catalogue.js'
 import { MAX_EVENT_NAMES, campaignReportRowSchema, eventNameSchema, storedEventSchema } from './analytics.js'
 import { MAX_AUDIT_SEQ, auditActionSchema, auditEntrySchema } from './audit.js'
+import { pushExportDeviceSchema, pushSettingsSchema } from './push.js'
 import {
   MAX_OPERATORS,
   MAX_REVISION,
@@ -152,6 +153,7 @@ export const metaResponseSchema = z.strictObject({
   approval: approvalSettingSchema,
   singleSignOn: onOffSchema,
   passwordSignIn: onOffSchema,
+  push: onOffSchema,
 })
 export type MetaResponse = z.infer<typeof metaResponseSchema>
 
@@ -179,7 +181,7 @@ export const MAX_CLIENT_EXTENSION_RESULTS = 16
 export const PASSKEY_TIMEOUT_MS = 300_000
 export const PASSKEY_TRANSPORTS = ['ble', 'hybrid', 'internal', 'nfc', 'smart-card', 'usb'] as const
 
-const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/
+export const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/
 const TRANSPORT_PATTERN = /^[a-z-]{1,32}$/
 
 function base64UrlBytes(minBytes: number, maxBytes: number) {
@@ -680,6 +682,10 @@ export type ProfileExportRequest = z.infer<typeof profileExportRequestSchema>
 export const profileExportPageSchema = z.strictObject({
   profile: profileSchema.optional(),
   devices: lookupDevicesSchema.optional(),
+  pushDevices: z
+    .array(pushExportDeviceSchema)
+    .max(MAX_LOOKUP_DEVICES + 1)
+    .optional(),
   events: z.array(storedEventSchema).max(1000),
   nextCursor: cursorSchema.nullable(),
 })
@@ -804,6 +810,7 @@ export const settingsResponseSchema = z.strictObject({
     integrity: integritySchema,
     aliasUrl: httpUrlSchema,
   }),
+  push: pushSettingsSchema,
 })
 export type SettingsResponse = z.infer<typeof settingsResponseSchema>
 

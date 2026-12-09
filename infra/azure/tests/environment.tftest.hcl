@@ -279,10 +279,14 @@ run "every_variable_is_a_known_api_variable" {
   command = plan
 
   variables {
-    enable_edge            = true
-    recovery_owner_email   = "recover@example.com"
-    allowed_origins        = ["https://www.example.com"]
-    recovery_password_hash = "scrypt.17.8.1.c2FsdHNhbHRzYWx0c2FsdA.aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
+    enable_edge               = true
+    recovery_owner_email      = "recover@example.com"
+    allowed_origins           = ["https://www.example.com"]
+    recovery_password_hash    = "scrypt.17.8.1.c2FsdHNhbHRzYWx0c2FsdA.aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
+    push_fcm_project_id       = "example-app-1"
+    push_wif_audience         = "//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/ayumi/providers/acme-dev"
+    push_wif_service_account  = "ayumi-push@example-app-1.iam.gserviceaccount.com"
+    push_azure_token_audience = "api://acme-dev-push"
   }
 
   assert {
@@ -301,7 +305,9 @@ run "every_variable_is_a_known_api_variable" {
         "AYUMI_URL_PATH_REDACT", "AYUMI_ASSET_ORIGINS", "AYUMI_LINK_SCHEMES", "AYUMI_ALLOW_HTTP_LINKS",
         "AYUMI_OBJECT_STORAGE", "AYUMI_BLOB_ENDPOINT", "AYUMI_BLOB_CONTAINER", "AYUMI_IMAGE_TOTAL_MB",
         "AYUMI_PASSWORD_SIGN_IN", "AYUMI_OIDC_ISSUER", "AYUMI_OIDC_CLIENT_ID", "AYUMI_OIDC_CLIENT_SECRET",
-        "AYUMI_OIDC_ALLOWED_DOMAINS",
+        "AYUMI_OIDC_ALLOWED_DOMAINS", "AYUMI_PUSH_FCM_PROJECT_ID", "AYUMI_PUSH_CREDENTIALS", "AYUMI_PUSH_WIF_AUDIENCE",
+        "AYUMI_PUSH_WIF_SERVICE_ACCOUNT", "AYUMI_PUSH_AZURE_TOKEN_AUDIENCE", "AYUMI_PUSH_MAX_DEVICES", "AYUMI_PUSH_DAILY_LIMIT",
+        "AYUMI_PUSH_TICK_MINUTES", "AYUMI_PUSH_CONCURRENCY",
       ], name)
     ])
     error_message = "an unknown AYUMI_ variable would stop the API at start-up"

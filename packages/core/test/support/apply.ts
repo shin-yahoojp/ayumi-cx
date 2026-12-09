@@ -76,6 +76,11 @@ export function campaignFields(
 export function totals(deltas: readonly CounterDelta[]): Record<string, number> {
   const sums: Record<string, number> = {}
   for (const delta of deltas) {
+    if (delta.kind === 'push_open') {
+      const key = `push|${delta.pushCampaignId}|${delta.day}|${delta.platform}|opened`
+      sums[key] = (sums[key] ?? 0) + 1
+      continue
+    }
     const prefix =
       delta.kind === 'daily'
         ? `daily|${delta.day}`

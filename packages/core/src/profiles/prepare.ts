@@ -4,6 +4,7 @@ import {
   type IdentitySecret,
   verifyDecisionToken,
   verifyIdentityProof,
+  verifyPushOpenToken,
 } from '../crypto/index.js'
 import {
   CLIENT_ID_PATTERN,
@@ -71,6 +72,7 @@ export interface PrepareEventsInput {
   tokenKeys: readonly CryptoKey[]
   identity: PrepareIdentity
   privacy: PreparePrivacy
+  pushCampaignExists?: ((pushCampaignId: string) => Promise<boolean>) | undefined
 }
 
 export interface PrepareEventsResult {
@@ -193,6 +195,22 @@ async function verifiedDecision(
   return decision
 }
 
+async function verifiedPushOpen(
+  token: string,
+  origin: PrepareClientOrigin,
+  input: PrepareEventsInput,
+): Promise<string | null> {
+  if (origin.platform !== 'ios' && origin.platform !== 'android') return null
+  const exists = input.pushCampaignExists
+  if (exists === undefined) return null
+  const verified = await verifyPushOpenToken(input.tokenKeys, token, {
+    visitorId: origin.visitorId,
+    now: input.now,
+  })
+  if (!verified.ok) return null
+  return (await exists(verified.payload.c)) ? verified.payload.c : null
+}
+
 async function proofAccepted(
   event: Extract<ClientEvent, { type: 'user_link' }>,
   origin: PrepareClientOrigin,
@@ -275,6 +293,11 @@ async function prepareClientEvent(
       const decision = await verifiedDecision(event, origin.visitorId, input)
       if (decision === null || decision === undefined) return reject('invalid_token')
       return accept({ ...base, type: event.type, decision })
+    }
+    case 'push_open': {
+      const campaignId = await verifiedPushOpen(event.token, origin, input)
+      if (campaignId === null) return reject('invalid_token')
+      return accept({ ...base, type: event.type, pushOpen: { campaignId } })
     }
   }
 }

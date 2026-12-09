@@ -1,4 +1,5 @@
 import {
+  formatTimestamp,
   MAX_LOOKUP_DEVICES,
   PrivacyError,
   evaluateRule,
@@ -28,7 +29,7 @@ import { requireOperator } from '../../kernel/security/access.js'
 import type { ResolvedProfile } from '../../storage/profiles.js'
 import type { ModuleDeps } from '../deps.js'
 import { issueHandle, resolveHandle } from './handles.js'
-import { USER_PREFIX, historyStateSchema, readHistory } from './history.js'
+import { USER_PREFIX, VISITOR_PREFIX, historyStateSchema, readHistory } from './history.js'
 import type { HistoryState } from './history.js'
 import { audit, openProfileCursor, sealProfileCursor } from './shared.js'
 
@@ -113,6 +114,18 @@ export function profileRoutes(deps: ModuleDeps): RouteDefinition[] {
     return states.sort((a, b) => (a.state.lastExposureAt < b.state.lastExposureAt ? 1 : -1))
   }
 
+  async function pushDevicesOf(visitors: readonly string[]): Promise<ProfileExportPage['pushDevices']> {
+    const found: NonNullable<ProfileExportPage['pushDevices']> = []
+    for (const visitorId of visitors) {
+      const device = await deps.repositories.push.device(visitorId)
+      if (device === null) continue
+      const expiresAt = device.expiresAt === undefined ? null : formatTimestamp(device.expiresAt * 1000)
+      if (expiresAt === null) continue
+      found.push({ platform: device.value.p, registeredAt: device.value.r, expiresAt })
+    }
+    return found
+  }
+
   async function lookup(c: ApiContext): Promise<Response> {
     const principal = getOperator(c)
     const { subject } = parseBody(c, profileLookupRequestSchema)
@@ -178,6 +191,10 @@ export function profileRoutes(deps: ModuleDeps): RouteDefinition[] {
       response.devices = devices.items
       devicesCursor = devices.cursor
     }
+    const visitors = (response.devices ?? []).map((device) => device.visitorId)
+    if (cursor === null && profileId.startsWith(VISITOR_PREFIX))
+      visitors.push(profileId.slice(VISITOR_PREFIX.length))
+    if (visitors.length > 0) response.pushDevices = await pushDevicesOf(visitors)
     let historyCursor: HistoryState | null = null
     if (cursor === null || cursor.h !== null) {
       const history = await readHistory(deps, profileId, {

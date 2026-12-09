@@ -45,6 +45,7 @@ describe('module dependencies', () => {
       'operators',
       'previewCodes',
       'profiles',
+      'push',
       'segments',
       'sessions',
       'statistics',

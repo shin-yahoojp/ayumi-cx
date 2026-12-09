@@ -26,6 +26,7 @@ import {
 } from './campaign-state.js'
 import { boundCounters, countEvent, liveEventKeys, pruneCounters, windowStart } from './counters.js'
 import { type DeltaCollector, createDeltaCollector } from './deltas.js'
+import { recordPushOpen } from './push-opens.js'
 import { cloneProfile, cloneValue, emptyProfile, kindOfProfileId } from './profile.js'
 
 export const WARNING_SERVER_OWNED = 'server_owned_property'
@@ -108,6 +109,7 @@ function storedEvent(
   event: PreparedEvent,
   profileId: string,
   campaign?: StoredEvent['campaign'],
+  push?: StoredEvent['push'],
 ): StoredEvent {
   const stored: StoredEvent = {
     id: event.id,
@@ -130,6 +132,7 @@ function storedEvent(
   if (event.profile !== undefined) stored.profile = event.profile
   if (event.device !== undefined) stored.device = event.device
   if (campaign !== undefined) stored.campaign = campaign
+  if (push !== undefined) stored.push = push
   if (event.decision?.preview === true) stored.preview = true
   return stored
 }
@@ -291,11 +294,34 @@ function attribute(reduction: Reduction, draft: Profile, key: string, moment: Mo
   }
 }
 
+function applyPushOpen(reduction: Reduction, event: PreparedEvent, moment: Moment): StoredEvent['push'] {
+  const pushOpen = event.pushOpen
+  if (pushOpen === undefined) return undefined
+  const platform = event.platform
+  if (platform !== 'ios' && platform !== 'android') throw new TypeError('a push open comes from an app')
+  const applied = recordPushOpen(draftFor(reduction, event, moment), pushOpen.campaignId, moment.occurredAt)
+  if (applied) {
+    reduction.deltas.pushOpen({ pushCampaignId: pushOpen.campaignId, day: moment.day, platform })
+  }
+  return { campaignId: pushOpen.campaignId, applied }
+}
+
 function applyEvent(reduction: Reduction, event: PreparedEvent): void {
   const moment = momentOf(event, reduction.ctx.timezone)
   const decision = event.decision
   if (CAMPAIGN_TYPES.includes(event.type) !== (decision !== undefined)) {
     throw new TypeError('a campaign event, and only a campaign event, carries a decision')
+  }
+  if ((event.type === 'push_open') !== (event.pushOpen !== undefined)) {
+    throw new TypeError('a push_open event, and only a push_open event, carries pushOpen')
+  }
+  if (event.pushOpen !== undefined && reduction.draft !== null) {
+    const opens = reduction.draft.pushOpens
+    if (opens !== undefined && Object.hasOwn(opens, event.pushOpen.campaignId)) {
+      const push = { campaignId: event.pushOpen.campaignId, applied: false }
+      reduction.stored.push(storedEvent(event, reduction.ctx.profileId, undefined, push))
+      return
+    }
   }
   const created = reduction.draft === null
   let campaign: StoredEvent['campaign']
@@ -307,6 +333,7 @@ function applyEvent(reduction: Reduction, event: PreparedEvent): void {
       return
     }
   }
+  const push = applyPushOpen(reduction, event, moment)
   const draft = draftFor(reduction, event, moment)
   touch(reduction, draft, created, event, moment)
   for (const reason of applyProperties(draft, event)) reduction.warnings.push({ id: event.id, reason })
@@ -315,7 +342,7 @@ function applyEvent(reduction: Reduction, event: PreparedEvent): void {
   countEvent(draft.counters, key, moment.day)
   reduction.deltas.daily(moment.day, dailyField(event, reduction.ctx.registeredEventNames))
   attribute(reduction, draft, key, moment)
-  reduction.stored.push(storedEvent(event, reduction.ctx.profileId, campaign))
+  reduction.stored.push(storedEvent(event, reduction.ctx.profileId, campaign, push))
 }
 
 function requireContext(profile: Profile | null, ctx: ApplyContext): void {

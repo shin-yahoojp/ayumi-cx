@@ -25,6 +25,7 @@ export interface NavigationItem {
   order: number
   group?: NavigationGroup
   badge?: ComponentType<NavigationBadgeProps>
+  requiresPush?: boolean
 }
 
 export interface FeatureModule {

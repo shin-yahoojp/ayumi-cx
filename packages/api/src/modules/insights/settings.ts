@@ -1,6 +1,6 @@
 import { installationStatusSchema, settingsResponseSchema } from '@ayumi-cx/core'
 import type { InstallationStatus, SettingsResponse } from '@ayumi-cx/core'
-import { API_VERSION } from '../../kernel/config/config.js'
+import { API_VERSION, PUSH_DEFAULTS } from '../../kernel/config/config.js'
 import type { ApiContext } from '../../kernel/http/context.js'
 import { ApiError } from '../../kernel/http/errors.js'
 import { json } from '../../kernel/http/responses.js'
@@ -21,6 +21,22 @@ function webClientOf(deps: ModuleDeps, origin: string): SettingsResponse['webCli
     url: `${origin}/${release.file}`,
     integrity: release.integrity,
     aliasUrl: `${origin}/ayumi.js`,
+  }
+}
+
+function pushSettings(config: ModuleDeps['config']): SettingsResponse['push'] {
+  const push = config.push
+  if (push === null) {
+    const { tickMinutes, dailyLimit, maxDevices } = PUSH_DEFAULTS
+    return { configured: false, tickMinutes, dailyLimit, maxDevices }
+  }
+  return {
+    configured: true,
+    projectId: push.projectId,
+    credentials: push.credentials,
+    tickMinutes: push.tickMinutes,
+    dailyLimit: push.dailyLimit,
+    maxDevices: push.maxDevices,
   }
 }
 
@@ -54,6 +70,7 @@ export function effectiveSettings(deps: ModuleDeps): SettingsResponse | null {
     urlPathRedact: [...config.urlPathRedact],
     clientKeys: { ...config.clientKeys },
     webClient,
+    push: pushSettings(config),
   }
   return settingsResponseSchema.parse(settings)
 }

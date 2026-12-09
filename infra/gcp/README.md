@@ -101,6 +101,9 @@ Google Cloud variables:
 | `api_image` | string | `""` | Complete image reference with a tag other than `latest` or a digest; takes precedence over the repository of the stack and is required when `create_registry` is false |
 | `enable_edge` | bool | `false` | Needs `custom_domain` |
 | `create_registry` | bool | `true` | |
+| `push_fcm_project_id` | string | `""` | Firebase project of the apps (`AYUMI_PUSH_FCM_PROJECT_ID`); empty means no push resource |
+| `push_max_devices`, `push_daily_limit`, `push_tick_minutes`, `push_concurrency` | number | `200000`, `50000`, `1`, `20` | 1–1000000, 0–1000000 (0 pauses sending), 1–15, 1–50 |
+| `push_wif_audience`, `push_wif_service_account` | string | `""` | Refused on GCP: the worker uses its own service account |
 | `max_request_concurrency` | number | `40` | Spend ceiling, 1 to 40. The specification fixes the value at most 40 and names it a ceiling variable in `SEC-37`, but lists no variable for it. |
 
 ## Outputs
@@ -118,6 +121,8 @@ Google Cloud variables:
 | `warnings` | What has no ceiling and what depends on provider defaults |
 | `uploaded_image_store` | Name of the image bucket |
 | `image_repository` | Path to tag and push the API image to; `null` when `create_registry` is false |
+| `push_worker_identity` | E-mail of the push worker's service account; empty without push |
+| `push_google_member` | `serviceAccount:<that e-mail>`, the member to grant the send role on the Firebase project; empty without push |
 
 ## Uploaded images
 
@@ -129,6 +134,16 @@ Images that operators upload (SPEC §8.8) live in the Cloud Storage bucket `<pro
 - **Total.** `uploaded_image_total_mb` (default 100, 0 to 1000; 0 turns upload off).
 - **Deletion.** With `deletion_protection = true` the bucket is not destroyed while it holds images; with `false` it is destroyed with them.
 - **Removing the edge copy at once.** After a deletion Cloud CDN can serve its copy for up to one day. To remove it sooner, use your own administrator credentials (the service account cannot): `gcloud compute url-maps invalidate-cdn-cache <project>-<env>-edge --path "/images/<id>.<ext>" --global`.
+
+## Push notifications
+
+Off while `push_fcm_project_id` is empty: no push resource exists. With it (one phase, because the worker's service account is known in advance) the module enables the Cloud Scheduler API and creates:
+
+- the service account `<project>-<env>-push` (output `push_worker_identity`; grant it the send role on the Firebase project with the member in `push_google_member`, README at the repository root), with `roles/datastore.user` limited to the environment's database like the API, read access to the environment's secrets and nothing on the image bucket (`SEC-43`);
+- a second Cloud Run service `<project>-<env>-push` from the API image with the arguments `dist/push-worker/index.mjs --http`: ingress internal only, no public invoker, at most 1 instance with 1 request, 0.5 vCPU, 512 MiB, 120 seconds, scale to zero, the API's environment with `AYUMI_PUSH_CREDENTIALS=gcp`;
+- the service account `<project>-<env>-push-tick`, which holds `roles/run.invoker` on that service alone (`SEC-85`), and a Cloud Scheduler job `*/<push_tick_minutes> * * * *` (UTC) that sends `POST /tick` with an OIDC token of that account, without retry, with an attempt deadline of 150 seconds.
+
+The worker authenticates to Google with its own service account through the metadata server; no key exists (`SEC-83`), and `push_wif_audience` and `push_wif_service_account` are refused on GCP. Its request logs are kept out of the default bucket like the API's. Nothing of push is billed while idle; `push_daily_limit` bounds the Firestore reads of a day (`SEC-86`).
 
 ## Spend ceilings (SEC-37)
 

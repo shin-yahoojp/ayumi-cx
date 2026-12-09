@@ -28,6 +28,7 @@ const EVENT_ICONS: Record<EventType, IconName> = {
   campaign_impression: 'eye',
   campaign_click: 'pointer',
   campaign_dismiss: 'x',
+  push_open: 'app',
 }
 
 export function eventTypeIcon(type: EventType): IconName {

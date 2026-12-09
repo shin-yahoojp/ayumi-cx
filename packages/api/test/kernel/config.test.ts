@@ -101,6 +101,7 @@ describe('parseConfig', () => {
       logLevel: 'info',
       oidc: null,
       passwordSignIn: true,
+      push: null,
     } satisfies Config)
   })
 
@@ -194,8 +195,8 @@ describe('parseConfig', () => {
     })
   })
 
-  it('knows 62 variables besides PORT', () => {
-    expect(KNOWN_VARIABLES.size).toBe(62)
+  it('knows 74 variables besides PORT', () => {
+    expect(KNOWN_VARIABLES.size).toBe(74)
     expect([...KNOWN_VARIABLES].every((name) => name.startsWith('AYUMI_'))).toBe(true)
   })
 
@@ -1129,5 +1130,92 @@ describe('web client manifest', () => {
   it('parses manifest text', () => {
     expect(parseWebManifest(JSON.stringify(manifest)).files['1.1.0']?.bytes).toBe(20_000)
     expect(() => parseWebManifest('[]')).toThrow(ConfigError)
+  })
+})
+
+describe('push settings', () => {
+  const AUDIENCE =
+    '//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/ayumi-pool/providers/ayumi-aws'
+  const SERVICE_ACCOUNT = 'ayumi-push@example-project.iam.gserviceaccount.com'
+  const problems = (overrides: Record<string, string | undefined>): string[][] =>
+    violationsOf(overrides).map((violation) => [violation.variable, violation.problem])
+
+  it('stays off without a project and refuses its other variables', () => {
+    const result = parseConfig(createTestEnvironment())
+    expect(result.ok && result.config.push).toBeNull()
+    expect(problems({ AYUMI_PUSH_CREDENTIALS: 'gcp' })).toEqual([['AYUMI_PUSH_CREDENTIALS', 'conflict']])
+  })
+
+  it('reads the defaults for gcp', () => {
+    const result = parseConfig(
+      createTestEnvironment({ AYUMI_PUSH_FCM_PROJECT_ID: 'example-push', AYUMI_PUSH_CREDENTIALS: 'gcp' }),
+    )
+    expect(result.ok && result.config.push).toEqual({
+      projectId: 'example-push',
+      credentials: 'gcp',
+      wifAudience: null,
+      wifServiceAccount: null,
+      azureTokenAudience: null,
+      maxDevices: 200_000,
+      dailyLimit: 50_000,
+      tickMinutes: 1,
+      concurrency: 20,
+      fcmOrigin: 'https://fcm.googleapis.com',
+      stsOrigin: 'https://sts.googleapis.com',
+      iamOrigin: 'https://iamcredentials.googleapis.com',
+    })
+  })
+
+  it('needs the federation settings for aws and azure', () => {
+    const base = { AYUMI_PUSH_FCM_PROJECT_ID: 'example-push' }
+    expect(problems({ ...base })).toEqual([['AYUMI_PUSH_CREDENTIALS', 'missing']])
+    expect(problems({ ...base, AYUMI_PUSH_CREDENTIALS: 'aws' })).toEqual([
+      ['AYUMI_PUSH_WIF_AUDIENCE', 'missing'],
+    ])
+    expect(problems({ ...base, AYUMI_PUSH_CREDENTIALS: 'azure', AYUMI_PUSH_WIF_AUDIENCE: AUDIENCE })).toEqual(
+      [['AYUMI_PUSH_AZURE_TOKEN_AUDIENCE', 'missing']],
+    )
+    expect(
+      problems({ ...base, AYUMI_PUSH_CREDENTIALS: 'gcp', AYUMI_PUSH_WIF_SERVICE_ACCOUNT: SERVICE_ACCOUNT }),
+    ).toEqual([['AYUMI_PUSH_WIF_SERVICE_ACCOUNT', 'conflict']])
+    expect(
+      problems({
+        ...base,
+        AYUMI_PUSH_CREDENTIALS: 'aws',
+        AYUMI_PUSH_WIF_AUDIENCE: AUDIENCE,
+        AYUMI_PUSH_AZURE_TOKEN_AUDIENCE: 'api://ayumi-push',
+      }),
+    ).toEqual([['AYUMI_PUSH_AZURE_TOKEN_AUDIENCE', 'conflict']])
+  })
+
+  it('refuses a key file, a cloud mismatch and malformed values', () => {
+    const base = { AYUMI_PUSH_FCM_PROJECT_ID: 'example-push', AYUMI_PUSH_CREDENTIALS: 'gcp' }
+    expect(problems({ ...base, GOOGLE_APPLICATION_CREDENTIALS: '/keys/example.json' })).toEqual([
+      ['GOOGLE_APPLICATION_CREDENTIALS', 'conflict'],
+    ])
+    expect(problems({ ...base, AYUMI_CLOUD: 'aws' })).toContainEqual(['AYUMI_PUSH_CREDENTIALS', 'conflict'])
+    expect(problems({ ...base, AYUMI_PUSH_FCM_PROJECT_ID: 'Example_Project' })).toEqual([
+      ['AYUMI_PUSH_FCM_PROJECT_ID', 'malformed'],
+    ])
+    expect(problems({ ...base, AYUMI_PUSH_DAILY_LIMIT: '1000001' })).toEqual([
+      ['AYUMI_PUSH_DAILY_LIMIT', 'malformed'],
+    ])
+    expect(problems({ ...base, AYUMI_PUSH_TICK_MINUTES: '16' })).toEqual([
+      ['AYUMI_PUSH_TICK_MINUTES', 'malformed'],
+    ])
+    expect(
+      problems({ ...base, AYUMI_PUSH_CREDENTIALS: 'aws', AYUMI_PUSH_WIF_AUDIENCE: '//iam.googleapis.com/x' }),
+    ).toContainEqual(['AYUMI_PUSH_WIF_AUDIENCE', 'malformed'])
+  })
+
+  it('allows another origin only on a loopback host of a local environment', () => {
+    const base = { AYUMI_PUSH_FCM_PROJECT_ID: 'example-push', AYUMI_PUSH_CREDENTIALS: 'gcp' }
+    const local = parseConfig(
+      createTestEnvironment({ ...base, AYUMI_PUSH_FCM_ORIGIN: 'http://127.0.0.1:4100' }),
+    )
+    expect(local.ok && local.config.push?.fcmOrigin).toBe('http://127.0.0.1:4100')
+    expect(problems({ ...base, AYUMI_PUSH_FCM_ORIGIN: 'https://push.example.com' })).toEqual([
+      ['AYUMI_PUSH_FCM_ORIGIN', 'insecure'],
+    ])
   })
 })

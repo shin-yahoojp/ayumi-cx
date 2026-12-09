@@ -171,6 +171,7 @@ async function testIos(options, context) {
           `${architecture}-apple-ios15.0-simulator`,
           join(directory, 'Ayumi.swift'),
           join(fixtures, 'AyumiSetup.swift'),
+          join(fixtures, 'AyumiPush.swift'),
           join(fixtures, 'AyumiEvents.swift'),
         ],
         cwd: directory,
@@ -228,7 +229,7 @@ async function testFlutter(_options, context) {
   const fixtureDirectory = await makeTemporaryDirectory(join(directory, FLUTTER_FIXTURE_PREFIX))
   try {
     await copyFile(join(directory, 'lib', 'ayumi.dart'), join(fixtureDirectory, 'ayumi.dart'))
-    for (const name of ['ayumi_setup.dart', 'ayumi_events.dart']) {
+    for (const name of ['ayumi_setup.dart', 'ayumi_push.dart', 'ayumi_events.dart']) {
       await copyFile(join(context.fixtures, 'flutter', name), join(fixtureDirectory, name))
     }
     return await runSteps(

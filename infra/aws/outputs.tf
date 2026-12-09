@@ -39,6 +39,13 @@ locals {
     ] : [],
     var.mfa == "optional" ? ["mfa is optional: operators may sign in without a second factor."] : [],
     var.publish_approval == "off" ? ["publish_approval is off: one operator can publish without review."] : [],
+    local.has_push_identity && !local.has_push ? [
+      "Push notifications stay off: push_fcm_project_id is set without push_wif_audience, so only the push worker's role (push_worker_identity) exists. Grant it the send role on the Firebase project through a workload identity provider (README), then set push_wif_audience and apply again.",
+    ] : [],
+    local.has_push ? [
+      "PRIV-01: push notifications are on; the push worker sends device tokens, notification texts, open tokens and links to fcm.googleapis.com and exchanges its role's identity at sts.googleapis.com.",
+      "SEC-86: the push worker examines at most ${var.push_daily_limit} devices per day (push_daily_limit); every device examined is a read of the table.",
+    ] : [],
     ["A billing budget alert on the account is recommended; the ceilings above bound the request rate, not the monthly total."],
   )
 }
@@ -127,4 +134,14 @@ output "static_bucket" {
 output "api_function_name" {
   description = "Name of the API function."
   value       = aws_lambda_function.api.function_name
+}
+
+output "push_worker_identity" {
+  description = "ARN of the push worker's role, which the workload identity provider on the Firebase side admits; empty without push."
+  value       = local.has_push_identity ? aws_iam_role.push[0].arn : ""
+}
+
+output "push_google_member" {
+  description = "IAM member to grant the send role on the Firebase project; <project-number> and <pool> stay to be filled while push_wif_audience is empty. Empty without push."
+  value       = local.has_push_identity ? local.push_google_member : ""
 }

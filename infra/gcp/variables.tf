@@ -580,3 +580,80 @@ variable "uploaded_image_total_mb" {
     error_message = "uploaded_image_total_mb must be a whole number from 0 to 1000."
   }
 }
+
+variable "push_fcm_project_id" {
+  type        = string
+  default     = ""
+  description = "Firebase project of the apps that receive push notifications (AYUMI_PUSH_FCM_PROJECT_ID). Empty means no push resource."
+
+  validation {
+    condition     = var.push_fcm_project_id == "" || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.push_fcm_project_id))
+    error_message = "push_fcm_project_id must be empty or match ^[a-z][a-z0-9-]{4,28}[a-z0-9]$."
+  }
+}
+
+variable "push_wif_audience" {
+  type        = string
+  default     = ""
+  description = "Not used on GCP: the push worker authenticates with its own service account. Must stay empty."
+
+  validation {
+    condition     = var.push_wif_audience == ""
+    error_message = "push_wif_audience is for AWS and Azure; on GCP the push worker uses its own service account."
+  }
+}
+
+variable "push_wif_service_account" {
+  type        = string
+  default     = ""
+  description = "Not used on GCP: the push worker authenticates with its own service account. Must stay empty."
+
+  validation {
+    condition     = var.push_wif_service_account == ""
+    error_message = "push_wif_service_account is for AWS and Azure; on GCP the push worker uses its own service account."
+  }
+}
+
+variable "push_max_devices" {
+  type        = number
+  default     = 200000
+  description = "Push devices an environment may hold (AYUMI_PUSH_MAX_DEVICES), 1 to 1000000."
+
+  validation {
+    condition     = var.push_max_devices == floor(var.push_max_devices) && var.push_max_devices >= 1 && var.push_max_devices <= 1000000
+    error_message = "push_max_devices must be a whole number from 1 to 1000000."
+  }
+}
+
+variable "push_daily_limit" {
+  type        = number
+  default     = 50000
+  description = "Push devices examined per calendar day (AYUMI_PUSH_DAILY_LIMIT), 0 to 1000000; 0 pauses sending (spend ceiling, SEC-86)."
+
+  validation {
+    condition     = var.push_daily_limit == floor(var.push_daily_limit) && var.push_daily_limit >= 0 && var.push_daily_limit <= 1000000
+    error_message = "push_daily_limit must be a whole number from 0 to 1000000."
+  }
+}
+
+variable "push_tick_minutes" {
+  type        = number
+  default     = 1
+  description = "Minutes between two starts of the push worker (AYUMI_PUSH_TICK_MINUTES), 1 to 15."
+
+  validation {
+    condition     = var.push_tick_minutes == floor(var.push_tick_minutes) && var.push_tick_minutes >= 1 && var.push_tick_minutes <= 15
+    error_message = "push_tick_minutes must be a whole number from 1 to 15."
+  }
+}
+
+variable "push_concurrency" {
+  type        = number
+  default     = 20
+  description = "Requests to FCM in flight at once (AYUMI_PUSH_CONCURRENCY), 1 to 50."
+
+  validation {
+    condition     = var.push_concurrency == floor(var.push_concurrency) && var.push_concurrency >= 1 && var.push_concurrency <= 50
+    error_message = "push_concurrency must be a whole number from 1 to 50."
+  }
+}

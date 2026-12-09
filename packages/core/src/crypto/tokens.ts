@@ -21,13 +21,14 @@ const identifierSchema = z
   .max(64)
   .regex(/^[a-z0-9_]{1,64}$/)
 const countSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
+export const VISITOR_DIGEST_PATTERN = /^[0-9a-f]{16}$/
 
 export const decisionTokenPayloadSchema = z.strictObject({
   t: z.literal('d'),
   c: identifierSchema,
   v: identifierSchema.nullable(),
   r: countSchema,
-  s: z.string().regex(/^[0-9a-f]{16}$/),
+  s: z.string().regex(VISITOR_DIGEST_PATTERN),
   i: countSchema,
   x: countSchema,
   p: z.literal(1).optional(),
@@ -76,7 +77,11 @@ export async function signDecisionToken(key: CryptoKey, payload: DecisionTokenPa
   return `${body}.${base64UrlEncode(await hmacSha256(key, body))}`
 }
 
-async function matchesAnyKey(keys: readonly CryptoKey[], body: string, mac: Uint8Array): Promise<boolean> {
+export async function matchesAnyKey(
+  keys: readonly CryptoKey[],
+  body: string,
+  mac: Uint8Array,
+): Promise<boolean> {
   let matched = false
   for (const key of keys) {
     const expected = await hmacSha256(key, body)
@@ -99,7 +104,7 @@ function parsePayload(body: string): DecisionTokenPayload | null {
   return parsed.success ? parsed.data : null
 }
 
-function splitToken(token: unknown): { body: string; mac: Uint8Array } | null {
+export function splitToken(token: unknown): { body: string; mac: Uint8Array } | null {
   if (typeof token !== 'string' || token.length > MAX_TOKEN_UNITS) return null
   const cut = token.indexOf('.')
   if (cut < 1 || cut !== token.lastIndexOf('.')) return null

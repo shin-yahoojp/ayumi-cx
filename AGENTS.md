@@ -15,7 +15,7 @@ packages/
                    password hashing is the separate entry point @ayumi-cx/core/node)
   api/             HTTP API: kernel/ (config, http, ports, security), modules/ (use cases), storage/ and drivers/
                    (one driver per database behind the shared storage port, one per object store behind the
-                   object-store port), entry/ (Node.js server, function adapter)
+                   object-store port), entry/ (Node.js server, function adapter, push worker)
   admin/           admin console (React)
   cli/             ayumi-cx: init and migrate
   clients/
@@ -76,7 +76,7 @@ A change is complete only when build, lint, type check, unit tests and end-to-en
 3. **No money outside the README files.** Amounts, price plans and commercial-support information appear only in `README.md` and `README.ja.md`. Sample copy in templates, fixtures and tests uses percentages or plain words.
 4. **Complete source.** No unfinished markers, placeholders, stand-in implementations or elided code. Test doubles live in test files only and are called fake or stub. Comments only where a non-obvious security or correctness invariant needs one line.
 5. **Security first.** Validate every external input at the boundary with strict schemas and explicit limits; compare secrets, tokens, digests and codes in constant time; no `eval`, `new Function` or string timers; never build a `RegExp` from external input; never log secrets, tokens, request bodies, client addresses or visitor identifiers; build maps with dynamic keys without a prototype and reject `__proto__`, `prototype` and `constructor`; fail closed.
-6. **Privacy first.** Clients talk only to the configured Ayumi endpoint; the API talks only to the operator's own database, object store and secret store, and — only while single sign-on is configured — to the three addresses of that one issuer (`SEC-27`). No telemetry, no remote fonts, no assets from other origins.
+6. **Privacy first.** Clients talk only to the configured Ayumi endpoint; the API talks only to the operator's own database, object store and secret store, and — only while single sign-on is configured — to the three addresses of that one issuer (`SEC-27`). The push worker is the second exception: only while push notifications are configured, it talks to the FCM send address of the one configured Firebase project and, on AWS and Azure, to Google's token exchange (and to the credentials address only with a configured service account to impersonate), exactly the hosts of `SEC-80`, carrying no profile data (`PRIV-15`). No telemetry, no remote fonts, no assets from other origins.
 7. **Product name.** Written Ayumi in prose; identifiers keep their own casing (`AYUMI_*`, `ayumi…`, `Ayumi`).
 8. **Style.** TypeScript strict, ES modules, small focused functions, early returns, no `any`, no non-null assertions in `src`, no default exports unless a tool requires one. Formatting follows `.prettierrc.json`.
 

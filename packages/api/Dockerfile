@@ -23,6 +23,7 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=build /deploy/node_modules /app/node_modules
 COPY --from=build /repo/packages/api/dist/server/index.mjs /app/dist/server/index.mjs
+COPY --from=build /repo/packages/api/dist/push-worker/index.mjs /app/dist/push-worker/index.mjs
 COPY build/static /app/static
 USER node
 EXPOSE 8787

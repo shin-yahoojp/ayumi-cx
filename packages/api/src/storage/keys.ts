@@ -39,12 +39,21 @@ export const MAX_THROTTLE_TTL_MS = 24 * 60 * 60 * 1000
 export const SINGLE_SESSION_PROFILE_TTL_MS = 7 * DAY_MS
 export const LINK_REFRESH_MARGIN_MS = 30 * DAY_MS
 export const CONTENT_REF_UNITS = 32
+export const PUSH_SHARDS = 16
+export const PUSH_DEVICE_TTL_MS = 60 * DAY_MS
+export const PUSH_SENT_TTL_MS = 8 * DAY_MS
+export const PUSH_BUDGET_TTL_MS = 3 * DAY_MS
+export const PUSH_TEST_TTL_MS = DAY_MS
+export const PUSH_TEST_COUNT_TTL_MS = 2 * 60 * 60 * 1000
+export const PUSH_HEARTBEAT_SK = '0000000000000#TICK'
 
 const HOUR_MS = 60 * 60 * 1000
 const ULID_PATTERN = new RegExp(`^${ULID_SOURCE}$`)
 const CONTENT_REF_PATTERN = /^[0-9a-f]{32}$/
 const THROTTLE_KIND_PATTERN = /^[a-z][a-z0-9_]{0,31}$/
 const MONTH_PATTERN = /^[0-9]{6}$/
+const HOUR_KEY_PATTERN = /^[0-9]{10}$/
+const TOKEN_INDEX_PATTERN = /^[0-9a-f]{64}$/
 const PREFIXED_ULID_PATTERNS = {
   cmp: new RegExp(`^cmp_${ULID_SOURCE}$`),
   var: new RegExp(`^var_${ULID_SOURCE}$`),
@@ -52,6 +61,8 @@ const PREFIXED_ULID_PATTERNS = {
   opr: new RegExp(`^opr_${ULID_SOURCE}$`),
   key: new RegExp(`^key_${ULID_SOURCE}$`),
   ses: new RegExp(`^ses_${ULID_SOURCE}$`),
+  psh: new RegExp(`^psh_${ULID_SOURCE}$`),
+  tst: new RegExp(`^tst_${ULID_SOURCE}$`),
 } as const
 
 function requireMatch(value: unknown, pattern: RegExp, part: string): string {
@@ -126,6 +137,20 @@ function feedHour(epochMs: unknown): string {
     padded(date.getUTCDate(), 2) +
     padded(date.getUTCHours(), 2)
   )
+}
+
+function pushCampaignId(value: unknown): string {
+  return requireMatch(value, PREFIXED_ULID_PATTERNS.psh, 'push campaign id')
+}
+
+function pushTestId(value: unknown): string {
+  return requireMatch(value, PREFIXED_ULID_PATTERNS.tst, 'push test id')
+}
+
+function pushShard(value: unknown): string {
+  return requireInteger(value, 0, PUSH_SHARDS - 1, 'push shard')
+    .toString(16)
+    .padStart(2, '0')
 }
 
 function auditSeq(value: unknown): number {
@@ -274,6 +299,68 @@ export const keys = Object.freeze({
     skFrom: padded(auditSeq(seq), 12),
   }),
   auditHead: (): DocumentKey => ({ pk: 'AUDIT_HEAD', sk: 'H' }),
+
+  pushDevice: (shard: number, visitor: string): DocumentKey => ({
+    pk: `PUSH_DEVICE#${pushShard(shard)}`,
+    sk: visitorId(visitor),
+  }),
+  pushDevicesAfter: (shard: number, after: string | null): KeyRange =>
+    after === null
+      ? { pk: `PUSH_DEVICE#${pushShard(shard)}` }
+      : { pk: `PUSH_DEVICE#${pushShard(shard)}`, skFrom: `${visitorId(after)}!` },
+  pushToken: (index: string): DocumentKey => ({
+    pk: 'PUSH_TOKEN',
+    sk: requireMatch(index, TOKEN_INDEX_PATTERN, 'push token index'),
+  }),
+  pushGuard: (): DocumentKey => ({ pk: 'PUSH_GUARD', sk: 'G' }),
+  pushCampaign: (id: string): DocumentKey => ({ pk: 'PUSH_CAMPAIGN', sk: pushCampaignId(id) }),
+  pushCampaigns: (): KeyRange => ({ pk: 'PUSH_CAMPAIGN' }),
+  archivedPushCampaign: (id: string): DocumentKey => ({
+    pk: 'PUSH_CAMPAIGN_ARCHIVE',
+    sk: pushCampaignId(id),
+  }),
+  archivedPushCampaigns: (): KeyRange => ({ pk: 'PUSH_CAMPAIGN_ARCHIVE' }),
+  pushDue: (dueAtMs: number, id: string): DocumentKey => ({
+    pk: 'PUSH_DUE',
+    sk: `${epochPart(dueAtMs, 'due time')}#${pushCampaignId(id)}`,
+  }),
+  pushTestDue: (requestedAtMs: number, id: string): DocumentKey => ({
+    pk: 'PUSH_DUE',
+    sk: `${epochPart(requestedAtMs, 'test time')}#${pushTestId(id)}`,
+  }),
+  pushHeartbeat: (): DocumentKey => ({ pk: 'PUSH_DUE', sk: PUSH_HEARTBEAT_SK }),
+  pushDueUntil: (nowMs: number): KeyRange => ({ pk: 'PUSH_DUE', skTo: epochPart(nowMs + 1, 'due time') }),
+  pushRun: (id: string): DocumentKey => ({ pk: 'PUSH_RUN', sk: pushCampaignId(id) }),
+  pushSent: (startedAtMs: number, id: string): DocumentKey => ({
+    pk: 'PUSH_SENT',
+    sk: `${epochPart(startedAtMs, 'start time')}#${pushCampaignId(id)}`,
+  }),
+  pushSentSince: (fromMs: number): KeyRange => ({
+    pk: 'PUSH_SENT',
+    skFrom: epochPart(Math.max(fromMs, 0), 'start time'),
+  }),
+  pushReceipt: (id: string, shard: number, firstKey: string): DocumentKey => ({
+    pk: `PUSH_RECEIPT#${pushCampaignId(id)}`,
+    sk: `${pushShard(shard)}#${visitorId(firstKey)}`,
+  }),
+  pushReceiptsOfShard: (id: string, shard: number): KeyRange =>
+    prefixRange(`PUSH_RECEIPT#${pushCampaignId(id)}`, `${pushShard(shard)}#`),
+  pushBudget: (day: string): DocumentKey => ({ pk: 'PUSH_BUDGET', sk: dayKey(day) }),
+  pushTest: (id: string, testId: string): DocumentKey => ({
+    pk: `PUSH_TEST#${pushCampaignId(id)}`,
+    sk: pushTestId(testId),
+  }),
+  pushTests: (id: string): KeyRange => ({ pk: `PUSH_TEST#${pushCampaignId(id)}` }),
+  pushTestCount: (id: string, hour: string): DocumentKey => ({
+    pk: 'PUSH_TEST_COUNT',
+    sk: `${operatorId(id)}#${requireMatch(hour, HOUR_KEY_PATTERN, 'hour')}`,
+  }),
+  pushTotals: (id: string): DocumentKey => ({ pk: `PSTAT#${pushCampaignId(id)}`, sk: 'T' }),
+  pushOpens: (id: string, day: string, shard: number): DocumentKey => ({
+    pk: `PSTAT#${pushCampaignId(id)}`,
+    sk: `O#${dayKey(day)}#${shardPart(shard)}`,
+  }),
+  pushOpensRange: (id: string): KeyRange => prefixRange(`PSTAT#${pushCampaignId(id)}`, 'O#'),
 })
 
 export type StorageKeys = typeof keys
@@ -313,6 +400,11 @@ export const expiry = Object.freeze({
   feedEntry: (receivedAtMs: number): number => seconds(receivedAtMs + FEED_TTL_MS),
   session: (expiresAtMs: number): number => seconds(expiresAtMs),
   credentialToken: (issuedAtMs: number): number => seconds(issuedAtMs + CREDENTIAL_TOKEN_TTL_MS),
+  pushDevice: (nowMs: number): number => seconds(nowMs + PUSH_DEVICE_TTL_MS),
+  pushSent: (nowMs: number): number => seconds(nowMs + PUSH_SENT_TTL_MS),
+  pushBudget: (nowMs: number): number => seconds(nowMs + PUSH_BUDGET_TTL_MS),
+  pushTest: (nowMs: number): number => seconds(nowMs + PUSH_TEST_TTL_MS),
+  pushTestCount: (nowMs: number): number => seconds(nowMs + PUSH_TEST_COUNT_TTL_MS),
   throttle: (nowMs: number, windowMs: number): number => {
     if (!Number.isFinite(windowMs) || windowMs <= 0 || windowMs > MAX_THROTTLE_TTL_MS) {
       throw new StorageKeyError('throttle window')

@@ -32,6 +32,10 @@ locals {
     edge_https_fr   = "${local.prefix}-edge-https-fr"
     edge_http_fr    = "${local.prefix}-edge-http-fr"
     edge_waf        = "${local.prefix}-edge-waf"
+    push_service    = "${local.prefix}-push"
+    push_job        = "${local.prefix}-push"
+    push_account    = length("${local.prefix}-push") <= 30 ? "${local.prefix}-push" : "${substr(local.prefix, 0, 15)}-${substr(local.suffix, 0, 4)}-push"
+    push_scheduler  = length("${local.prefix}-push-tick") <= 30 ? "${local.prefix}-push-tick" : "${substr(local.prefix, 0, 15)}-${substr(local.suffix, 0, 4)}-push-tick"
   }
 
   secret_ids = {
@@ -47,6 +51,7 @@ locals {
   bootstrap_requested = var.admin_email != ""
   recovery_requested  = var.recovery_owner_email != ""
   single_sign_on      = var.oidc_issuer != ""
+  has_push            = var.push_fcm_project_id != ""
 
   secrets = merge(
     {
@@ -87,7 +92,16 @@ locals {
   client_address_header = "X-Ayumi-Client-Address"
   registry_keep_count   = 10
   registry_expire_after = "7776000s"
-  api_log_filter        = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${local.names.service}\""
+  api_log_filter = (local.has_push ?
+    "resource.type=\"cloud_run_revision\" AND (resource.labels.service_name=\"${local.names.service}\" OR resource.labels.service_name=\"${local.names.push_service}\")" :
+    "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${local.names.service}\""
+  )
+  push_cpu_limit       = "0.5"
+  push_memory          = "512Mi"
+  push_request_timeout = "120s"
+  push_deadline        = "150s"
+  push_tick_path       = "/tick"
+  push_schedule        = "*/${var.push_tick_minutes} * * * *"
 
   project_number = data.google_project.this.number
 
@@ -153,6 +167,14 @@ locals {
       AYUMI_OIDC_CLIENT_ID       = var.oidc_client_id
       AYUMI_OIDC_ALLOWED_DOMAINS = join(",", var.oidc_allowed_domains)
     } : {},
+    local.has_push ? {
+      AYUMI_PUSH_FCM_PROJECT_ID = var.push_fcm_project_id
+      AYUMI_PUSH_CREDENTIALS    = "gcp"
+      AYUMI_PUSH_MAX_DEVICES    = tostring(var.push_max_devices)
+      AYUMI_PUSH_DAILY_LIMIT    = tostring(var.push_daily_limit)
+      AYUMI_PUSH_TICK_MINUTES   = tostring(var.push_tick_minutes)
+      AYUMI_PUSH_CONCURRENCY    = tostring(var.push_concurrency)
+    } : {},
   )
 
   secret_env = merge(
@@ -216,6 +238,10 @@ locals {
     ],
     var.env_kind == "production" && !var.enable_edge ? [
       "A production environment without an edge has no cache, no custom domain and no Cloud Armor option.",
+    ] : [],
+    local.has_push ? [
+      "PRIV-01: push notifications are on; the push worker sends device tokens, notification texts, open tokens and links to fcm.googleapis.com. Grant its service account (push_worker_identity) the send role on the Firebase project (README).",
+      "SEC-86: the push worker examines at most ${var.push_daily_limit} devices per day (push_daily_limit); every device examined is a Firestore read.",
     ] : [],
   )
 }

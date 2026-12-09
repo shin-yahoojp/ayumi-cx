@@ -14,9 +14,13 @@ const REQUIRE_SHIM = [
   'const require = __ayumiCreateRequire(import.meta.url);',
 ].join('\n')
 
+const PUSH_LAMBDA_EXTERNAL = ['@google-cloud/*', '@azure/*', 'google-gax', '@grpc/*']
+
 const bundles = [
   { name: 'server', entry: 'src/entry/node.ts', external: RUNTIME_RESOLVED },
   { name: 'lambda', entry: 'src/entry/lambda.ts', external: OTHER_CLOUD_SDKS },
+  { name: 'push-worker', entry: 'src/entry/push-worker.ts', external: RUNTIME_RESOLVED },
+  { name: 'lambda-push', entry: 'src/entry/push-lambda.ts', external: PUSH_LAMBDA_EXTERNAL },
 ]
 
 async function bundle({ name, entry, external }) {
@@ -52,6 +56,12 @@ function assertSeparation(results) {
     /node_modules\/(?:\.pnpm\/)?(?:@google-cloud|@azure|google-auth-library)/.test(input),
   )
   if (leaked.length > 0) throw new Error(`the Lambda bundle contains another cloud's SDK: ${leaked[0]}`)
+  const push = results.find((entry) => entry.name === 'lambda-push')
+  const pushLeaked = push.inputs.filter((input) =>
+    /node_modules\/(?:\.pnpm\/)?(?:@google-cloud|@azure)/.test(input),
+  )
+  if (pushLeaked.length > 0)
+    throw new Error(`the push Lambda bundle contains a database SDK: ${pushLeaked[0]}`)
 }
 
 await rm(distRoot, { recursive: true, force: true })

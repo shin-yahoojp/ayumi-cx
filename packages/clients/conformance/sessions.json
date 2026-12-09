@@ -180,6 +180,33 @@
     "expected": false
   },
   {
+    "name": "opening a push notification after two hours",
+    "input": {
+      "lastEventAtMs": 1796110200000,
+      "nowMs": 1796117400000,
+      "eventType": "push_open"
+    },
+    "expected": true
+  },
+  {
+    "name": "opening a push notification after five minutes",
+    "input": {
+      "lastEventAtMs": 1796117100000,
+      "nowMs": 1796117400000,
+      "eventType": "push_open"
+    },
+    "expected": false
+  },
+  {
+    "name": "opening a push notification as the first event ever",
+    "input": {
+      "lastEventAtMs": null,
+      "nowMs": 1796117400000,
+      "eventType": "push_open"
+    },
+    "expected": true
+  },
+  {
     "name": "the clock went backwards",
     "input": {
       "lastEventAtMs": 1796118000000,

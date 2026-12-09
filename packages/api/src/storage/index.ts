@@ -35,6 +35,8 @@ import { createPreviewCodesRepository } from './preview-codes.js'
 import type { PreviewCodesRepository } from './preview-codes.js'
 import { createProfilesRepository } from './profiles.js'
 import type { ProfilesRepository } from './profiles.js'
+import { createPushRepository } from './push.js'
+import type { PushRepository } from './push.js'
 import { createSegmentsRepository } from './segments.js'
 import type { SegmentsRepository } from './segments.js'
 import { createSessionsRepository } from './sessions.js'
@@ -62,6 +64,7 @@ export * from './live-set.js'
 export * from './operators.js'
 export * from './preview-codes.js'
 export * from './profiles.js'
+export * from './push.js'
 export * from './segments.js'
 export * from './sessions.js'
 export * from './statistics.js'
@@ -84,6 +87,7 @@ export interface Repositories {
   readonly apiKeys: ApiKeysRepository
   readonly credentialTokens: CredentialTokensRepository
   readonly throttles: ThrottlesRepository
+  readonly push: PushRepository
 }
 
 export interface StorageDependencies {
@@ -155,6 +159,7 @@ export function createStorage(deps: StorageDependencies): Storage {
     apiKeys: createApiKeysRepository({ store, clock }),
     credentialTokens: createCredentialTokensRepository({ store }),
     throttles: createThrottlesRepository({ store, clock, throttleKey: keys.throttle }),
+    push: createPushRepository({ store, clock }),
   })
   const auditLog = createAuditLog({
     store,

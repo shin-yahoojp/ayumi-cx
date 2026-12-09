@@ -50,6 +50,7 @@ export const EVENT_TYPES = [
   'campaign_impression',
   'campaign_click',
   'campaign_dismiss',
+  'push_open',
 ] as const
 export const eventTypeSchema = z.enum(EVENT_TYPES)
 export const BUILT_IN_EVENT_KEY_SOURCE = EVENT_TYPES.filter((type) => type !== 'custom').join('|')
@@ -143,6 +144,7 @@ export const clientEventSchema = z.discriminatedUnion('type', [
     token: decisionTokenSchema,
     reason: dismissReasonSchema,
   }),
+  z.object({ ...clientEventBase, type: z.literal('push_open'), token: decisionTokenSchema }),
 ])
 export type ClientEvent = z.infer<typeof clientEventSchema>
 

@@ -9,6 +9,7 @@ const adminDist = join(root, 'packages', 'admin', 'dist')
 const webDist = join(root, 'packages', 'clients', 'web', 'dist')
 const releases = join(root, 'packages', 'clients', 'web', 'releases')
 const lambdaDist = join(root, 'packages', 'api', 'dist', 'lambda')
+const pushLambdaDist = join(root, 'packages', 'api', 'dist', 'lambda-push')
 const manifestPath = join(releases, 'manifest.json')
 
 function fail(message) {
@@ -30,6 +31,7 @@ const required = [
   [join(webDist, 'ayumi.debug.js'), 'packages/clients/web/dist/ayumi.debug.js'],
   [manifestPath, 'packages/clients/web/releases/manifest.json'],
   [join(lambdaDist, 'index.mjs'), 'packages/api/dist/lambda/index.mjs'],
+  [join(pushLambdaDist, 'index.mjs'), 'packages/api/dist/lambda-push/index.mjs'],
 ]
 const missing = []
 for (const [path, label] of required) {
@@ -53,8 +55,10 @@ for (const [version, entry] of entries) {
 
 const staticDir = join(target, 'static')
 const lambdaDir = join(target, 'lambda')
+const pushLambdaDir = join(target, 'lambda-push')
 await rm(staticDir, { recursive: true, force: true })
 await rm(lambdaDir, { recursive: true, force: true })
+await rm(pushLambdaDir, { recursive: true, force: true })
 await mkdir(join(staticDir, 'admin'), { recursive: true })
 
 await cp(adminDist, join(staticDir, 'admin'), { recursive: true })
@@ -67,5 +71,6 @@ await cp(manifestPath, join(staticDir, 'ayumi-manifest.json'))
 
 await cp(lambdaDist, lambdaDir, { recursive: true })
 await cp(manifestPath, join(lambdaDir, 'ayumi-manifest.json'))
+await cp(pushLambdaDist, pushLambdaDir, { recursive: true })
 
-process.stdout.write(`assemble-build: wrote ${staticDir} and ${lambdaDir}\n`)
+process.stdout.write(`assemble-build: wrote ${staticDir}, ${lambdaDir} and ${pushLambdaDir}\n`)

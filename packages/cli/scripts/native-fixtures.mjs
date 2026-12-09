@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { installationSnippet } from '@ayumi-cx/core'
+import { installationSnippet, pushSnippet } from '@ayumi-cx/core'
 import { build } from 'esbuild'
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -38,6 +38,11 @@ async function writeSetupFixtures(outDir) {
     const path = join(directory, snippet.fileName)
     await writeFile(path, snippet.code, { mode: 0o644 })
     written.push(path)
+    if (client === 'web') continue
+    const push = pushSnippet(client)
+    const pushPath = join(directory, push.fileName)
+    await writeFile(pushPath, push.code, { mode: 0o644 })
+    written.push(pushPath)
   }
   return written
 }

@@ -12,7 +12,7 @@ export interface LiveCampaign {
   requiredVariables: string[]
 }
 
-export type PreparedEvent = Omit<StoredEvent, 'profileId' | 'campaign' | 'preview'> & {
+export type PreparedEvent = Omit<StoredEvent, 'profileId' | 'campaign' | 'preview' | 'push'> & {
   ringKey: string
   subject: { visitorId: string } | { userKey: string }
   link?: { userKey: string }
@@ -26,6 +26,7 @@ export type PreparedEvent = Omit<StoredEvent, 'profileId' | 'campaign' | 'previe
     reason?: 'user' | 'navigation'
     renderError?: string
   }
+  pushOpen?: { campaignId: string }
 }
 
 export type CounterDelta =
@@ -38,3 +39,4 @@ export type CounterDelta =
       day: string
       fields: Partial<ArmCounters>
     }
+  | { kind: 'push_open'; pushCampaignId: string; day: string; platform: 'ios' | 'android' }

@@ -17,6 +17,7 @@ const List<String> _files = [
   'links.json',
   'bridge-messages.json',
   'url-hygiene.json',
+  'push.json',
 ];
 
 List<Map<String, Object?>> _load(String file) {
@@ -230,6 +231,56 @@ void main() {
       expect(input['url'], isA<String>());
       expect(vector['expected'], anyOf(isNull, isA<String>()));
     });
+  });
+
+  test('push.json', () {
+    final kinds = <String>{};
+    check('push.json', (vector) {
+      final input = _input(vector);
+      final kind = input['kind']! as String;
+      kinds.add(kind);
+      final name = vector['name'] as String;
+      switch (kind) {
+        case 'token':
+          expect(AyumiRules.pushTokenValid(input['value']), vector['expected'],
+              reason: name);
+        case 'digest':
+          expect(AyumiRules.pushTokenDigest(input['token']! as String),
+              vector['expected'],
+              reason: name);
+        case 'open':
+          final result = AyumiRules.pushOpenData(
+            input['data']! as Map<String, Object?>,
+            (input['linkSchemes']! as List<Object?>).cast<String>(),
+            input['allowHttpLinks']! as bool,
+          );
+          expect({
+            'record': result.record,
+            'link': result.link
+          }, vector['expected'], reason: name);
+        case 'refresh':
+          final stored = input['stored'] as Map<String, Object?>?;
+          expect(
+            AyumiRules.pushRefreshDue(
+              stored == null
+                  ? null
+                  : (
+                      digest: stored['digest']! as String,
+                      visitorId: stored['visitorId']! as String,
+                      atMs: stored['atMs']! as int,
+                    ),
+              input['digest'] as String?,
+              input['visitorId']! as String,
+              input['nowMs']! as int,
+            ),
+            vector['expected'],
+            reason: name,
+          );
+        default:
+          fail('unknown kind in $name');
+      }
+    });
+    expect(kinds, {'token', 'digest', 'open', 'refresh'});
   });
 
   test('every vector file was consumed entirely', () {

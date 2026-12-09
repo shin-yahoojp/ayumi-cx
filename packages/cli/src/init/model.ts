@@ -60,6 +60,10 @@ export interface Answers {
   readonly oidcClientId: string | null
   readonly oidcAllowedDomains: readonly string[]
   readonly passwordSignIn: OnOff
+  readonly pushFcmProject: string | null
+  readonly pushWifAudience: string | null
+  readonly pushWifServiceAccount: string | null
+  readonly pushAzureTokenAudience: string | null
 }
 
 export interface Tuning {
@@ -72,6 +76,10 @@ export interface Tuning {
   readonly urlQueryAllowlist: readonly string[]
   readonly urlPathRedact: readonly string[]
   readonly uploadedImageTotalMb: number
+  readonly pushMaxDevices: number
+  readonly pushDailyLimit: number
+  readonly pushTickMinutes: number
+  readonly pushConcurrency: number
 }
 
 export const DEFAULT_TUNING: Tuning = {
@@ -84,6 +92,22 @@ export const DEFAULT_TUNING: Tuning = {
   urlQueryAllowlist: DEFAULT_QUERY_ALLOWLIST,
   urlPathRedact: [],
   uploadedImageTotalMb: 100,
+  pushMaxDevices: 200_000,
+  pushDailyLimit: 50_000,
+  pushTickMinutes: 1,
+  pushConcurrency: 20,
+}
+
+export function defaultPushTickMinutes(cloud: Cloud): number {
+  return cloud === 'azure' ? 5 : DEFAULT_TUNING.pushTickMinutes
+}
+
+export function defaultTuning(cloud: Cloud): Tuning {
+  return { ...DEFAULT_TUNING, pushTickMinutes: defaultPushTickMinutes(cloud) }
+}
+
+export function defaultPushTokenAudience(project: string, env: string): string {
+  return `api://${project}-${env}-push`
 }
 
 export type ClientKeys = Readonly<Partial<Record<Platform, string>>>

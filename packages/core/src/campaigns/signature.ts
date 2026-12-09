@@ -16,7 +16,7 @@ function referencedSegments(definition: Definition): string[] {
   return [...new Set([...include, ...exclude])]
 }
 
-function frozenRule(segmentRules: SegmentRules, id: string): RuleGroup | null {
+export function frozenRule(segmentRules: SegmentRules, id: string): RuleGroup | null {
   if (isForbiddenKey(id)) throw new TypeError('a segment id is not valid')
   const rule = Object.hasOwn(segmentRules, id) ? segmentRules[id] : undefined
   if (rule === undefined || rule === null) return null

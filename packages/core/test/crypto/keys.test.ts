@@ -163,10 +163,18 @@ describe('environment names', () => {
 describe('deriveKeys', () => {
   const macPurposes = ['user', 'property', 'assign', 'csrf', 'throttle', 'audit', 'meta', 'sso'] as const
   const aesPurposes = ['field', 'handle'] as const
+  const pushPurposes = [
+    ['pushField', 'push-field', 'AES-GCM'],
+    ['pushIndex', 'push-index', 'HMAC'],
+    ['pushReceipt', 'push-receipt', 'HMAC'],
+  ] as const
 
-  it('returns exactly the eleven keys of the key table, none of them extractable', async () => {
+  it('returns exactly the fourteen keys of the key table, none of them extractable', async () => {
     const keys = await deriveKeys(MASTER, 'prod')
-    expect(Object.keys(keys).sort()).toEqual([...macPurposes, 'auditTarget', ...aesPurposes].sort())
+    const pushFields = pushPurposes.map(([field]) => field)
+    expect(Object.keys(keys).sort()).toEqual(
+      [...macPurposes, 'auditTarget', ...aesPurposes, ...pushFields].sort(),
+    )
     for (const key of Object.values(keys) as CryptoKey[]) {
       expect(key.extractable).toBe(false)
       await expect(globalThis.crypto.subtle.exportKey('raw', key)).rejects.toThrow()
@@ -190,6 +198,29 @@ describe('deriveKeys', () => {
       )
     },
   )
+
+  it.each(pushPurposes)('derives %s with info ayumi/%s/v1 as %s', async (field, purpose, algorithm) => {
+    const keys = await deriveKeys(MASTER, 'prod')
+    const key = keys[field]
+    expect(key.algorithm.name).toBe(algorithm)
+    expect(key.extractable).toBe(false)
+    if (algorithm === 'HMAC') {
+      expect(await keyedHash(key, 'probe')).toBe(referenceMac(referenceKey(purpose, 'prod'), 'probe'))
+      return
+    }
+    const nonce = new Uint8Array(12)
+    const sealed = new Uint8Array(
+      await globalThis.crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv: nonce },
+        key,
+        new TextEncoder().encode('probe'),
+      ),
+    )
+    const reference = createDecipheriv('aes-256-gcm', referenceKey(purpose, 'prod'), nonce)
+    reference.setAuthTag(sealed.slice(-16))
+    const opened = Buffer.concat([reference.update(sealed.slice(0, -16)), reference.final()])
+    expect(opened.toString('utf8')).toBe('probe')
+  })
 
   it('derives K_audit_target with info ayumi/audit-target/v1, separate from K_audit', async () => {
     const keys = await deriveKeys(MASTER, 'prod')

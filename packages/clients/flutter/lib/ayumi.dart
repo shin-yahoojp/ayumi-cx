@@ -171,6 +171,28 @@ class Ayumi {
 
   void preview(bool on) => _dispatch((engine) => engine.preview(on));
 
+  void setPushToken(String? token) =>
+      _dispatch((engine) => engine.setPushToken(token));
+
+  Uri? pushOpened(Map<String, Object?> data) {
+    try {
+      final engine = _engine;
+      final opened = AyumiRules.pushOpenData(
+        data,
+        engine?.linkSchemes ?? const [],
+        engine?.allowHttpLinks ?? false,
+      );
+      final token = data['ayumi'];
+      if (!opened.record || token is! String) return null;
+      _dispatch((engine) => engine.pushOpened(token));
+      final link = opened.link;
+      if (engine == null || link == null) return null;
+      return Uri.tryParse(link);
+    } catch (_) {
+      return null;
+    }
+  }
+
   void _dispatch(void Function(_Engine) command, {bool alwaysBuffer = false}) {
     if (_inactive) return;
     final engine = _engine;
@@ -396,6 +418,7 @@ abstract final class AyumiRules {
     'campaign_impression',
     'campaign_click',
     'campaign_dismiss',
+    'push_open',
   };
   static const String _codeAlphabet = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
 
@@ -717,11 +740,140 @@ abstract final class AyumiRules {
   }
 
   static bool isProtectedEvent(String type) =>
-      type == 'user_link' || type.startsWith('campaign_');
+      type == 'user_link' ||
+      type == 'push_open' ||
+      type.startsWith('campaign_');
 
   static int overflowIndex(List<String> types) {
     final index = types.indexWhere((type) => !isProtectedEvent(type));
     return index == -1 ? 0 : index;
+  }
+
+  // ---- push (§14.4, CL-17) ------------------------------------------------
+
+  static const int pushRefreshMs = 30 * 24 * 60 * 60 * 1000;
+  static final RegExp _pushToken = RegExp(r'^[A-Za-z0-9_.:-]{32,4096}$');
+  static final RegExp _openTokenPart = RegExp(r'^[A-Za-z0-9_-]+$');
+
+  static bool pushTokenValid(Object? value) =>
+      value is String && _pushToken.hasMatch(value);
+
+  static bool openTokenShape(Object? value) {
+    if (value is! String || value.length > 1024) return false;
+    final parts = value.split('.');
+    return parts.length == 2 && parts.every(_openTokenPart.hasMatch);
+  }
+
+  static ({bool record, String? link}) pushOpenData(
+    Map<String, Object?> data,
+    List<String> linkSchemes,
+    bool allowHttpLinks,
+  ) {
+    if (!openTokenShape(data['ayumi'])) return (record: false, link: null);
+    final link = data['ayumi_link'];
+    final followed =
+        link is String && mayFollowLink(link, linkSchemes, allowHttpLinks);
+    return (record: true, link: followed ? link : null);
+  }
+
+  static String pushTokenDigest(String token) {
+    final hash = _sha256(utf8.encode(token));
+    return hash[0].toRadixString(16).padLeft(8, '0') +
+        hash[1].toRadixString(16).padLeft(8, '0');
+  }
+
+  static String pushRefreshDue(
+    ({String digest, String visitorId, int atMs})? stored,
+    String? digest,
+    String visitorId,
+    int nowMs,
+  ) {
+    if (digest == null) return stored == null ? 'none' : 'remove';
+    if (stored == null ||
+        stored.digest != digest ||
+        stored.visitorId != visitorId) {
+      return 'register';
+    }
+    if (nowMs < stored.atMs || nowMs - stored.atMs >= pushRefreshMs) {
+      return 'register';
+    }
+    return 'none';
+  }
+
+  static const int _mask32 = 0xffffffff;
+  static const List<int> _sha256Initial = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, //
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ];
+  static const List<int> _sha256Rounds = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, //
+    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+
+  static int _rotr(int x, int n) => ((x >> n) | (x << (32 - n))) & _mask32;
+
+  static List<int> _sha256(List<int> message) {
+    final length = message.length;
+    final padded = Uint8List(((length + 9 + 63) ~/ 64) * 64);
+    padded.setRange(0, length, message);
+    padded[length] = 0x80;
+    final bits = length * 8;
+    for (var i = 0; i < 4; i += 1) {
+      padded[padded.length - 1 - i] = (bits >> (8 * i)) & 0xff;
+    }
+    final h = List<int>.of(_sha256Initial);
+    final w = List<int>.filled(64, 0);
+    for (var chunk = 0; chunk < padded.length; chunk += 64) {
+      for (var i = 0; i < 16; i += 1) {
+        final j = chunk + i * 4;
+        w[i] = (padded[j] << 24) |
+            (padded[j + 1] << 16) |
+            (padded[j + 2] << 8) |
+            padded[j + 3];
+      }
+      for (var i = 16; i < 64; i += 1) {
+        final s0 =
+            _rotr(w[i - 15], 7) ^ _rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        final s1 = _rotr(w[i - 2], 17) ^ _rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) & _mask32;
+      }
+      var a = h[0], b = h[1], c = h[2], d = h[3];
+      var e = h[4], f = h[5], g = h[6], k = h[7];
+      for (var i = 0; i < 64; i += 1) {
+        final s1 = _rotr(e, 6) ^ _rotr(e, 11) ^ _rotr(e, 25);
+        final choice = (e & f) ^ ((~e & _mask32) & g);
+        final t1 = (k + s1 + choice + _sha256Rounds[i] + w[i]) & _mask32;
+        final s0 = _rotr(a, 2) ^ _rotr(a, 13) ^ _rotr(a, 22);
+        final majority = (a & b) ^ (a & c) ^ (b & c);
+        final t2 = (s0 + majority) & _mask32;
+        k = g;
+        g = f;
+        f = e;
+        e = (d + t1) & _mask32;
+        d = c;
+        c = b;
+        b = a;
+        a = (t1 + t2) & _mask32;
+      }
+      h[0] = (h[0] + a) & _mask32;
+      h[1] = (h[1] + b) & _mask32;
+      h[2] = (h[2] + c) & _mask32;
+      h[3] = (h[3] + d) & _mask32;
+      h[4] = (h[4] + e) & _mask32;
+      h[5] = (h[5] + f) & _mask32;
+      h[6] = (h[6] + g) & _mask32;
+      h[7] = (h[7] + k) & _mask32;
+    }
+    return h;
   }
 
   static String classifyStatus(int status) {
@@ -950,6 +1102,8 @@ class _Keys {
   static const String consent = 'ayumi.c';
   static const String queue = 'ayumi.q';
   static const String leave = 'ayumi.l';
+  static const String push = 'ayumi.push';
+  static const String pushRemoval = 'ayumi.pr';
 }
 
 class _Session {
@@ -1006,11 +1160,21 @@ class _Decision {
 }
 
 class _Flight {
-  _Flight(this.ids, this.decision, this.generation);
+  _Flight(this.ids, this.decision, this.generation, this.visitorId);
 
   final Set<String> ids;
   final _Decision? decision;
   final int generation;
+  final String visitorId;
+}
+
+class _PushRequest {
+  _PushRequest(this.visitorId, this.token, this.digest, this.pendingRemoval);
+
+  final String visitorId;
+  final String? token;
+  final String? digest;
+  final bool pendingRemoval;
 }
 
 class _Trigger {
@@ -1171,6 +1335,13 @@ class _Engine {
   String? _previewCode;
   final List<_Presented> _presented = [];
   AyumiDeviceInfo _device = const AyumiDeviceInfo();
+  String? _pushToken;
+  bool _pushKnown = false;
+  bool _pushHalted = false;
+  String? _pushAckedVisitor;
+  _PushRequest? _pushFlight;
+  int _pushFailures = 0;
+  Timer? _pushTimer;
 
   static _Engine? create(
       Ayumi owner, AyumiConfig config, AyumiEnvironment env) {
@@ -1212,6 +1383,10 @@ class _Engine {
 
   bool get autoScreenTracking => _config.autoScreenTracking;
 
+  List<String> get linkSchemes => _config.linkSchemes;
+
+  bool get allowHttpLinks => _config.allowHttpLinks;
+
   void debug(String message) {
     if (_config.debug) _env.log('Ayumi: $message');
   }
@@ -1238,6 +1413,8 @@ class _Engine {
     _consent = consent == 'granted' || consent == 'denied' ? consent! : 'unset';
     if (!_allowed) {
       _purgePersistedState();
+      _keepPushRemoval();
+      if (!_deliveryHeld) _pushCheck();
       return;
     }
     _loadState();
@@ -1250,6 +1427,7 @@ class _Engine {
     if (_foreground && _config.autoLifecycle) {
       _recordStartingSession('app_foreground', const {});
     }
+    if (!_deliveryHeld) _pushCheck();
   }
 
   void _loadState() {
@@ -1418,6 +1596,11 @@ class _Engine {
     _leave = null;
     _previewCode = null;
     _purgePersistedState();
+    _pushTimer?.cancel();
+    _pushTimer = null;
+    _pushFailures = 0;
+    _keepPushRemoval();
+    _pushCheck();
     debug('opted out');
   }
 
@@ -1761,6 +1944,7 @@ class _Engine {
 
   void releaseDelivery() {
     _deliveryHeld = false;
+    _pushCheck();
     if (!_flushHeld) return;
     _flushHeld = false;
     _requestFlush();
@@ -1839,6 +2023,7 @@ class _Engine {
       events.map((e) => e.id).toSet(),
       decide ? decision : null,
       _generation,
+      visitorId,
     );
     _flight = flight;
     _state = _TransportState.sending;
@@ -1894,6 +2079,9 @@ class _Engine {
     }
     _removeIds(flight.ids);
     _failures = 0;
+    if (outcome == 'remove' && flight.ids.isNotEmpty) {
+      _pushAckedVisitor = flight.visitorId;
+    }
     final decision = flight.decision;
     if (decision != null && identical(decision, _pending)) {
       _clearPending();
@@ -1909,6 +2097,170 @@ class _Engine {
         _pending != null) {
       _flushRequested = false;
       _send();
+    }
+    _pushCheck();
+  }
+
+  // ---- push registration (§14.4, CL-17) ----------------------------------
+
+  void setPushToken(String? token) {
+    if (token != null && !AyumiRules.pushTokenValid(token)) {
+      debug('push token ignored: invalid');
+      return;
+    }
+    _pushToken = token;
+    _pushKnown = true;
+    _pushCheck();
+  }
+
+  void pushOpened(String token) {
+    if (!_allowed) return;
+    _recordStartingSession('push_open', {'token': token});
+  }
+
+  static int? _whole(Object? value) =>
+      value is int && value >= 0 && value <= AyumiRules.maxSafeInteger
+          ? value
+          : null;
+
+  ({String digest, String visitorId, int atMs})? _storedPush() {
+    final value = _decodeObject(_env.store.read(_Keys.push));
+    if (value is! Map) return null;
+    final digest = value['d'];
+    final visitor = value['v'];
+    final at = _whole(value['t']);
+    if (digest is! String || digest.length != 16 || at == null) return null;
+    if (visitor is! String || !AyumiRules.validClientId(visitor)) return null;
+    return (digest: digest, visitorId: visitor, atMs: at);
+  }
+
+  String? _pendingRemoval() {
+    final text = _env.store.read(_Keys.pushRemoval);
+    if (text == null) return null;
+    final value = _decodeObject(text);
+    final visitor = value is Map ? value['v'] : null;
+    final at = value is Map ? _whole(value['t']) : null;
+    if (visitor is! String ||
+        !AyumiRules.validClientId(visitor) ||
+        at == null) {
+      unawaited(_env.store.remove(_Keys.pushRemoval));
+      return null;
+    }
+    if (_now - at > AyumiRules.weekMs) {
+      unawaited(_env.store.remove(_Keys.pushRemoval));
+      debug('push removal dropped after 7 days');
+      return null;
+    }
+    return visitor;
+  }
+
+  void _writePushRemoval(String visitor) {
+    final text = jsonEncode({'v': visitor, 'p': _platform, 't': _now});
+    unawaited(_env.store.write(_Keys.pushRemoval, text));
+  }
+
+  void _keepPushRemoval() {
+    final stored = _storedPush();
+    if (stored != null) _writePushRemoval(stored.visitorId);
+    unawaited(_env.store.remove(_Keys.push));
+  }
+
+  void _pushCheck() {
+    if (_pushFlight != null || _pushTimer != null) return;
+    final removal = _pendingRemoval();
+    if (removal != null) {
+      _sendPush(_PushRequest(removal, null, null, true));
+      return;
+    }
+    final visitor = _visitorId;
+    if (!_allowed || !_pushKnown || _pushHalted) return;
+    if (_state != _TransportState.idle || _flight != null) return;
+    if (visitor == null || _pushAckedVisitor != visitor) return;
+    final stored = _storedPush();
+    final token = _pushToken;
+    final digest = token == null ? null : AyumiRules.pushTokenDigest(token);
+    switch (AyumiRules.pushRefreshDue(stored, digest, visitor, _now)) {
+      case 'register':
+        if (token != null) {
+          _sendPush(_PushRequest(visitor, token, digest, false));
+        }
+      case 'remove':
+        if (stored != null) {
+          _sendPush(_PushRequest(stored.visitorId, null, null, false));
+        }
+    }
+  }
+
+  void _sendPush(_PushRequest request) {
+    final body = jsonEncode({
+      'clientKey': _clientKey,
+      'visitorId': request.visitorId,
+      'platform': _platform,
+      'token': request.token,
+    });
+    _pushFlight = request;
+    debug(request.token == null
+        ? 'push removal request'
+        : 'push registration request');
+    final url = AyumiRules.endpointPath(_endpoint, '/v1/push/devices');
+    unawaited(_deliverPush(request, url, body));
+  }
+
+  Future<void> _deliverPush(_PushRequest request, Uri url, String body) async {
+    AyumiResponse? response;
+    try {
+      response = await _env.transport.post(url, body);
+    } catch (_) {
+      response = null;
+    }
+    guard(() => _onPushResponse(request, response));
+  }
+
+  void _onPushResponse(_PushRequest request, AyumiResponse? response) {
+    if (!identical(request, _pushFlight)) return;
+    _pushFlight = null;
+    final outcome =
+        response == null ? 'retry' : AyumiRules.classifyStatus(response.status);
+    debug('push response ${response?.status ?? 'network error'} ($outcome)');
+    if (outcome == 'retry') {
+      _pushFailures += 1;
+      final delay = AyumiRules.backoffDelayMs(
+        _pushFailures,
+        response?.retryAfter,
+        _env.random.nextDouble(),
+      );
+      _pushTimer = _env.timer(Duration(milliseconds: delay), () {
+        _pushTimer = null;
+        guard(_pushCheck);
+      });
+      return;
+    }
+    _pushFailures = 0;
+    final digest = request.digest;
+    if (request.pendingRemoval) {
+      unawaited(_env.store.remove(_Keys.pushRemoval));
+    } else if (outcome != 'remove') {
+      _haltPush(response?.status ?? 0);
+    } else if (digest == null) {
+      unawaited(_env.store.remove(_Keys.push));
+    } else if (_allowed) {
+      final text = jsonEncode({'d': digest, 'v': request.visitorId, 't': _now});
+      unawaited(_env.store.write(_Keys.push, text));
+    } else {
+      _writePushRemoval(request.visitorId);
+    }
+    _pushCheck();
+  }
+
+  void _haltPush(int status) {
+    _pushHalted = true;
+    switch (status) {
+      case 404:
+        debug('push is not configured; registration stops for this run');
+      case 409:
+        debug('push registration waits for the next start');
+      default:
+        debug('push registration dropped');
     }
   }
 

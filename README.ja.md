@@ -4,7 +4,7 @@
 
 Ayumi は、Web サイトとアプリにおける行動計測と、サイト内・アプリ内の接客(ポップアップ、バナー、アプリ内メッセージ)のためのオープンソース基盤です。すべての処理が自社のクラウドアカウント(AWS、Google Cloud、Azure)内で完結し、外部 SaaS に依存しません。ページ閲覧、タップ、顧客属性などのデータを、自社アカウントの外部へ送信することはありません。ソフトウェアは無償で、発生する費用はクラウドの利用料のみです。
 
-> **現在の版: 0.1.5(試験版)。** 動作は仕様で定め、[開発](#開発)に書いたテストで確かめていますが、まだ本番で運用した実績はありません。AWS のスタックは、開発用のアカウント 1 つに適用して動かしています。Google Cloud と Azure のスタックは、資格情報なしで動く Terraform のテストだけを通しています。iOS と Android のクライアントは、シミュレーターと単体テストで確かめていて、実機ではまだ確かめていません。1.0 までに変わることがあります。役に立った場合は、[GitHub](https://github.com/shin-yahoojp/ayumi-cx) でスターを付けていただけると、ほかのチームが見つけやすくなります。
+> **現在の版: 0.1.6(試験版)。** 動作は仕様で定め、[開発](#開発)に書いたテストで確かめていますが、まだ本番で運用した実績はありません。AWS のスタックは、開発用のアカウント 1 つに適用して動かしています。Google Cloud と Azure のスタックは、資格情報なしで動く Terraform のテストだけを通しています。iOS と Android のクライアントは、シミュレーターと単体テストで確かめていて、実機ではまだ確かめていません。1.0 までに変わることがあります。役に立った場合は、[GitHub](https://github.com/shin-yahoojp/ayumi-cx) でスターを付けていただけると、ほかのチームが見つけやすくなります。
 
 仕様の詳細は [SPEC.md](SPEC.md)([日本語版](SPEC.ja.md))を参照してください。本 README と仕様書に相違がある場合は、仕様書を正とします。
 
@@ -21,6 +21,7 @@ Ayumi は、Web サイトとアプリにおける行動計測と、サイト内�
 - [クラウドへのデプロイ](#クラウドへのデプロイ)
 - [クライアントの組み込み](#クライアントの組み込み)
 - [本人確認の証明](#本人確認の証明)
+- [プッシュ通知](#プッシュ通知)
 - [自前の配信手段で利用者に届ける](#自前の配信手段で利用者に届ける)
 - [既存の計測コードからの移行](#既存の計測コードからの移行)
 - [秘密の入れ替えと復旧](#秘密の入れ替えと復旧)
@@ -49,20 +50,21 @@ Ayumi は、次の 3 つの方針でこれに応えます。
 - **セグメントとお知らせ** — 条件式によるセグメント(正規表現は使わず、ワイルドカード照合を提供)、ターゲティング、配信期間、表示トリガー(即時、滞在時間、スクロール、イベント)、表示頻度の上限、表示しないグループとの比較を含む、複数のバリエーションの出し分け、目標設定と効果測定。
 - **安全なメッセージ** — 運用者が記述した HTML と CSS は、許可リスト方式で無害化し、ページ本体から隔離した領域に表示します(Web は二重の Shadow DOM、アプリは機能を制限した WebView)。
 - **画像のアップロード** — お知らせに使う PNG、JPEG、GIF、WebP のファイルを、自社のクラウドの非公開の置き場所に保存し、環境自身のアドレスから配信します。GPS の位置情報の項目があるファイルは受け付けません。
-- **自前の配信手段との連携** — 各利用者がどのセグメントに該当するかを自社のバックエンドから照会し、プッシュ通知やメールを自前の配信手段で送信できます。Ayumi 自体がデータを外部へ送信することはありません。
+- **アプリへのプッシュ通知(任意)** — 自社の iOS と Android のアプリへ、Firebase Cloud Messaging を通してプッシュ通知を送ります。お知らせと同じように承認を受け、外から呼び出せない送信用のワーカーが 1 回だけ送ります。ワーカーは鍵のファイルを使わず、クラウドの ID で Google に認証します。設定していない間は何も送りません。
+- **自前の配信手段との連携** — メール、SMS、そのほかの手段については、各利用者がどのセグメントに該当するかを自社のバックエンドから照会し、自前の配信手段で送信できます。これらについて Ayumi 自体がデータを外部へ送信することはありません。
 - **変更管理** — ロールと権限、公開前の承認、改ざんを検知できる監査ログ。
 - **管理画面** — API と同一オリジンで配信するシングルページアプリケーション。
 - **単一ファイルのクライアント 4 種** — Web(TypeScript)、iOS(Swift)、Android(Kotlin)、Flutter(Dart)。挙動は、共通の適合性テストデータで統一しています。
 - **CLI `ayumi-cx`** — `init` は環境 1 つ分の設定とクライアントファイルを生成し、`migrate` は既存の計測コードを解析して Ayumi への移行を準備します。
 - **Terraform** — クラウドごとに自己完結したモジュールを 1 つ、環境ごとに分離したスタックを 1 つ提供します。
 
-バージョン 1 では、以下を意図的に対象外としています(SPEC §1.5): プッシュ通知・メール・SMS の配信、外部への Webhook やエクスポート、運用者が記述するスクリプトを含むメッセージ、サイトをまたぐ識別子。プッシュ通知やメールを Ayumi と併用する方法は、[自前の配信手段で利用者に届ける](#自前の配信手段で利用者に届ける)を参照してください。
+バージョン 1 では、以下を意図的に対象外としています(SPEC §1.5): メール・SMS・Web プッシュの配信、外部への Webhook やエクスポート、運用者が記述するスクリプトを含むメッセージ、サイトをまたぐ識別子。アプリへのプッシュ通知だけは、Firebase Cloud Messaging を通し、設定したときに限って送ります([プッシュ通知](#プッシュ通知))。メールなどを Ayumi と併用する方法は、[自前の配信手段で利用者に届ける](#自前の配信手段で利用者に届ける)を参照してください。
 
 ## 原則とセキュリティ
 
 要点は次のとおりです。
 
-- **データをアカウントの外に出さない:** 利用者や運用者のデータをクラウドアカウントの外部へ送信するコンポーネントはありません。クライアントの通信先は自社の Ayumi エンドポイントのみ、API の通信先は自社のデータベースと秘密の保管先のみです。計測用ビーコン、外部フォントの読み込み、更新確認は一切ありません。CLI もネットワーク通信を行いません。
+- **データをアカウントの外に出さない:** 利用者や運用者のデータをクラウドアカウントの外部へ送信するコンポーネントはありません。クライアントの通信先は自社の Ayumi エンドポイントのみ、API の通信先は自社のデータベースと秘密の保管先のみです。計測用ビーコン、外部フォントの読み込み、更新確認は一切ありません。CLI もネットワーク通信を行いません。例外は 2 つで、どちらも設定したときだけ働きます: 会社のアカウントでのログインは指定した ID プロバイダーと通信します。プッシュ通知では、外から呼び出せない送信用のワーカーが、端末のトークン、通知の文面とリンク、開封の確認用のトークンだけを Firebase Cloud Messaging へ送ります(AWS と Azure では、その前にクラウドの ID を Google のトークン交換で引き換えます)。プロフィールのデータは送りません。
 - **個人情報の収集を最小限にする:** 識別子は仮名化し、IP アドレスと User-Agent 文字列は保存しません。URL からは許可リストにないクエリパラメーターを除去し、オプトアウトの指定に従います。個人を直接識別できるプロフィール属性(メールアドレス、電話番号、氏名、および追加で指定したキー)は仮名化し、自由記述中のメールアドレスとカード番号はマスクします。
 - **安全な既定値:** 既定値を最も安全な設定にしています。運用者の 2 段階認証、別の運用者による公開承認、本人確認の証明は、いずれも既定で必須です。緩和するには、明示的な設定が必要です。
 - **運用者の認証:** パスワードは scrypt でハッシュ化し、2 段階目には TOTP(時刻ベースのワンタイムパスワード)またはパスキー(WebAuthn。外部のライブラリを使わずに検証します)と、使い捨ての復旧コードを使用します。セッションはサーバー側で管理し、すべての変更を監査ログに記録します。
@@ -90,7 +92,7 @@ Ayumi は、次の 3 つの方針でこれに応えます。
 | 部品           | 場所                                         | 役割                                                                                                   |
 | -------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | Core           | `packages/core`                              | ドメインモデル、検証、条件式、実験の割り当て、無害化、表示領域、仮名化、トークン、統計。               |
-| API            | `packages/api`                               | HTTP API(Hono)。保存先はメモリ、SQLite、DynamoDB、Firestore、Cosmos DB。                             |
+| API            | `packages/api`                               | HTTP API(Hono)。保存先はメモリ、SQLite、DynamoDB、Firestore、Cosmos DB。プッシュ通知の送信用のワーカー(公開のアドレスを持たない 2 つ目の入口)。 |
 | 管理画面       | `packages/admin`                             | 1 ページのアプリ(React)。                                                                             |
 | CLI            | `packages/cli`                               | `ayumi-cx init` と `ayumi-cx migrate`。                                                                |
 | クライアント   | `packages/clients/{web,ios,android,flutter}` | 1 ファイルのクライアントと、共通の適合性テストのデータ。                                               |
@@ -176,6 +178,7 @@ Terraform 1.11 以上と、対象のアカウントの認証情報をシェル�
 5. 適用: `terraform -chdir=infra/<cloud> apply -var-file="$PWD/environments/<env>/<cloud>.tfvars"`(Google Cloud と Azure は `-var api_image_tag=<tag>` を付けます)。独自ドメインを使うときは、出力 `dns_records` のレコードを作ります。
 6. 最終的なクライアントの埋め込みコードを書く: `node packages/cli/dist/index.js init --env <env> --public-url <出力 public_url の値>`。
 7. 出力 `admin_url` でサインインし、2 段階認証を登録します。
+8. 任意: プッシュ通知を使う場合は、[プッシュ通知](#プッシュ通知)の手順に進みます。
 
 **更新:** 新しいイメージのタグで手順 1、3、4、5 を繰り返します。
 
@@ -323,9 +326,132 @@ export function identityProof(secretBase64, environment, userId, expiry, binding
 }
 ```
 
+## プッシュ通知
+
+Ayumi は、自社の iOS と Android のアプリへ、**Firebase Cloud Messaging(FCM)** を通してプッシュ通知を送れます(SPEC §7.12–§7.15)。任意の機能で、設定するまでは働きません。iOS の端末へは、アプリのチームが Firebase に登録した Apple の鍵を使い、FCM が APNs を通して届けます。Ayumi がその鍵を扱うことはなく、ほかのプッシュの配信サービスにも接続せず、Web プッシュもありません。
+
+仕組みは次のとおりです。
+
+- **登録:** アプリは自分の Firebase SDK からトークンを受け取り、`setPushToken` で Ayumi に渡します。クライアントはそれをクライアントキーとともに `POST /v1/push/devices` へ送ります。Ayumi はトークンを暗号化して、アプリのインストールごとに 1 つ保存し、アプリが最後に登録してから 60 日で消します(クライアントは少なくとも 30 日ごとに登録し直します)。
+- **プッシュ通知の作成と承認:** 運用者は、タイトル、本文、任意のリンクを書き、プラットフォームとセグメントを選び、すぐに送るか時刻を指定します。お知らせと同じく別の運用者の承認が必要で、送るのは承認された内容だけです。1 台の端末が 1 つのプッシュ通知で受け取るのは多くても 1 回で、既定では 24 時間に 1 回までです(プッシュ通知ごとに、168 時間に 20 回まで広げられます)。文面は書式のないテキストで、名前などの差し込みはできません。文面が Google と Apple のサーバーを通るため、メールアドレスやカード番号を含む文面は受け付けません。
+- **送信:** 外から呼び出せない **送信用のワーカー** を、クラウドのスケジューラーが 1 分ごと(Azure では 5 分ごと)に起動します。ワーカーは 500 台ずつ区切って送り、途中で止まっても同じ区切りを二度送ることはありません。Google と通信するのはこのワーカーだけで、通信先は `fcm.googleapis.com` と、AWS と Azure ではそれに加えて `sts.googleapis.com` だけです。
+- **鍵のファイルは使いません:** ワーカーは自分のクラウドの ID で認証します。Google Cloud では自分のサービスアカウント、AWS と Azure では Workload Identity Federation で、自分の AWS のロールまたは Azure のマネージド ID を使います。プッシュ通知を設定していて `GOOGLE_APPLICATION_CREDENTIALS` が設定されていると、Ayumi は起動しません。Firebase のプロジェクトでは、ワーカーの ID に、`cloudmessaging.messages.create` という 1 つの権限だけを持つカスタムロールを付けます。この ID にできるのはメッセージを送ることだけです。
+- **開封:** メッセージには署名した開封の確認用のトークンが入っています。`pushOpened` はそれを `push_open` のイベントとして記録し、プロフィールごとに 1 回だけ数えます。レポートで開いた数を確かめられ、「通知を開いた人」をセグメントの条件にもできます。
+
+### アプリでの組み込み
+
+これまでどおり先に `start` を呼びます。そのうえで、Firebase SDK が知らせるトークンと、開かれた通知を Ayumi に渡します。
+
+```swift
+// iOS: messaging(_:didReceiveRegistrationToken:) の中で
+Ayumi.shared.setPushToken(fcmToken)
+// userNotificationCenter(_:didReceive:withCompletionHandler:) の中で
+if let url = Ayumi.shared.pushOpened(response.notification.request.content.userInfo) { open(url) }
+```
+
+```kotlin
+// Android: メッセージングのサービスの onNewToken の中で
+Ayumi.setPushToken(token)
+// 起動するアクティビティの onCreate と onNewIntent の中で
+Ayumi.pushOpened(intent.extras)?.let { openLink(it) }
+```
+
+```dart
+// Flutter: メッセージングのプラグインのトークンの通知、getInitialMessage、通知から開いたときの通知の中で
+Ayumi.instance.setPushToken(token);
+final link = Ayumi.instance.pushOpened(message.data);
+```
+
+クライアントがリンクを返すのは、リンクの決まりを満たすときだけで、自分でリンクを開くことはありません。利用者がアプリの中で通知を切ったときは、Firebase SDK でもトークンを削除してください。`optOut()` を呼ぶと、クライアントは登録の削除を Ayumi に 1 回だけ依頼します。管理画面の「設定」にも同じコード片を表示します。
+
+### 設定の手順
+
+Firebase のプロジェクトは、ふつうアプリのチームのものです。下の Google Cloud のコマンドは、そのプロジェクトで `roles/iam.roleAdmin` と `resourcemanager.projectIamAdmin` を持つ人が実行します。Terraform のモジュールは、そのプロジェクトの権限を必要とせず、その中の何も変えません。
+
+**1. Firebase のプロジェクトで(すべてのクラウドで共通):**
+
+```sh
+FIREBASE_PROJECT=<firebase project id>
+PROJECT_NUMBER=$(gcloud projects describe "$FIREBASE_PROJECT" --format='value(projectNumber)')
+gcloud services enable fcm.googleapis.com --project "$FIREBASE_PROJECT"
+gcloud iam roles create ayumiPushSender --project "$FIREBASE_PROJECT" \
+  --title "Ayumi push sender" --permissions cloudmessaging.messages.create --stage GA
+# 推奨: このプロジェクト(または組織全体)でサービスアカウントの鍵の作成を禁止する
+gcloud resource-manager org-policies enable-enforce iam.disableServiceAccountKeyCreation --project "$FIREBASE_PROJECT"
+```
+
+**2a. Google Cloud(1 段階):** プロジェクト ID を付けて `init` し、apply します。その後、出力 `push_worker_identity` が示すワーカーのサービスアカウントにロールを付けます。
+
+```sh
+node packages/cli/dist/index.js init --env prod --push-fcm-project "$FIREBASE_PROJECT"
+terraform -chdir=infra/gcp apply -var-file="$PWD/environments/prod/gcp.tfvars" -var api_image_tag=<tag>
+gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
+  --role "projects/$FIREBASE_PROJECT/roles/ayumiPushSender" --condition None \
+  --member "serviceAccount:<the push_worker_identity output>"
+```
+
+**2b. AWS(2 段階):** 1 段階目は、プロジェクト ID だけを付けて `init` し、apply します。作られるのはワーカーのロールだけで、プッシュ通知はまだ働きません(出力 `warnings` がそう伝えます)。次に、そのロールだけを Google が信頼するように設定します。
+
+```sh
+AWS_ACCOUNT=<12-digit account id>
+ROLE=<project>-<env>-push                       # 出力 push_worker_identity が示すロール
+gcloud services enable iam.googleapis.com sts.googleapis.com --project "$FIREBASE_PROJECT"
+gcloud iam workload-identity-pools create ayumi --project "$FIREBASE_PROJECT" --location global \
+  --display-name "Ayumi"
+gcloud iam workload-identity-pools providers create-aws "ayumi-<env>" --project "$FIREBASE_PROJECT" \
+  --location global --workload-identity-pool ayumi --account-id "$AWS_ACCOUNT" \
+  --attribute-condition "attribute.aws_role == 'arn:aws:sts::$AWS_ACCOUNT:assumed-role/$ROLE'"
+gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
+  --role "projects/$FIREBASE_PROJECT/roles/ayumiPushSender" --condition None \
+  --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/attribute.aws_role/arn:aws:sts::$AWS_ACCOUNT:assumed-role/$ROLE"
+echo "//iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/providers/ayumi-<env>"
+```
+
+2 段階目は、`init --env <env> --push-fcm-project "$FIREBASE_PROJECT" --push-wif-audience "<表示されたオーディエンス>"` を実行し、もう一度 apply します。属性の条件がこの環境のワーカーのロールだけを受け入れるので、オーディエンスの文字列を知っていても、アカウントのほかのロールは使えません。オーディエンスが未設定の間は、`init` がこれらのコマンドを、わかっている値を埋めて表示します。
+
+**2c. Azure(2 段階):** 1 段階目は、プロジェクト ID(とトークンのオーディエンス。既定は `api://<project>-<env>-push`)を付けて `init` し、apply します。作られるのはワーカーのマネージド ID だけです。次に、シークレットも証明書も持たない Entra のアプリケーションを作り、その ID だけを Google が信頼するように設定します。
+
+```sh
+TENANT_ID=$(az account show --query tenantId -o tsv)
+PRINCIPAL_ID=<出力 push_worker_identity のプリンシパル ID>
+az ad app create --display-name "<project>-<env>-push" --identifier-uris "api://<project>-<env>-push"
+gcloud services enable iam.googleapis.com sts.googleapis.com --project "$FIREBASE_PROJECT"
+gcloud iam workload-identity-pools create ayumi --project "$FIREBASE_PROJECT" --location global --display-name "Ayumi"
+gcloud iam workload-identity-pools providers create-oidc "ayumi-<env>" --project "$FIREBASE_PROJECT" \
+  --location global --workload-identity-pool ayumi \
+  --issuer-uri "https://sts.windows.net/$TENANT_ID/" --allowed-audiences "api://<project>-<env>-push" \
+  --attribute-mapping "google.subject=assertion.sub" --attribute-condition "assertion.sub == '$PRINCIPAL_ID'"
+gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
+  --role "projects/$FIREBASE_PROJECT/roles/ayumiPushSender" --condition None \
+  --member "principal://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/subject/$PRINCIPAL_ID"
+```
+
+2 段階目は、`--push-wif-audience` と `--push-azure-token-audience api://<project>-<env>-push` を付けて `init` し、もう一度 apply します。
+
+**AWS と Azure の代わりの方法: サービスアカウントに成り代わる。** 既定では、ワーカーは Google のトークン交換で受け取ったアクセストークンをそのまま FCM に送ります。FCM がこのトークンを直接受け付けるかどうかは、まだ実際のアカウントで確かめていません。FCM が断る場合(送信が「Google に送信を断られました」で失敗する場合)は、Firebase のプロジェクトに **鍵を作らずに** サービスアカウントを作り、ロール `ayumiPushSender` を付け、上のフェデレーションの主体がそれを使えるようにし(そのサービスアカウントについての `roles/iam.workloadIdentityUser`)、`init` に `--push-wif-service-account <id>@<project>.iam.gserviceaccount.com` を渡します。ワーカーは、受け取ったトークンをもう一度そのアカウントの短時間だけ有効なトークンに交換します。通信先に `iamcredentials.googleapis.com` が加わります。
+
+**ローカル:** 手元のマシンでは、`init` が `.env.local` に `AYUMI_PUSH_CREDENTIALS=gcp` を書きます。ワーカーは自分のアプリケーションの既定の資格情報を使い、受け付けるのは種類が `authorized_user` と `external_account` のものだけです(サービスアカウントの鍵は拒否します)。
+
+**上限(`ayumi.json` で変えます):** 登録できる端末は 200,000 台まで(`maxDevices`。1,000,000 台まで広げられます)、すべての送信で 1 日に調べる端末は 50,000 台まで(`dailyLimit`。プッシュ通知の支出の上限で、`0` で送信を止めます)、ワーカーの起動の間隔(`tickMinutes`。AWS と Google Cloud では 1 分、Azure では 5 分)、同時に送るリクエストは 20 本まで(`concurrency`)。既定値では、100,000 台へ送り終えるのに、AWS と Google Cloud でおよそ 10 分、Azure でおよそ 45 分かかります。その日の上限の残りより多い端末に送るときは、現地時間の午前 0 時を過ぎてから続きを送ります。
+
+### 動くことを確かめる
+
+1. 管理画面の「設定」に、プッシュ通知が使えること、Firebase のプロジェクト、送信の仕組みが最後に動いた時刻が表示されます。その時刻が 2 時間以上前なら、クラウドの予定実行の設定を確かめてください。
+2. 下書きのプッシュ通知を開き、**テスト送信** を使います。自分の端末の訪問者 ID を入力します(その端末が登録済みである必要があります)。承認を経ずにその端末にだけ届き、運用者ごとに 1 時間に 10 回までです。結果はテストだとわかる印を付けて編集画面に表示され、レポートには入りません。
+3. 全体を確かめるには、チームの端末だけが入るセグメント(たとえばチームの端末にだけ設定したプロフィール属性で作ったもの)へのプッシュ通知を承認して送ります。
+
+### 送信が失敗したとき
+
+| 管理画面に表示される理由 | 確かめること |
+| --- | --- |
+| Google に送信を断られました | Firebase のプロジェクトで、ワーカーの ID にロール `ayumiPushSender` が付いているか。AWS と Azure では、プロバイダーの属性の条件がこの環境のロールまたは ID を指しているか。それでも断られる場合は、上の代わりの方法を使います。 |
+| 通知の形を Google に受け付けてもらえませんでした | 文面とリンク。`AYUMI_PUSH_FCM_PROJECT_ID` がアプリの Firebase のプロジェクトか。 |
+| iOS の端末に送れませんでした | Firebase に登録されている Apple の鍵。 |
+| 予定の時刻から 24 時間たっても送り始められなかった | ワーカーが動いていません。クラウドの予定実行の設定、「設定」の最後に動いた時刻、その間にプッシュ通知の設定が外されていないか。 |
+
 ## 自前の配信手段で利用者に届ける
 
-Ayumi が配信するのは、サイト内およびアプリ内のメッセージのみです。プッシュ通知・メール・SMS の機能はなく、自らデータを外部へ送信することもありません。これらの手段で利用者に届ける場合は、自社のバックエンドから Ayumi に「誰がこのセグメントに該当するか」を**照会**し、既存の配信サービスで送信します(SPEC §12.5)。
+アプリへのプッシュ通知は Ayumi 自身が送ります([プッシュ通知](#プッシュ通知))。メール、SMS、自社の通知サービスなど、それ以外の手段については、Ayumi は自らデータを外部へ送信しません。これらの手段で利用者に届ける場合は、自社のバックエンドから Ayumi に「誰がこのセグメントに該当するか」を**照会**し、既存の配信サービスで送信します(SPEC §12.5)。
 
 1. 管理画面で、セグメント(例: 「3 日間来訪がない」)と、スコープ `segment:match` および `events:write` を持つ API キーを作成します。
 2. 任意の間隔で、対象の利用者を Ayumi に照会します。1 リクエストあたり 100 人まで指定できます。
@@ -480,6 +606,57 @@ GiB で課金されるものも GB として計算しています(差は 8 % 未
 - **支出の上限(`SEC-37`)がいくらに当たるか:** 計算資源は `max_instances`(10)レプリカまでで、1024 MB のとき 1 か月負荷がかかり続けても vCPU $315.36、メモリ $78.84 が最大です。**Cosmos DB サーバーレスには運用者が決められる上限がなく**、Log Analytics の取り込みにもありません。目安として、毎秒 100 件が 1 か月続くごと(2 億 6,280 万件)に、上の仮定で Container Apps のリクエスト約 $115.63(静的ファイルを含めて 2 億 8,908 万件)、Cosmos DB の要求ユニット $3,894.70 が加わります(エッジがあれば Front Door のリクエスト $283.82 も)。エッジがないと、アップロードした画像が表示されるたびに、Container Apps のリクエストと blob の読み取りが 1 回ずつ増えます。保存する画像は `uploaded_image_total_mb` までです。リソースグループに予算アラートを設定してください。
 - **確認できなかったもの:** Front Door **Standard** に付ける WAF ポリシーの価格。Azure の WAF の料金ページには Front Door(クラシック)の価格と、Front Door Premium には WAF が含まれることが書かれていますが、Standard については書かれていません。`enable_waf` を有効にする前に [Azure の料金計算ツール](https://azure.microsoft.com/en-us/pricing/calculator/)で確かめてください。アプリから Front Door へのデータ転送も見積もっていません。
 - 出典: [Azure Retail Prices API](https://prices.azure.com/api/retail/prices)(サービスと `japaneast` で絞り込み)と、[Container Apps](https://azure.microsoft.com/en-us/pricing/details/container-apps/)、[Cosmos DB](https://azure.microsoft.com/en-us/pricing/details/cosmos-db/serverless/)、[Front Door](https://azure.microsoft.com/en-us/pricing/details/frontdoor/)、[Web Application Firewall](https://azure.microsoft.com/en-us/pricing/details/web-application-firewall/)、[Azure Monitor](https://azure.microsoft.com/en-us/pricing/details/monitor/)、[Key Vault](https://azure.microsoft.com/en-us/pricing/details/key-vault/)、[Container Registry](https://azure.microsoft.com/en-us/pricing/details/container-registry/)、[帯域幅](https://azure.microsoft.com/en-us/pricing/details/bandwidth/)の料金ページ。
+
+### プッシュ通知
+
+プッシュ通知は設定しない限り働きません。使っていない間に費用がかかるのは、既存のデータベースに保存した登録だけです。FCM と Workload Identity Federation は無料です。下の数字は上の表の単価から計算したもので、**実測ではありません**。
+
+**前提:** 登録された端末 100,000 台。登録のリクエストは月 110,000 件(各端末が 30 日に 1 回登録し直し、さらに 10 % が新しいトークンか移動したトークン)。**1 日 3 回、すべての端末へ送る**(月 90 回。調べる量が最も多い送り先)。回数の上限の期間は 24 時間。ワーカーの起動は AWS と Google Cloud では 1 分ごと(月 43,200 回)、Azure では 5 分ごと(月 8,640 回)。1 回の送信で、端末のレコード 100,000 件(約 60 MB)、受け取りの記録約 600 件、プッシュ通知の読み直し 200 回を読み、小さな書き込み約 800 件と 1 日の上限のカウンターの増加 200 回を行い、ワーカーは約 500 秒動きます。セグメントを指定した送信では、端末 1 台あたり約 1.3 件のプロフィールを余分に読みます。保存するデータは約 110 MB です(端末のレコードと索引 80 MB、直近 8 日分の受け取りの記録 26 MB)。**この量では 1 日に 300,000 台を調べるので、`dailyLimit` を 300,000 以上に上げる必要があります。既定の 50,000 のままでは、その日の送信は 50,000 台で止まり、翌日に続きを送ります**(下の上限を参照)。
+
+| 項目(AWS)                                   | 単価                          | すべての端末へ送る場合 | セグメントを指定した場合の追加 |
+| ---------------------------------------------- | ----------------------------- | ---------------------: | -----------------------------: |
+| DynamoDB オンデマンドの読み取り               | $0.1425 / 100 万 RRU          |                  $0.24 |                         +$1.67 |
+| DynamoDB オンデマンドの書き込み               | $0.715 / 100 万 WRU           |                  $0.23 |                                |
+| DynamoDB の保存、0.11 GB                      | $0.285 / GB 月                |                  $0.03 |                                |
+| DynamoDB の時点復旧、0.11 GB                  | $0.228 / GB 月                |                  $0.03 |                                |
+| API Gateway(登録)                           | $1.29 / 100 万件              |                  $0.14 |                                |
+| CloudFront の HTTPS リクエスト(登録)        | $0.012 / 1 万件               |                  $0.13 |                                |
+| Lambda のリクエスト(API とワーカー)         | $0.20 / 100 万件              |                  $0.03 |                                |
+| Lambda の実行時間(arm64)                    | $0.0000133334 / GB 秒         |                  $0.40 |                                |
+| **合計**                                       |                               |              **$1.23** |                     **+$1.67** |
+| **常設の無料枠を差し引いた額**                 |                               |          **約 $0.77** |                     **+$1.67** |
+
+計算: 読み取りは送信 140 万 RRU + 待機中の起動 43,200 + 登録 220,000 = 166 万 × $0.1425 / 100 万。書き込みは 180,000 + 140,000 WRU = 32 万 × $0.715 / 100 万。0.11 GB × $0.285。0.11 GB × $0.228。11 万 × $1.29 / 100 万。11 万 ÷ 1 万 × $0.012。15.3 万 × $0.20 / 100 万。(90 回 × 500 秒 × 0.5 GB + 43,200 回 × 0.05 GB 秒 + 110,000 件 × 0.05 秒 × 1 GB)= 30,160 GB 秒 × $0.0000133334。セグメント: 1,170 万 RRU × $0.1425 / 100 万。最後の行で差し引いた無料枠: Lambda の月 100 万リクエストと 40 万 GB 秒、DynamoDB の保存 25 GB 月。EventBridge Scheduler の 43,200 回は、月 1,400 万回の無料枠に収まります。
+
+| 項目(Google Cloud)                          | 単価                          | すべての端末へ送る場合 | セグメントを指定した場合の追加 |
+| ---------------------------------------------- | ----------------------------- | ---------------------: | -----------------------------: |
+| Firestore のドキュメントの読み取り            | $0.038 / 10 万件              |                  $3.55 |                         +$4.45 |
+| Firestore のドキュメントの書き込み            | $0.115 / 10 万件              |                  $0.26 |                                |
+| Firestore の保存データ、0.11 GiB              | $0.115 / GiB 月               |                  $0.01 |                                |
+| Firestore の時点復旧のデータ                  | $0.195 / GiB 月               |                  $0.02 |                                |
+| Cloud Run のリクエスト(API とワーカー)      | $0.40 / 100 万件              |                  $0.06 |                                |
+| Cloud Run の CPU                               | $0.000024 / vCPU 秒           |                  $0.86 |                                |
+| Cloud Run のメモリ                             | $0.0000025 / GiB 秒           |                  $0.09 |                                |
+| **合計**                                       |                               |              **$4.85** |                     **+$4.45** |
+| **常設の無料枠を差し引いた額**                 |                               |          **約 $3.00** |                     **+$4.45** |
+
+計算: 読み取りは送信 909 万件(1 日 303,000 件)+ 待機中の起動 43,200 + 登録 222,000 = 935.5 万 ÷ 10 万 × $0.038。書き込みは 90,000 + 132,000 + 720 = 222,720 ÷ 10 万 × $0.115。0.11 GiB × $0.115。0.11 GiB × $0.195。15.3 万 × $0.40 / 100 万。(90 回 × 500 秒 × 0.5 vCPU + 待機中 2,160 vCPU 秒 + 110,000 件 × 0.1 秒 × 1 vCPU)= 35,660 vCPU 秒 × $0.000024。35,660 GiB 秒 × $0.0000025。セグメント: 1,170 万件 ÷ 10 万 × $0.038。最後の行で差し引いた無料枠: Firestore の 1 日 50,000 件の読み取り(月 150 万件)、20,000 件の書き込みと 20,000 件の削除、1 GiB の保存。Cloud Run の月 200 万リクエスト、18 万 vCPU 秒、36 万 GiB 秒。スケジューラーのジョブは、Cloud Scheduler の無料の 3 ジョブの 1 つです。**費用がかかるのは送信の読み取りです。1 日 3 × 100,000 件の読み取りは、Firestore の無料の 50,000 件の 6 倍です。** 1 日 3 回送る場合はおよそ 13,000 台まで、1 回ならおよそ 40,000 台まで、無料枠に収まります。
+
+| 項目(Azure)                                 | 単価                          | すべての端末へ送る場合 | セグメントを指定した場合の追加 |
+| ---------------------------------------------- | ----------------------------- | ---------------------: | -----------------------------: |
+| Cosmos DB サーバーレスの要求ユニット          | $0.285 / 100 万 RU            |                  $3.51 |                         +$3.33 |
+| Cosmos DB の保存データ、0.11 GB               | $0.2825 / GB 月               |                  $0.03 |                                |
+| Container Apps のジョブの vCPU(0.25 vCPU)    | $0.000024 / vCPU 秒           |                  $0.53 |                                |
+| Container Apps のジョブのメモリ(0.5 GiB)     | $0.000003 / GiB 秒            |                  $0.13 |                                |
+| Container Apps のリクエスト(登録)           | $0.40 / 100 万件              |                  $0.04 |                                |
+| **合計**                                       |                               |              **$4.24** |                     **+$3.33** |
+| **常設の無料枠を差し引いた額**                 |                               |          **約 $3.54** |                     **+$3.33** |
+
+計算: 送信 1,080 万 RU + 待機中の起動 26,000 + 登録 150 万 = 1,233 万 × $0.285 / 100 万。0.11 GB × $0.2825。(90 回 × 500 秒 + 8,640 回 × 5 秒)× 0.25 vCPU = 22,050 vCPU 秒 × $0.000024。44,100 GiB 秒 × $0.000003。11 万 × $0.40 / 100 万。セグメント: 1,170 万 RU × $0.285 / 100 万。最後の行で差し引いた無料枠: Container Apps の月 18 万 vCPU 秒、36 万 GiB 秒、200 万リクエスト。登録は、上の表ですでに数えている API のレプリカに届きます。
+
+- **この数字の前提にした判断:** 送る相手が多い場合、プッシュ通知に少額の費用がかかることを受け入れています。送信のたびに登録されたすべての端末(セグメントを指定した場合はプロフィールも)を読むことは、3 つのクラウドのどれでも読み取りごとに課金されるためです。DynamoDB オンデマンドと Cosmos DB サーバーレスにはリクエストの無料枠がなく、Firestore の無料の読み取りは、1 日 3 回送る場合でおよそ 13,000 台分です。保存と計算資源は、どのクラウドでも無料枠に収まります。設計時の見積もり(0.6 / 2.9 / 3.6 USD)と少し違うのは、ここでは登録の CloudFront のリクエストを含めているためです。
+- **プッシュ通知の支出の上限は `dailyLimit` です**(`AYUMI_PUSH_DAILY_LIMIT`、既定は 1 日に調べる端末 50,000 台、`SEC-86`)。既定値では、Google Cloud で無料の読み取りを超える分は、すべての端末へ送る場合で月におよそ $0.10、セグメントを指定した場合でおよそ $0.90 が最大です。AWS では送信の読み取りが月におよそ 24 万 RRU(およそ $0.03、セグメントを指定した場合はおよそ $0.31)、Azure では月におよそ 180 万 RU(およそ $0.51、セグメントを指定した場合はおよそ $1.07)が最大です。`maxDevices`(既定 200,000)が保存する登録の数を抑えます。送る相手が多いときに `dailyLimit` を上げると、上限もそれに比例して上がります。
+- **使っていない間にかかる費用:** 既存のデータベースに保存した登録と受け取りの記録(100,000 台でおよそ 110 MB)と、AWS ではその時点復旧だけです。ワーカー、そのスケジュール、その ID は、使っていない間は費用がかかりません。プッシュ通知のものは `always_billed` に加えません。
 
 ### ローカル
 

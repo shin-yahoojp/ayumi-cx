@@ -1,6 +1,6 @@
 {
   "name": "@ayumi-cx/e2e",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "Ayumi end-to-end tests (Playwright).",
   "license": "MIT",

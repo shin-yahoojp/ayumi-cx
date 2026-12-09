@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -64,6 +65,7 @@ public final class Ayumi: @unchecked Sendable {
     let queue = DispatchQueue(label: "ayumi.engine", qos: .utility)
     private let lock = NSLock()
     private var linkHandler: ((URL) -> Bool)?
+    private var startedLinks: (schemes: [String], allowHttp: Bool)?
     private var engine: AyumiEngine?
     private var starting = false
     private var buffered: [(AyumiEngine) -> Void] = []
@@ -124,6 +126,25 @@ public final class Ayumi: @unchecked Sendable {
 
     public func preview(_ on: Bool) { dispatch { $0.preview(on) } }
 
+    public func setPushToken(_ token: String?) { dispatch { $0.setPushToken(token) } }
+
+    @discardableResult
+    public func pushOpened(_ userInfo: [AnyHashable: Any]) -> URL? {
+        var data: [String: Any] = [:]
+        for (key, value) in userInfo {
+            if let name = key.base as? String { data[name] = value }
+        }
+        lock.lock()
+        let links = startedLinks
+        lock.unlock()
+        let opened = AyumiRules.pushOpenData(
+            data, linkSchemes: links?.schemes ?? [], allowHttpLinks: links?.allowHttp ?? false)
+        guard opened.record, let token = data["ayumi"] as? String else { return nil }
+        dispatch { $0.pushOpened(token) }
+        guard links != nil, let link = opened.link else { return nil }
+        return URL(string: link)
+    }
+
     private func dispatch(alwaysKept: Bool = false, _ command: @escaping @Sendable (AyumiEngine) -> Void) {
         queue.async {
             if let engine = self.engine {
@@ -168,6 +189,9 @@ public final class Ayumi: @unchecked Sendable {
             return
         }
         self.engine = engine
+        lock.lock()
+        startedLinks = (engine.config.linkSchemes, engine.config.allowHttpLinks)
+        lock.unlock()
         let pending = buffered
         buffered.removeAll()
         for command in pending { command(engine) }
@@ -377,6 +401,24 @@ struct AyumiBridgeRect: Equatable {
     let height: Double
 }
 
+struct AyumiPushRecord: Equatable {
+    let digest: String
+    let visitorId: String
+    let atMs: Int64
+}
+
+enum AyumiPushRequest {
+    case register(token: String, digest: String, visitorId: String)
+    case remove(visitorId: String)
+    case removal(visitorId: String)
+
+    var visitorId: String {
+        switch self {
+        case .register(_, _, let visitorId), .remove(let visitorId), .removal(let visitorId): return visitorId
+        }
+    }
+}
+
 struct AyumiBatchItem {
     let visitorId: String
     let createdAtMs: Int64
@@ -406,7 +448,7 @@ enum AyumiRules {
     static let eventTypes: Set<String> = [
         "session_start", "page_view", "page_leave", "screen_view", "screen_leave", "app_foreground", "app_background",
         "user_link", "profile_set", "custom", "campaign_exposure", "campaign_impression", "campaign_click",
-        "campaign_dismiss",
+        "campaign_dismiss", "push_open",
     ]
     static let codeAlphabet = Array("ABCDEFGHJKMNPQRSTVWXYZ23456789".utf16)
 
@@ -744,10 +786,57 @@ enum AyumiRules {
         return (expired, take)
     }
 
-    static func isProtectedEvent(_ type: String) -> Bool { type == "user_link" || type.hasPrefix("campaign_") }
+    static func isProtectedEvent(_ type: String) -> Bool {
+        type == "user_link" || type == "push_open" || type.hasPrefix("campaign_")
+    }
 
     static func overflowIndex(_ types: [String]) -> Int {
         types.firstIndex { !isProtectedEvent($0) } ?? 0
+    }
+
+    // MARK: push (§14.4, CL-17)
+
+    static let pushRefreshMs: Int64 = 30 * 24 * 60 * 60 * 1000
+
+    static func isPushTokenUnit(_ c: UInt16) -> Bool {
+        isLetter(c) || isDigit(c) || c == 0x5F || c == 0x2E || c == 0x3A || c == 0x2D
+    }
+
+    static func pushTokenValid(_ value: Any?) -> Bool {
+        guard let token = value as? String else { return false }
+        return allUnits(token, count: 32...4096, isPushTokenUnit)
+    }
+
+    static func isBase64UrlUnit(_ c: UInt16) -> Bool { isLetter(c) || isDigit(c) || c == 0x5F || c == 0x2D }
+
+    static func openTokenShape(_ value: Any?) -> Bool {
+        guard let token = value as? String else { return false }
+        let units = Array(token.utf16)
+        guard units.count <= 1024, let dot = units.firstIndex(of: 0x2E), dot > 0, dot < units.count - 1 else {
+            return false
+        }
+        return units[..<dot].allSatisfy(isBase64UrlUnit) && units[(dot + 1)...].allSatisfy(isBase64UrlUnit)
+    }
+
+    static func pushOpenData(_ data: [String: Any], linkSchemes: [String], allowHttpLinks: Bool)
+        -> (record: Bool, link: String?)
+    {
+        guard openTokenShape(data["ayumi"]) else { return (false, nil) }
+        guard let link = data["ayumi_link"] as? String,
+            mayFollowLink(link, linkSchemes: linkSchemes, allowHttpLinks: allowHttpLinks)
+        else { return (true, nil) }
+        return (true, link)
+    }
+
+    static func pushTokenDigest(_ token: String) -> String {
+        SHA256.hash(data: Data(token.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func pushRefreshDue(stored: AyumiPushRecord?, digest: String?, visitorId: String, nowMs: Int64) -> String {
+        guard let digest else { return stored == nil ? "none" : "remove" }
+        guard let stored, stored.digest == digest, stored.visitorId == visitorId else { return "register" }
+        if nowMs < stored.atMs || nowMs - stored.atMs >= pushRefreshMs { return "register" }
+        return "none"
     }
 
     static func classifyStatus(_ status: Int) -> String {
@@ -939,6 +1028,8 @@ enum AyumiKeys {
     static let consent = "ayumi.c"
     static let queue = "ayumi.q"
     static let leave = "ayumi.l"
+    static let push = "ayumi.push"
+    static let pushRemoval = "ayumi.pr"
 }
 
 final class AyumiSession {
@@ -1000,11 +1091,13 @@ final class AyumiFlight {
     let ids: Set<String>
     let decision: AyumiDecision?
     let generation: Int
+    let visitorId: String
 
-    init(ids: Set<String>, decision: AyumiDecision?, generation: Int) {
+    init(ids: Set<String>, decision: AyumiDecision?, generation: Int, visitorId: String) {
         self.ids = ids
         self.decision = decision
         self.generation = generation
+        self.visitorId = visitorId
     }
 }
 
@@ -1122,6 +1215,13 @@ final class AyumiEngine {
     private(set) var previewCode: String?
     private(set) var presented: [AyumiPresented] = []
     private var device: [String: AyumiJSON] = [:]
+    private(set) var pushToken: String?
+    private var pushKnown = false
+    private(set) var pushHalted = false
+    private var pushAckedVisitor: String?
+    private var pushInFlight = false
+    private var pushFailures = 0
+    private var pushTimer: AyumiCancellable?
 
     private init(config: AyumiConfig, env: AyumiEnvironment, endpoint: URL) {
         self.config = config
@@ -1159,6 +1259,8 @@ final class AyumiEngine {
         consent = stored == "granted" || stored == "denied" ? stored ?? "unset" : "unset"
         if !allowed {
             purgePersistedState()
+            keepPushRemoval()
+            if !deliveryHeld { pushCheck() }
             return true
         }
         loadState()
@@ -1168,6 +1270,7 @@ final class AyumiEngine {
             enqueue(leave)
         }
         if isForeground && config.autoLifecycle { recordStartingSession("app_foreground", [:]) }
+        if !deliveryHeld { pushCheck() }
         return true
     }
 
@@ -1301,6 +1404,11 @@ final class AyumiEngine {
         leave = nil
         previewCode = nil
         purgePersistedState()
+        pushTimer?.cancel()
+        pushTimer = nil
+        pushFailures = 0
+        keepPushRemoval()
+        pushCheck()
         debug("opted out")
     }
 
@@ -1582,6 +1690,7 @@ final class AyumiEngine {
 
     func releaseDelivery() {
         deliveryHeld = false
+        pushCheck()
         guard flushHeld else { return }
         flushHeld = false
         requestFlush()
@@ -1635,7 +1744,9 @@ final class AyumiEngine {
         }
         let path = decide ? "/v1/decide" : "/v1/events"
         guard let url = AyumiRules.endpointURL(endpoint, path) else { return }
-        let current = AyumiFlight(ids: Set(events.map(\.id)), decision: decide ? decision : nil, generation: generation)
+        let current = AyumiFlight(
+            ids: Set(events.map(\.id)), decision: decide ? decision : nil, generation: generation,
+            visitorId: batchVisitor)
         flight = current
         state = .sending
         debug("request \(path) with \(events.count) event(s)")
@@ -1667,6 +1778,7 @@ final class AyumiEngine {
         }
         removeIds(answered.ids)
         failures = 0
+        if outcome == "remove" && !answered.ids.isEmpty { pushAckedVisitor = answered.visitorId }
         if let decision = answered.decision, decision === pending {
             clearPending()
             if outcome == "remove", answered.generation == generation, let location,
@@ -1678,6 +1790,145 @@ final class AyumiEngine {
         if flushRequested || queue.count >= AyumiRules.batchEvents || pending != nil {
             flushRequested = false
             send()
+        }
+        pushCheck()
+    }
+
+    // MARK: push registration (§14.4, CL-17)
+
+    func setPushToken(_ token: String?) {
+        if let token, !AyumiRules.pushTokenValid(token) {
+            debug("push token ignored: invalid")
+            return
+        }
+        pushToken = token
+        pushKnown = true
+        pushCheck()
+    }
+
+    func pushOpened(_ token: String) {
+        guard allowed else { return }
+        recordStartingSession("push_open", ["token": .string(token)])
+    }
+
+    func storedPush() -> AyumiPushRecord? {
+        guard let map = AyumiJSON.parse(env.store.read(AyumiKeys.push), maxUnits: 4096)?.objectValue,
+            let digest = map["d"]?.string, digest.utf16.count == 16, let visitor = map["v"]?.string,
+            AyumiRules.validClientId(visitor), let at = map["t"]?.number, at == at.rounded(.towardZero), at >= 0,
+            at <= AyumiRules.maxSafeInteger
+        else { return nil }
+        return AyumiPushRecord(digest: digest, visitorId: visitor, atMs: Int64(at))
+    }
+
+    func pendingRemoval() -> String? {
+        guard env.store.read(AyumiKeys.pushRemoval) != nil else { return nil }
+        guard let map = AyumiJSON.parse(env.store.read(AyumiKeys.pushRemoval), maxUnits: 4096)?.objectValue,
+            let visitor = map["v"]?.string, AyumiRules.validClientId(visitor), let at = map["t"]?.number,
+            at == at.rounded(.towardZero), at >= 0, at <= AyumiRules.maxSafeInteger
+        else {
+            env.store.remove(AyumiKeys.pushRemoval)
+            return nil
+        }
+        if now - Int64(at) > AyumiRules.weekMs {
+            env.store.remove(AyumiKeys.pushRemoval)
+            debug("push removal dropped after 7 days")
+            return nil
+        }
+        return visitor
+    }
+
+    private func writePushRemoval(_ visitorId: String) {
+        let text = AyumiJSON.object([
+            "v": .string(visitorId), "p": .string(Self.platform), "t": .number(Double(now)),
+        ]).encoded()
+        _ = env.store.write(AyumiKeys.pushRemoval, text)
+    }
+
+    private func keepPushRemoval() {
+        if let stored = storedPush() { writePushRemoval(stored.visitorId) }
+        env.store.remove(AyumiKeys.push)
+    }
+
+    private func pushCheck() {
+        guard !pushInFlight, pushTimer == nil else { return }
+        if let visitor = pendingRemoval() {
+            sendPush(.removal(visitorId: visitor))
+            return
+        }
+        guard allowed, pushKnown, !pushHalted, state == .idle, flight == nil, let visitorId,
+            pushAckedVisitor == visitorId
+        else { return }
+        let stored = storedPush()
+        let digest = pushToken.map(AyumiRules.pushTokenDigest)
+        switch AyumiRules.pushRefreshDue(stored: stored, digest: digest, visitorId: visitorId, nowMs: now) {
+        case "register":
+            guard let token = pushToken, let digest else { return }
+            sendPush(.register(token: token, digest: digest, visitorId: visitorId))
+        case "remove":
+            guard let stored else { return }
+            sendPush(.remove(visitorId: stored.visitorId))
+        default:
+            return
+        }
+    }
+
+    private func sendPush(_ request: AyumiPushRequest) {
+        guard let url = AyumiRules.endpointURL(endpoint, "/v1/push/devices") else { return }
+        var token = AyumiJSON.null
+        if case .register(let value, _, _) = request { token = .string(value) }
+        let body = AyumiJSON.object([
+            "clientKey": .string(config.clientKey), "visitorId": .string(request.visitorId),
+            "platform": .string(Self.platform), "token": token,
+        ]).encoded()
+        pushInFlight = true
+        debug(token.isNull ? "push removal request" : "push registration request")
+        let execute = env.execute
+        env.transport.post(url, body: body) { [weak self] response in
+            execute { self?.onPushResponse(request, response) }
+        }
+    }
+
+    private func onPushResponse(_ request: AyumiPushRequest, _ response: AyumiResponse?) {
+        pushInFlight = false
+        let outcome = response.map { AyumiRules.classifyStatus($0.status) } ?? "retry"
+        debug("push response \(response.map { String($0.status) } ?? "network error") (\(outcome))")
+        if outcome == "retry" {
+            pushFailures += 1
+            let delay = AyumiRules.backoffDelayMs(
+                failures: pushFailures, retryAfter: response?.retryAfter, random: AyumiRules.unitInterval(env.random))
+            pushTimer = env.schedule(delay) { [weak self] in
+                self?.pushTimer = nil
+                self?.pushCheck()
+            }
+            return
+        }
+        pushFailures = 0
+        switch request {
+        case .removal:
+            env.store.remove(AyumiKeys.pushRemoval)
+        case .register(_, let digest, let visitor):
+            if outcome != "remove" {
+                haltPush(response?.status ?? 0)
+            } else if allowed {
+                let text = AyumiJSON.object([
+                    "d": .string(digest), "v": .string(visitor), "t": .number(Double(now)),
+                ]).encoded()
+                _ = env.store.write(AyumiKeys.push, text)
+            } else {
+                writePushRemoval(visitor)
+            }
+        case .remove:
+            if outcome == "remove" { env.store.remove(AyumiKeys.push) } else { haltPush(response?.status ?? 0) }
+        }
+        pushCheck()
+    }
+
+    private func haltPush(_ status: Int) {
+        pushHalted = true
+        switch status {
+        case 404: debug("push is not configured; registration stops for this run")
+        case 409: debug("push registration waits for the next start")
+        default: debug("push registration dropped")
         }
     }
 

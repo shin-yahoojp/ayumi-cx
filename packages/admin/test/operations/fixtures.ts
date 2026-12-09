@@ -148,6 +148,7 @@ export function settings(overrides: Partial<SettingsResponse> = {}): SettingsRes
       integrity: WEB_INTEGRITY,
       aliasUrl: 'http://localhost:3000/ayumi.js',
     },
+    push: { configured: false, tickMinutes: 1, dailyLimit: 50000, maxDevices: 200000 },
     ...overrides,
   })
 }

@@ -66,6 +66,7 @@ const completeEvents: Record<(typeof EVENT_TYPES)[number], Record<string, unknow
   campaign_impression: { ...base, type: 'campaign_impression', token },
   campaign_click: { ...base, type: 'campaign_click', token, label: 'primary' },
   campaign_dismiss: { ...base, type: 'campaign_dismiss', token, reason: 'user' },
+  push_open: { ...base, type: 'push_open', token },
 }
 
 const minimalEvents: Record<string, Record<string, unknown>> = {
@@ -79,7 +80,7 @@ const minimalEvents: Record<string, Record<string, unknown>> = {
 
 describe('eventTypeSchema', () => {
   it('is the closed set of the specification', () => {
-    expect(EVENT_TYPES).toHaveLength(14)
+    expect(EVENT_TYPES).toHaveLength(15)
     for (const type of EVENT_TYPES) accepts(eventTypeSchema, type)
     rejects(eventTypeSchema, 'purchase')
     rejects(eventTypeSchema, 'server')
@@ -218,7 +219,8 @@ describe('clientEventSchema', () => {
       {"type":"campaign_exposure","token":"a.b","renderError":"timeout"},
       {"type":"campaign_impression","token":"a.b"},
       {"type":"campaign_click","token":"a.b","label":"cta"},
-      {"type":"campaign_dismiss","token":"a.b","reason":"navigation"}
+      {"type":"campaign_dismiss","token":"a.b","reason":"navigation"},
+      {"type":"push_open","token":"a.b"}
     ]`) as Record<string, unknown>[]
     expect(printed.map((event) => event.type)).toEqual([...EVENT_TYPES])
     for (const event of printed) accepts(clientEventSchema, { ...base, ...event })

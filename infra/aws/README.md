@@ -45,6 +45,20 @@ Images that operators upload (SPEC §8.8) live in their own bucket, `<project>-<
 - **Deletion.** With `deletion_protection = true` the bucket is not destroyed while it holds images; with `false` it is destroyed with them.
 - **Removing the edge copy at once.** After a deletion the distribution can serve its copy for up to one day. To remove it sooner, use your own administrator credentials (the function's role cannot): `aws cloudfront create-invalidation --distribution-id <distribution_id output> --paths "/images/<id>.<ext>"`.
 
+## Push notifications
+
+Off while `push_fcm_project_id` is empty: no push resource exists and the API answers every push endpoint with `404`. Push is set up in two phases, because the workload identity provider on the Firebase side has to name the worker's role first (SPEC §19.1; the README at the repository root has the company's commands):
+
+| Phase | Variables | What exists |
+|---|---|---|
+| 1 | `push_fcm_project_id` | Only the IAM role `<project>-<env>-push` (output `push_worker_identity`); no `AYUMI_PUSH_*` variable; `warnings` says that push stays off. `push_google_member` gives the member to grant, with `<project-number>` and `<pool>` still to fill. |
+| 2 | and `push_wif_audience` (optionally `push_wif_service_account`) | The push worker: a second Lambda function `<project>-<env>-push` (arm64, Node.js 24, the bundle from `lambda_push_package_dir`, 512 MB, 120 seconds, reserved concurrency 1, asynchronous invocation without retry and with a maximum event age of 60 seconds), its own log group, and an EventBridge Scheduler schedule `rate(<push_tick_minutes> minutes)` without flexible window and without retry whose own role `<project>-<env>-push-tick` may only invoke that function, with the input `{"ayumi":"push-tick"}`. The `AYUMI_PUSH_*` variables reach the API and the worker, with `AYUMI_PUSH_CREDENTIALS=aws`. |
+
+- **No public entry point (`SEC-85`).** The worker has no API Gateway route, no function URL and no resource policy; only the scheduler's role may invoke it.
+- **Least privilege (`SEC-43`).** The worker's role has the API's table actions on the one table, its secret parameters and its own log streams, and nothing on the image bucket. It holds no Google key (`SEC-83`): the worker signs a `GetCallerIdentity` request with its temporary credentials and Google's token exchange verifies it.
+- **Outbound (`SEC-80`).** The worker reaches `fcm.googleapis.com` and `sts.googleapis.com` (and `iamcredentials.googleapis.com` with `push_wif_service_account`) through the default outbound access of Lambda; the module adds no network resource.
+- **Spend.** The schedule bounds the starts, reserved concurrency 1 bounds compute, `push_daily_limit` bounds the reads of a day (`SEC-86`). Nothing of push is billed while idle.
+
 ## Spend ceilings (`SEC-37`)
 
 | Ceiling | Variable | Default | What it bounds |
@@ -160,6 +174,11 @@ All inputs have a `description` and, where the specification restricts values, a
 | `oidc_client_id` | `string` | empty | Client id the identity provider issued for the console (AYUMI_OIDC_CLIENT_ID). Set exactly when oidc_issuer is set. |
 | `oidc_allowed_domains` | `list(string)` | `[]` | E-mail domains that may sign in through single sign-on (AYUMI_OIDC_ALLOWED_DOMAINS); empty allows every domain. Needs oidc_issuer. |
 | `password_sign_in` | `string` | `"on"` | Password sign-in for operators (AYUMI_PASSWORD_SIGN_IN). `off` keeps it only for the recovery owner and needs oidc_issuer. |
+| `push_fcm_project_id` | `string` | empty | Firebase project of the apps (AYUMI_PUSH_FCM_PROJECT_ID). Empty means no push resource. |
+| `push_max_devices` | `number` | `200000` | Push devices the environment may hold (AYUMI_PUSH_MAX_DEVICES), 1 to 1000000. |
+| `push_daily_limit` | `number` | `50000` | Push devices examined per day (AYUMI_PUSH_DAILY_LIMIT), 0 to 1000000; 0 pauses sending. |
+| `push_tick_minutes` | `number` | `1` | Minutes between two starts of the push worker (AYUMI_PUSH_TICK_MINUTES), 1 to 15. |
+| `push_concurrency` | `number` | `20` | Requests to FCM in flight (AYUMI_PUSH_CONCURRENCY), 1 to 50. |
 | `secret_versions` | `map(number)` | `{ token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1, oidc_client_secret = 1 }` | Raising a number writes that secret again and restarts the API: token, identity, edge, admin_password, recovery_password, oidc_client_secret. Raise the edge number by one at a time. |
 | `admin_password_hash` | `string` | ephemeral and sensitive, unset | scrypt hash of the first owner's password. Supplied through TF_VAR_admin_password_hash; never stored in the state. |
 | `recovery_password_hash` | `string` | ephemeral and sensitive, unset | scrypt hash of the recovery owner's password. Supplied through TF_VAR_recovery_password_hash; never stored in the state. |
@@ -177,6 +196,9 @@ All inputs have a `description` and, where the specification restricts values, a
 | `acm_certificate_arn` | `string` | empty | ARN of a certificate for custom_domain in us-east-1. Required together with custom_domain. |
 | `waf_requests_per_minute` | `number` | `240` | Requests allowed per client address per minute before the web ACL blocks it, 2 to 400000000; the rate-based rule uses five times the value over five minutes. Used only when the module creates the web ACL. |
 | `waf_policy_id` | `string` | empty | ARN of an existing web ACL of scope CLOUDFRONT to attach instead of creating one. The module never changes it. Not with `enable_waf = false`. |
+| `push_wif_audience` | `string` | empty | Workload identity provider that admits the push worker's role (AYUMI_PUSH_WIF_AUDIENCE); needs `push_fcm_project_id`. Empty with a project id: phase 1. |
+| `push_wif_service_account` | `string` | empty | Service account (without a key) that the worker impersonates after the exchange (AYUMI_PUSH_WIF_SERVICE_ACCOUNT); needs `push_fcm_project_id`. |
+| `lambda_push_package_dir` | `string` | `"../../build/lambda-push"` | Directory with the push worker bundle; read only while push is configured. |
 
 `secret_versions` default: `{ token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1, oidc_client_secret = 1 }`. An owner e-mail and its hash are required together: `admin_email` with `admin_password_hash`, `recovery_owner_email` with `recovery_password_hash`; so are `oidc_issuer`, `oidc_client_id` and `oidc_client_secret`.
 
@@ -198,6 +220,8 @@ All inputs have a `description` and, where the specification restricts values, a
 | `uploaded_image_store` | The image bucket name. |
 | `static_bucket` | The bucket name. |
 | `api_function_name` | The function name. |
+| `push_worker_identity` | ARN of the push worker's role; empty without push. |
+| `push_google_member` | IAM member to grant the send role on the Firebase project; empty without push. |
 
 ## Tests
 

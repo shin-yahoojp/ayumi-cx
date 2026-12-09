@@ -41,7 +41,7 @@ Ayumi takes that stance toward the people who use your service: follow each visi
 
 | ID | Principle |
 |---|---|
-| P1 | **Zero egress.** No component sends visitor or operator data to any host outside the operator's cloud account. No analytics beacons, no remote fonts, no update checks. The one exception is chosen by the operator: with single sign-on configured, the API talks to the one identity provider the operator named, and to nothing else (`SEC-27`). |
+| P1 | **Zero egress.** No component sends visitor or operator data to any host outside the operator's cloud account. No analytics beacons, no remote fonts, no update checks. Two exceptions are chosen by the operator, each only while it is configured: with single sign-on, the API talks to the one identity provider the operator named (`SEC-27`); with push notifications, the push worker talks to Firebase Cloud Messaging for the one Firebase project the operator named and, where the cloud needs it, to Google's token exchange (`SEC-80`). Nothing else. |
 | P2 | **Privacy by default.** Collect the minimum, pseudonymize identifiers, never store IP addresses or raw user-agent strings, honor opt-out signals. |
 | P3 | **Secure by default.** The safest configuration is the default configuration; weakening it requires an explicit setting. |
 | P4 | **Pay for what you use.** No always-on compute and no stored state that grows without a bound the operator controls. The few optional components that carry a fixed fee are named per cloud (§19) and can be switched off. |
@@ -53,7 +53,7 @@ Ayumi takes that stance toward the people who use your service: follow each visi
 
 Version 1 deliberately leaves out everything that conflicts with a principle above. Implementers **MUST NOT** add these implicitly.
 
-- Channels that need a delivery network outside the account: push notifications, e-mail, SMS (P1).
+- Channels that need a delivery network outside the account: e-mail, SMS and web push (P1). E-mail is also left out because every delivery provider charges per message. Push notifications to apps are the one exception, through Firebase Cloud Messaging only and only while the operator configures it (§7.12–§7.15): no other push provider, no direct connection to APNs, no Apple key handled by Ayumi, no service-account key, and no profile values in a notification.
 - Forwarding of data out of the account: outbound webhooks, exports to other services (P1). The database belongs to the operator, who can read or export it with the cloud's own tools. What the operator's own backend can do is ask: which segments a person belongs to is answered on request (§12.5), and nothing is sent unasked.
 - Operator-supplied script or form fields in messages, and any editing of the host page's own content (P3).
 - Unbounded pattern matching: no regular expressions in any rule; glob matching is provided instead (P3).
@@ -71,7 +71,7 @@ Version 1 deliberately leaves out everything that conflicts with a principle abo
 | Component | Location | Responsibility |
 |---|---|---|
 | **Core** | `packages/core` | Domain model and validation schemas, rule engine, experiment allocation, profile reducers, HTML / CSS sanitizer, template rendering, surface rendering, pseudonymization, tokens, statistics, permission catalogue. Pure TypeScript for Node.js and browsers. |
-| **API** | `packages/api` | HTTP backend: public ingestion and decision endpoints, server-to-server ingestion, admin API. Hexagonal: use cases depend on ports; storage drivers for memory, SQLite, DynamoDB, Firestore and Cosmos DB; object-store drivers for memory, a local directory, S3, Cloud Storage and Blob Storage (§15.5). |
+| **API** | `packages/api` | HTTP backend: public ingestion and decision endpoints, push device registration, server-to-server ingestion, admin API; and the **push worker**, a second entry point without a public address that sends push notifications on a timer (§7.14). Hexagonal: use cases depend on ports; storage drivers for memory, SQLite, DynamoDB, Firestore and Cosmos DB; object-store drivers for memory, a local directory, S3, Cloud Storage and Blob Storage (§15.5); one push gateway driver for FCM (§7.14). |
 | **Admin console** | `packages/admin` | Single-page application for operators. |
 | **CLI** | `packages/cli` | `ayumi-cx init` (environment setup) and `ayumi-cx migrate` (migration of existing instrumentation). |
 | **Clients** | `packages/clients/{web,ios,android,flutter}` | Single-file clients. |
@@ -97,6 +97,7 @@ Version 1 deliberately leaves out everything that conflicts with a principle abo
 - Static files are served from private object storage behind the edge (AWS) or by the API process itself from `AYUMI_STATIC_DIR` (GCP, Azure, local).
 - Uploaded images (§8.8) are kept in a separate private object store and served under `/images/` on the same origin: by the edge straight from the store (AWS), or by the API process through the object-store port (GCP, Azure, local).
 - The *local* topology is a single Node.js process with SQLite or in-memory storage.
+- **Push** (optional, §7.12–§7.15). While push is configured, the cloud's own scheduler starts the push worker every `AYUMI_PUSH_TICK_MINUTES` minutes: EventBridge Scheduler invokes a second Lambda function (AWS), Cloud Scheduler calls a second, private Cloud Run service (GCP), a scheduled Container Apps job runs (Azure); in the *local* topology the server process runs it on a timer. The worker reads the document database and sends to `fcm.googleapis.com`; on AWS and Azure it first exchanges its own cloud identity for a short-lived Google access token at `sts.googleapis.com`. The worker has no public entry point on any cloud. FCM delivers to iOS devices through APNs with the Apple key the app team registered in Firebase.
 
 ### 2.3 Trust boundaries
 
@@ -106,6 +107,7 @@ Version 1 deliberately leaves out everything that conflicts with a principle abo
 | Application backend | Semi-trusted automation of the operator. | Secret *API key* with explicit scopes; the *identity secret* for signing identity proofs. |
 | Operator (human) | Authenticated and authorized per role; actions are audited. Message content written by an operator is still sanitized. | Password, or single sign-on through the environment's OpenID Connect issuer (`SEC-27`), + second factor, server-side session. |
 | Identity provider (optional) | Trusted only for the verified e-mail address of the person in one signed ID token; never for creating accounts, roles or the second factor. | Client id and client secret of the environment, issued by the provider. |
+| Firebase Cloud Messaging (optional) | Trusted to deliver what it is given and to report per message whether it accepted it; never given profile data. Receives the device token, the notification text, the open token and the link (`PRIV-15`). | No stored credential: a short-lived access token of the push worker's identity (`SEC-83`). |
 | Cloud account | Trusted computing base. | IAM roles with least privilege. |
 
 ### 2.4 Vocabulary
@@ -130,6 +132,9 @@ Version 1 deliberately leaves out everything that conflicts with a principle abo
 | **Goal** | The event that counts as success for a campaign. |
 | **Surface** | The isolated container in which a message is rendered. |
 | **Operator** | A person who signs in to the admin console. |
+| **Push device** | One app installation (one visitor on `ios` or `android`) registered with the FCM token its app received (§7.12). |
+| **Push campaign** | A notification text, its audience and its time, approved like a campaign and sent once to the push devices of its audience (§7.12). |
+| **Send** | The one delivery run of an approved push campaign, done by the push worker in slices (§7.14). |
 
 **Naming.** The wire format and the client API use Ayumi's own names (`clientKey`, `record`, `setUser`, `setProfile`, `user_link`, `profile_set`, `location`, `clientTime`, `device`). They are part of the `/v1` contract and are not aliases of any other system's names. Words that are ordinary English in this field (*event*, *session*, *page*, *screen*, *segment*, *campaign*) are used in their plain meaning.
 
@@ -158,7 +163,7 @@ Any further runtime dependency **MUST** be justified against `SEC-60`–`SEC-62`
 - All payloads are JSON in UTF-8. Timestamps are ISO-8601 in UTC with millisecond precision, formatted exactly as `yyyy-MM-ddTHH:mm:ss.SSSZ` with ASCII digits in the Gregorian calendar, e.g. `2026-12-01T09:30:00.000Z`.
 - A *calendar day* is always evaluated in the environment's reporting time zone (`AYUMI_TIMEZONE`, an IANA name) and written as `yyyymmdd`.
 - Client-generated identifiers (`visitorId`, `sessionId`, event `id`) are generated by the clients as random UUID version 4 strings in lower case; the API accepts any value that matches `^[a-z0-9-]{16,64}$` and **MUST** reject every other value.
-- Server-generated identifiers are `<prefix>_<ulid>` where `<ulid>` is a 26-character lower-case Crockford base32 ULID. Prefixes: `cmp` campaign, `var` variant, `seg` segment, `opr` operator, `key` API key, `ses` operator session, `aud` audit entry, `pk` passkey.
+- Server-generated identifiers are `<prefix>_<ulid>` where `<ulid>` is a 26-character lower-case Crockford base32 ULID. Prefixes: `cmp` campaign, `var` variant, `seg` segment, `opr` operator, `key` API key, `ses` operator session, `aud` audit entry, `pk` passkey, `psh` push campaign, `tst` push test send.
 - A **profile id** is `v:<visitorId>` for an anonymous profile and `u:<userKey>` for an identified profile, where `userKey` is the pseudonym of the application's user id (§5.2).
 - Hashes are lower-case hexadecimal unless stated otherwise. `base64url` is unpadded.
 - **Canonical JSON** means RFC 8785 (JCS). **FNV-1a** means the 32-bit variant over UTF-8 bytes.
@@ -225,7 +230,7 @@ Event types are a closed set. Application-defined behavior uses `type: "custom"`
 type EventType =
   | 'session_start' | 'page_view' | 'page_leave' | 'screen_view' | 'screen_leave'
   | 'app_foreground' | 'app_background' | 'user_link' | 'profile_set' | 'custom'
-  | 'campaign_exposure' | 'campaign_impression' | 'campaign_click' | 'campaign_dismiss'
+  | 'campaign_exposure' | 'campaign_impression' | 'campaign_click' | 'campaign_dismiss' | 'push_open'
 
 interface PageContext { url: string; title?: string; referrer?: string }
 interface ScreenContext { name: string }
@@ -245,6 +250,7 @@ type ClientEvent = { id: string; timestamp: string; sessionId: string } & (
   | { type: 'campaign_impression'; token: string }
   | { type: 'campaign_click'; token: string; label?: string }
   | { type: 'campaign_dismiss'; token: string; reason: 'user' | 'navigation' }
+  | { type: 'push_open'; token: string }
 )
 ```
 
@@ -261,6 +267,7 @@ type ClientEvent = { id: string; timestamp: string; sessionId: string } & (
 | `campaign_impression` | all, automatic | A variant was rendered. Counts as an exposure and an impression. |
 | `campaign_click` | all, automatic | The visitor activated a link or a click target. `label` (≤ 64 code units) is the element's `data-ayumi-label`. |
 | `campaign_dismiss` | all, automatic | The message was closed: `user` (close control, Escape, back, backdrop) or `navigation` (the location changed). |
+| `push_open` | apps, explicit (`pushOpened`) | The person opened a push notification; `token` is the open token from its data (§7.15). For sessions it counts like `custom` (§4.6). |
 
 Every event carries the `sessionId` of the session it was created in, so a batch may span sessions. `proof` is at most 512 and `token` at most 1024 UTF-16 code units; a longer value makes the event invalid (`invalid_event`). A proof whose expiry has more than 12 digits is invalid (`invalid_proof`). A `title` or `referrer` that fails validation is omitted by clients and dropped (not rejected) by the server.
 
@@ -357,6 +364,7 @@ where `globalPrivacyControl` is `navigator.globalPrivacyControl === true` on the
 
 - While not `allowed` the client makes no request and persists nothing except the consent value itself: no visitor id, no session, no queue; what an earlier allowed run stored is deleted without being sent. Armed and visible messages are removed without events.
 - `optOut()` stores `denied`, deletes the queue, the session, preview state and the visitor id, and makes in-flight responses stale.
+- **Push registration.** An app client registers a push token only while `allowed`. When `optOut()` is called while a registration is stored, the client keeps one pending removal — the visitor id and the platform, nothing else — sends `POST /v1/push/devices` with `token: null` for it (at once, or at a later start when that fails) and then deletes it; a pending removal older than 7 days is deleted unsent. This is the only request a client makes while not `allowed`, because it only asks the server to delete. `reset()` keeps the token; the next registration moves it to the new visitor (§7.12).
 - `optIn()` stores `granted`. Only when the client was not `allowed` before the call and a location is current does it start a session, emit its view event (web: with the original `document.referrer`) and request a decision.
 - `reset()` keeps the consent value, emits the leave event of the current location under the old visitor and session, removes visible messages without events, disarms triggers, makes in-flight responses stale, creates a new visitor and session and re-emits the current location with a new decision. Events that are already queued stay queued and are delivered under the visitor id they were created with (§14.2), so nothing recorded for one person is ever sent under the next person's id. Applications **SHOULD** call it on logout.
 - A **stale** response has its `messages` ignored; the events of its batch are still acknowledged.
@@ -383,6 +391,7 @@ interface Profile {
   campaigns: Record<string, CampaignState>    // key: campaignId; ≤ 50 entries (§7.11)
   recentEventIds: string[]                    // idempotency ring: the ring keys of the last 64 processed events, applied or not
   mergedVisitors: string[]                    // the last 8 merged visitor ids, in full
+  pushOpens?: Record<string, string>          // key: push campaign id; value: time of the first applied push_open; ≤ 50 entries (§7.15)
 }
 interface EventCounter { total: number; days: Record<string, number>; lastDay: string }   // days: 'yyyymmdd' → count, last 30 days
 interface ProfileLink { kind: 'link'; linkedTo: string; pending?: Profile }                // stored in place of a merged anonymous profile
@@ -393,6 +402,7 @@ interface ProfileLink { kind: 'link'; linkedTo: string; pending?: Profile }     
 - On every write, day buckets before the window of today and the previous 29 calendar days are pruned; a merge, which has no request day, keeps the buckets of the 31 days that end at the newest `lastDay`. `days` holds at most 31 buckets. Buckets and timestamps are derived from `occurredAt`.
 - When a profile would exceed 50 counters, the counter with the oldest `lastDay` that is **not referenced** by the live set (the rules, segment rules and goals of live snapshots, §9.2) is evicted. The live set may reference at most 40 distinct event keys (`409 limit_exceeded` on publication), so the counters that delivery depends on are never evicted. The rule builder tells operators that history for a newly referenced event may be incomplete for very active profiles.
 - When a profile would exceed 50 campaign states, the state with the oldest `lastExposureAt` is evicted.
+- When `pushOpens` would exceed 50 entries, the entry with the oldest time is evicted.
 - `firstSeenAt` and `lastSeenAt` are the earliest and the latest `occurredAt` applied. A `session_start` that is not older than `lastSeenAt` sets `previousSeenAt` to it; the first events of a new profile set none.
 - The devices linked to an identified profile are separate records (§15.2), so their number is not bounded by the profile document.
 
@@ -426,6 +436,7 @@ interface ProfileLink { kind: 'link'; linkedTo: string; pending?: Profile }     
 | `counters` | Per key: `total` and day buckets summed, `lastDay` maximum; then bounded as in §5.1. |
 | `campaigns` | Per campaign — lifetime fields: `impressions`, `clicks`, `dismissals` summed, `converted` OR-ed, `lastCadenceAt` maximum, session and day cadence fields from the side with the later `lastCadenceAt`. Revision fields: the higher `revision` wins; on equal revisions the identified profile's `arm` wins, `exposedAt` is the minimum, `lastExposureAt` and `lastTokenIat` the maximum, `clicked` OR-ed, `convertedAt` the earliest. |
 | `recentEventIds` | Union of at most 64 keys, taken alternately from the newest end of each ring, the anonymous profile's first (ring entries carry no time). |
+| `pushOpens` | Union; for a key on both sides the earlier time; then bounded as in §5.1. |
 
 ### 5.4 Identity proof (`SEC-33`)
 
@@ -800,6 +811,188 @@ A `campaign_*` event whose token fails §9.4 is rejected with `invalid_token` an
 
 The issue-time rule means a decision token counts for at most one exposure and cannot be replayed.
 
+### 7.12 Push devices and push campaigns
+
+Push notifications are an optional channel to the operator's own iOS and Android apps through Firebase Cloud Messaging (FCM, HTTP v1). They are on while `AYUMI_PUSH_FCM_PROJECT_ID` is set (§18.1); otherwise every push endpoint answers `404 not_found`, `MetaResponse.push` is `off` and the push worker does nothing. The web has no push.
+
+**Push device.** One registration per visitor on `ios` or `android`, created by `POST /v1/push/devices` (§12.2) with the FCM registration token that the app's own Firebase SDK issued; clients take no Firebase dependency (§14.9).
+
+```ts
+interface PushDeviceRequest {
+  clientKey: string
+  visitorId: string
+  platform: 'ios' | 'android'
+  token: string | null            // 32–4096 characters of [A-Za-z0-9_.:-]; null removes the visitor's registration
+}
+```
+
+- The token is stored encrypted: `'t1.' + base64url(nonce ‖ AES-256-GCM(K_push_field, token))` with a 96-bit random nonce and the additional data `"ayumi:push-token:v1\n" + visitorId`. The device record also holds `hex(HMAC-SHA-256(K_push_index, token))`, the platform and the registration time. No API, export, audit entry or log ever returns or records a token.
+- A token belongs to one visitor: the token index `PUSH_TOKEN` (§15.2) names its visitor, and a registration of the same token under another visitor deletes the earlier visitor's device record. A visitor holds at most one token; a new one replaces the old.
+- A device record and its index entry expire 60 days after the last registration (`PRIV-07`). Clients register again when the token or the visitor changed or 30 days after the last success (§14.4), so active devices never expire.
+- The visitor must exist: a registration for a visitor without a `PROFILE#v:<visitorId>` document (profile or link) answers `409 invalid_state` and writes nothing.
+- A registration repeated with the same token for the same visitor less than 24 hours after the stored one writes nothing.
+- The number of push devices of an environment is bounded by `AYUMI_PUSH_MAX_DEVICES` (`SEC-81`); a registration that would create a device beyond it answers `409 limit_exceeded`. The count comes from the device guard (§15.2): per shard and platform the exact number found by the push worker's last complete walk of that shard plus the devices created since, minus those removed since; devices that expired since are still counted until the next walk, so the count is never lower than the truth.
+- Profile erasure deletes the push devices of the profile's visitors (§12.4); a profile export lists them without tokens.
+
+**Push campaign.**
+
+```ts
+interface PushCampaign {
+  id: string                                // 'psh_<ulid>'
+  name: string                              // 1–120 chars
+  description?: string                      // ≤ 500 chars
+  status: 'draft' | 'in_review' | 'scheduled' | 'sending' | 'sent' | 'stopped' | 'failed' | 'archived'
+  definition: PushDefinition                // working copy
+  definitionHash: string                    // SHA-256 of the canonical JSON of { definition, segments }, as §7.1
+  approved?: PushApproval                   // frozen when approved or published; never changed afterwards
+  editors: string[]
+  review?: { submittedBy: string; submittedAt: string; definitionHash: string }
+  lastRejection?: { by: string; at: string; note: string }
+  send?: { dueAt: string; startedAt?: string; finishedAt?: string; failureReason?: PushFailureReason }
+  createdAt: string; updatedAt: string; createdBy: string; updatedBy: string
+  version: number
+}
+interface PushDefinition {
+  platforms: ('ios' | 'android')[]          // 1–2, distinct
+  audience: 'all' | 'anonymous' | 'identified'
+  segments: { include: string[]; includeMode: 'any' | 'all'; exclude: string[] }   // segment ids, ≤ 10 each
+  content: PushContent
+  sendAt: string | null                     // null: as soon as approved or published
+  frequency: { maxMessages: number; windowHours: number }   // 1–20 and 1–168; default { maxMessages: 1, windowHours: 24 }
+}
+interface PushContent {
+  title: string                             // 1–80 code units after trimming
+  body: string                              // 1–480 code units after trimming
+  link?: string                             // ≤ 512 code units after serialization
+}
+interface PushApproval {
+  definition: PushDefinition
+  segments: Record<string, RuleGroup>       // the rule of every referenced segment at that moment
+  definitionHash: string
+  publishedAt: string; publishedBy: string  // the submitter after an approval, else the publishing operator
+  approvedBy?: string; solo?: true
+}
+type PushFailureReason = 'not_configured' | 'not_authorized' | 'invalid_message' | 'too_late'
+```
+
+Content rules (`SEC-82`), checked by Core's `pushContentProblems` on save, `submit`, `approve` and `publish` (`400 validation_failed` with the path):
+
+- Plain text. Title and body are trimmed and well-formed UTF-16 and contain no control character (§3.2) and no bidirectional control (U+202A–U+202E, U+2066–U+2069); the body may contain up to 4 line feeds (U+000A), the title none.
+- No template variables: `{{` in the title or the body is a problem. Push notifications carry no profile values in version 1.
+- No personal data: when the e-mail or card scanners of `PRIV-05` find a match in the title or the body, that is a problem (`PRIV-15`); nothing is redacted silently.
+- `link`, when present, follows the link policy of §8.3 for absolute URLs (`https:`, `mailto:`, `tel:`, the schemes of `AYUMI_LINK_SCHEMES`, `http:` only with `AYUMI_ALLOW_HTTP_LINKS`); a relative reference or any other value is a problem. The serialization is stored.
+- `sendAt` is a timestamp with zero seconds and milliseconds. At `submit`, `approve` and `publish` it is at least 1 minute and at most 30 days after the server's clock, otherwise `400 validation_failed` (path `definition.sendAt`). The console takes a local date and time in the reporting time zone; a local time skipped by a daylight-saving change is refused and a repeated one means the earlier instant.
+
+Limits: ≤ 500 push campaigns that are not archived per environment; a stored push campaign ≤ 64 KiB (`409 limit_exceeded`). Push campaigns are never hard-deleted.
+
+**Audience.** A push device is in the audience of a send when (1) its platform is in `platforms`; (2) the profile its visitor resolves to (§5.3, read only: a link is followed, a `pending` snapshot is read in place of the anonymous profile and no merge is completed) has the kind named by `audience`; (3) the segment clause of §7.2 holds with the rules of `approved.segments`, evaluated with `ctx = { now, timezone, platform: <the device's platform>, outsideVisit: true }` (§6.2); and (4) the frequency cap of §7.14 allows it. A device whose visitor has no profile is in the audience only when `audience` is `all` and both segment lists are empty. When `audience` is `all` and both segment lists are empty, no profile is read.
+
+### 7.13 Push lifecycle and approval
+
+Push campaigns use the permissions of campaigns (§10.1) and the rules of §7.9 for versions, the two-person rule (`SEC-22`) with `self_approval` and `review_outdated`, the single-approver rule with recent authentication, the detective control `credentialsRelated`, and the order of checks.
+
+| Status | Action | Approval `required` | Approval `off` | Permission |
+|---|---|---|---|---|
+| `draft` | save | unchanged status | unchanged status | `campaign:write` |
+| every other status but `archived` | save | only `name` and `description` may change (any other change is `409 invalid_state`) | same | `campaign:write` |
+| `draft` | `submit` | `in_review` | `409 invalid_state` | `campaign:submit` |
+| `in_review` | `withdraw` | `draft` | same | the submitter, or `campaign:approve` |
+| `in_review` | `approve` | `scheduled` | `scheduled` | `campaign:approve` |
+| `in_review` | `reject` (with note) | `draft` | same | `campaign:approve` |
+| `draft`, `in_review` | `publish` | `409 approval_required` | `scheduled` | `campaign:publish` |
+| `scheduled` | `cancel` | `draft` | `draft` | `campaign:publish` |
+| `sending` | `stop` | `stopped` | `stopped` | `campaign:publish` |
+| `draft`, `sent`, `stopped`, `failed` | `archive` | `archived` | `archived` | `campaign:archive` |
+| any | `duplicate` | a new `draft` | a new `draft` | `campaign:write` |
+
+Every other combination is `409 invalid_state`; `archived` is terminal. The push worker, as actor `system`, moves `scheduled` to `sending` when a send starts, `sending` to `sent` when it ends, and `scheduled` or `sending` to `failed` (§7.14). A sent, stopped or failed push campaign is never sent again; `duplicate` makes a new one.
+
+- **Checks before `submit`, `approve` and `publish`:** push is configured; the content has no problem; every referenced segment exists; `sendAt` is within its bounds. Failures are `400 validation_failed`.
+- **`approve` and `publish`** store `approved` with the definition, the rules of every referenced segment and the recomputed `definitionHash`, set `send.dueAt` to `sendAt`, or to the server's clock when `sendAt` is `null`, clear `editors`, `review` and `lastRejection`, and then write the due entry (§15.4). Delivery reads only `approved`.
+- **`cancel`** removes the due entry and returns to `draft`; `approved` stays until the next approval replaces it. **`stop`** ends the send at its next slice; devices already sent to stay sent.
+- **Test send.** An operator who holds `campaign:publish` can send the working copy of a push campaign in `draft` or `in_review` to the push device of one visitor whose id they enter (`POST /push-campaigns/:id/test`, §12.4). It needs no approval, but push must be configured and the content rules of §7.12 apply (`400 validation_failed`); a visitor without a push device on one of the campaign's platforms is `409 invalid_state`. Each operator may request at most 10 test sends per clock hour (UTC), counted in a stored counter that is checked before it is incremented, so a refused request writes nothing (`429 rate_limited`). The request is audited as `push.test` (target: the push campaign; the visitor id is not recorded) and queued; the push worker sends it at its next tick, before any campaign send, with one attempt and records the outcome — `sent`, `not_sent` or `unknown` — which the console shows labelled as a test. A test message carries the title, the body and the link but no open token, so it never reaches reports; it writes no receipt and counts neither against the frequency cap nor the daily limit. A queued test that the worker has not taken within one hour becomes `not_sent`.
+
+### 7.14 Push delivery
+
+The **push worker** is an entry point of the API package that is started every `AYUMI_PUSH_TICK_MINUTES` minutes by the cloud's scheduler (§19) and has no public address (`SEC-85`). One start is a **tick**.
+
+**Tick.** The worker queries the due partition `PUSH_DUE` up to the current time (one query; it also returns the heartbeat entry, which it rewrites when it is older than one hour) sends the queued test sends (§7.13), and runs the due sends oldest first, one at a time, until its work budget of `min(AYUMI_PUSH_TICK_MINUTES × 60 − 10, 280)` seconds is used. Unfinished sends continue at the next tick.
+
+**Run of one send** (`SEC-84`). The run document `PUSH_RUN/<id>` holds a lease, the cursor (shard 0–15 and the last visitor key done in it), the pending slice, the carry list, the pause of the daily limit and whether any message of this send was accepted.
+
+1. The campaign is read. When it is neither `scheduled` nor `sending`, its due entry is deleted and the run ends. When push is no longer configured, the campaign becomes `failed` with `not_configured`. When it is `scheduled` and `send.dueAt` lies more than 24 hours in the past, it becomes `failed` with `too_late`.
+2. The worker takes the lease with a conditional `put` of the run (`leaseUntil` = now + budget + 60 seconds). An unexpired lease of another run ends this one.
+3. At the first start the audit entry `push.send.start` is appended, the campaign becomes `sending` with `send.startedAt`, and the recent-send entry `PUSH_SENT` is written.
+4. A pending slice left by an interrupted run is **never sent again**: its device count is added to `unknown`, the cursor moves past its last key and the pending slice is cleared.
+5. Slices follow until the budget is used, the campaign is no longer `sending` (it is read again before each slice) or all 16 device shards are done. A slice is the carry list when there is one, otherwise the next page of at most 500 push devices of the current shard in key order after the cursor. Before the first request of a slice the run is written with that slice as pending (the commit point). Requests for the devices of the slice follow, at most `AYUMI_PUSH_CONCURRENCY` at a time; devices whose request was not started when the budget ran out go to the carry list. Then the receipt of the slice and the send counters are written, and the run is written with the cursor past the slice and the pending slice cleared.
+6. When every shard is done and the carry list is empty, the audit entry `push.send.finish` (details: the totals) is appended and the campaign becomes `sent` with `send.finishedAt`; the due entry is deleted. A stopped campaign ends its run the same way without changing its status.
+
+Each device is in at most one slice of a send, and a slice is sent at most once, so **a device receives at most one message per send**, whatever is interrupted or repeated. Devices registered during a send behind its cursor are not reached by it.
+
+**Frequency cap.** For every device the slice sent to, its receipt holds the first 8 bytes of `HMAC-SHA-256(K_push_receipt, visitorId)`, sorted and encoded in base64url. Before a shard, the worker loads the receipts of that shard of every other send whose `PUSH_SENT` entry is younger than `frequency.windowHours`, and leaves out (`capped`) every device whose hash appears in at least `frequency.maxMessages` receipts whose time lies in the window. A hash collision can only leave a device out.
+
+**Daily limit.** Before each slice the worker reads the counter `PUSH_BUDGET/<yyyymmdd>` of the current calendar day. When the slice would make it exceed `AYUMI_PUSH_DAILY_LIMIT`, the run pauses until the next local midnight; otherwise the counter is incremented by the slice size. `0` pauses every send.
+
+**Message.** One `POST <AYUMI_PUSH_FCM_ORIGIN>/v1/projects/<AYUMI_PUSH_FCM_PROJECT_ID>/messages:send` per device with `Authorization: Bearer <access token>` (`SEC-83`) and the body
+
+```json
+{ "message": {
+    "token": "<device token>",
+    "notification": { "title": "<title>", "body": "<body>" },
+    "data": { "ayumi": "<open token>", "ayumi_link": "<link; omitted without a link>" },
+    "android": { "ttl": "259200s", "collapse_key": "<push campaign id>" },
+    "apns": { "headers": { "apns-expiration": "<epoch seconds of now + 259200>", "apns-collapse-id": "<push campaign id>" } } } }
+```
+
+Nothing else is sent: no analytics label, no image, no profile value. The open token is defined in §7.15.
+
+**Outcomes** (the error code is `errorCode` of the `google.firebase.fcm.v1.FcmError` detail, else `error.status`):
+
+| Answer | Action | Counter |
+|---|---|---|
+| `200` | the device's hash enters the receipt; the send's payload counts as proven | `sent` |
+| `404 UNREGISTERED`, `403 SENDER_ID_MISMATCH` | the device record and its index entry are deleted (conditional on the version read) | `removed` |
+| `400 INVALID_ARGUMENT` | with a proven payload: as above. Without one: the run stops and the campaign becomes `failed` with `invalid_message` | `removed` |
+| `401 THIRD_PARTY_AUTH_ERROR` | the device is kept | `failed` |
+| `401` or `403 PERMISSION_DENIED` otherwise | the access token is fetched once more and the request repeated; a second refusal stops the run and the campaign becomes `failed` with `not_authorized` | — |
+| `429`, `500`, `503` | up to 3 attempts; the delay is `Retry-After` when it holds an integer from 1 to 600 (× u′, u′ uniform in [1.0, 1.2]), else `min(60, 2^(n−1)) × u` seconds (u uniform in [0.8, 1.2]); after a `429` no request of the worker starts until the delay has passed; a delay that does not fit the budget puts the device in the carry list | `failed` after the third attempt |
+| timeout (10 seconds), lost connection, redirect, any other answer | not repeated, because the message may have been accepted | `unknown` |
+
+Requests follow no redirect, send no cookie and read at most 64 KiB of an answer. Logs record counts and outcome kinds per slice, never a token, visitor id, access token or message name (`SEC-47`).
+
+**Limits of version 1.** At most `AYUMI_PUSH_MAX_DEVICES` push devices (default 200,000, at most 1,000,000) and `AYUMI_PUSH_DAILY_LIMIT` devices examined per day. With the defaults a tick of 50 seconds sends about 10,000 messages, so 100,000 devices take about 10 minutes with 1-minute ticks.
+
+### 7.15 Push opens and reports
+
+**Open token.** `base64url(payload) + "." + base64url(HMAC-SHA-256(K_token, base64url(payload)))`, where `payload` is the canonical JSON of
+
+```ts
+{ t: 'p'          // type
+  c: string       // push campaign id
+  s: string       // first 16 hex characters of SHA-256(visitorId)
+  i: number       // issue time, epoch milliseconds
+  x: number }     // expiry, epoch seconds (issue time + 30 days)
+```
+
+The server accepts a `push_open` event only when the token verifies under the current or the previous token key, has `t = "p"`, is unexpired, `s` matches the envelope's visitor and `c` names a stored push campaign; otherwise the event is rejected with reason `invalid_token`. A token whose payload has another field is rejected the same way.
+
+**Applying.** An accepted `push_open` is **applied** when the resolved profile has no `pushOpens` entry for the campaign: the entry is set to the event's `occurredAt` and the open counters are incremented. Otherwise it is stored with `push.applied: false` and changes nothing else. `push_open` can be named by rules like any event type.
+
+**Counters.** `PSTAT#<id>` / `T` holds the send counters, written by the worker with one `increment` per slice, field names `<platform>:<counter>` with the counters `examined`, `matched`, `capped`, `sent`, `failed`, `removed`, `unknown`. `PSTAT#<id>` / `O#<yyyymmdd>#<shard>` holds applied opens per day, platform and counter shard (§11.1).
+
+```ts
+interface PushCounters { examined: number; matched: number; capped: number; sent: number; failed: number; removed: number; unknown: number; opened: number }
+interface PushReport {
+  pushCampaignId: string; name: string; status: PushCampaign['status']; send?: PushCampaign['send']
+  platforms: Partial<Record<'ios' | 'android', PushCounters>>
+  totals: PushCounters
+  openRate: Rate | null                     // opened / sent with the 95 % Wilson interval of §11.2; null when sent is 0
+  dailyOpens: { day: string; opened: number }[]   // from the send's first day, at most 31 days
+}
+```
+
+`opened` counts profiles that opened; like every aggregate it is approximate (§4.4) and the console says so.
+
 ---
 
 ## 8. Message content safety
@@ -1091,6 +1284,8 @@ A token is `base64url(payload) + "." + base64url(HMAC-SHA-256(K_token, base64url
 
 The server accepts a campaign event only when the token verifies under the current or the previous token key, has `t = "d"`, is unexpired and `s` matches the envelope's visitor. Otherwise the event is rejected with reason `invalid_token`; so is a token whose payload has another field, or whose `c`, `v` or `r` is not a stored campaign id, variant id or revision. `x` is checked only for expiry. Clients treat tokens as opaque.
 
+The same key signs the open tokens of push notifications, with `t = "p"` (§7.15); a token of one type is never accepted as the other.
+
 ---
 
 ## 10. Operators, roles and permissions
@@ -1114,6 +1309,8 @@ The server accepts a campaign event only when the token verifies under the curre
 | `apikey:manage` | Create and revoke API keys. |
 | `audit:read` | Read and verify the audit log. |
 | `settings:read` | Effective configuration, installation snippets and installation status. |
+
+The `campaign:*` permissions apply to push campaigns (§7.13) exactly as to campaigns; `analytics:read` covers push reports and `settings:read` the push status.
 
 ### 10.2 Roles and operators
 
@@ -1189,6 +1386,8 @@ All aggregates are incremental counters. Nothing is ever computed by scanning ev
 | Daily | one per day and shard | `e:<event key>` (events of that key), `activeProfiles`, `newProfiles`, `sessions` |
 | Campaign, per day | one per campaign, revision, day, arm and shard | `exposures`, `impressions`, `clicks`, `dismissals`, `conversions`, `exposedProfiles`, `clickedProfiles` |
 | Campaign, per revision | one per campaign, revision, arm and shard | the same fields, revision to date |
+| Push send | one per push campaign | `<platform>:<counter>` for `examined`, `matched`, `capped`, `sent`, `failed`, `removed`, `unknown` (§7.15) |
+| Push opens, per day | one per push campaign, day and shard | `ios`, `android`: applied opens |
 
 - `activeProfiles` is incremented when an event's day is later than the day of the profile's previous `lastSeenAt` (or the profile is new); late events never count. `newProfiles` counts the creation of an anonymous profile, and of an identified profile created by server ingestion. `sessions` counts applied `session_start` events.
 - `exposedProfiles` and `clickedProfiles` count the first exposure and the first click of a profile in a revision. Conversions are counted on the day of the converting event.
@@ -1246,10 +1445,11 @@ interface StoredEvent {
   }
   device?: Envelope['device']
   preview?: true
+  push?: { campaignId: string; applied: boolean }   // push_open
 }
 ```
 
-- Never stored: the application's user id, identity proofs, decision tokens and preview codes.
+- Never stored: the application's user id, identity proofs, decision tokens, open tokens and preview codes. Push tokens are stored only encrypted in push device records (§7.12), never in events.
 - Events are stored once, in the partition of their **subject**: the visitor for client events and for server events addressed to a visitor; the user for server events addressed to a user.
 - The history of an anonymous profile is its visitor partition. The history of an identified profile is the merge, newest first by `timestamp`, of its own partition and the partitions of its devices, restricted to events whose `profileId` is that profile, plus the anonymous events of devices whose device record says they were merged into it (§5.3). A history read in pages (§12.4) takes the device partitions in groups of 100 in device-record order, the first group together with the own partition; the order is newest first within a group, and the groups follow one another, so the order is newest first over the whole history when the profile has at most 100 devices.
 - There is no environment-wide event log and no bulk event export in version 1.
@@ -1308,6 +1508,7 @@ interface ErrorResponse {
 | `GET` | `/v1/health` | — | `{ status: "ok", version: string }` |
 | `POST` | `/v1/events` | `Envelope` | `IngestResult` |
 | `POST` | `/v1/decide` | `DecideRequest` | `DecideResponse` |
+| `POST` | `/v1/push/devices` | `PushDeviceRequest` (§7.12) | `204`; `404 not_found` while push is not configured |
 
 ```ts
 interface IngestResult { accepted: number; rejected: EventIssue[]; warnings: EventIssue[] }
@@ -1328,6 +1529,15 @@ interface EventIssue { id: string; reason: string }      // id: '' when the even
 | New profiles | the instance | 300 | 10 per second |
 
   The first two run before any storage access; the others when the request is about to create a profile, including the identified profile that a `user_link` creates. A refusal in a later piece of a batch leaves the earlier pieces committed (§4.4). Limiter state is a least-recently-used map of at most 50,000 keys; address keys are HMACs under a random per-process key (`PRIV-02`). In-memory limits are per instance and therefore best-effort; the hard ceiling on spend is set by the infrastructure (`SEC-37`).
+- **Push device registration** (`SEC-81`). Authentication, media types and CORS as above; only an `ios` or `android` client key is accepted (`403 platform_mismatch` otherwise). Unknown fields are ignored. The request limiter per client address above runs first; then these, the first before any storage access and the other two only when the request is about to create a push device:
+
+  | Limiter | Key | Burst | Refill |
+  |---|---|---|---|
+  | Push registrations | client key + visitor | 3 | 1 per 10 minutes |
+  | New push devices | client address | 30 | 1 per 2 seconds |
+  | New push devices | the instance | 300 | 10 per second |
+
+  The answers are `204`, `400 validation_failed`, `401 invalid_client_key`, `403 platform_mismatch`, `404 not_found`, `409 invalid_state` (the visitor has no profile yet), `409 limit_exceeded` (`AYUMI_PUSH_MAX_DEVICES`), `413`, `415` and `429`. A registration never causes an outbound request (`SEC-80`).
 
 ### 12.3 Server-to-server ingestion (API key, scope `events:write`)
 
@@ -1397,6 +1607,7 @@ interface MetaResponse {
   mfa: 'required' | 'optional'; approval: 'required' | 'off'
   singleSignOn: 'on' | 'off'                      // 'on' while AYUMI_OIDC_ISSUER is set (SEC-27)
   passwordSignIn: 'on' | 'off'                    // AYUMI_PASSWORD_SIGN_IN (SEC-28)
+  push: 'on' | 'off'                              // 'on' while AYUMI_PUSH_FCM_PROJECT_ID is set (§7.12)
 }
 interface SsoCallbackRequest { code: string; state: string }   // code: 1–2048 visible ASCII characters; state: 43 base64url characters
 interface SessionResponse {
@@ -1535,6 +1746,48 @@ interface ImageList {
 
 Uploaded images are defined in §8.8, which also lists every reason an upload or a deletion is refused. An upload is a JSON body like every other admin write (`SEC-05`); the file travels as base64 inside it and nothing but its bytes decides its type. `ImageList` is a `Page<Image>` with the current usage and the limits of the environment; it holds the images in every state and the usage counts them all; `limits.maxTotalBytes` is 0 while upload is off. `force` is `true` or absent; any other value is `400 validation_failed`. Uploads and deletions of one operator share a limiter (burst 30, one per second) and answer `429 rate_limited` beyond it. An upload that stores an image is recorded as `image.upload` with the details `{ type, bytes, width, height }`, a deletion as `image.delete` with `{ bytes, forced }` and, when `forced` is true, `campaigns`, the ids of the campaigns that named the image; both carry the target `{ type: "image", id, label: name }`. An upload of an image that is already stored changes nothing and is not recorded.
 
+**Push campaigns** (§7.12–§7.15; every endpoint answers `404 not_found` while push is not configured)
+
+| Method | Path | Permission | Request → response |
+|---|---|---|---|
+| `GET` | `/push-campaigns?status=&q=` | `campaign:read` | → `Page<PushCampaignSummary>`, newest first; `q` matches the name, ASCII case-insensitively |
+| `POST` | `/push-campaigns` | `campaign:write` | `PushCampaignInput` → `{ pushCampaign: PushCampaign }` |
+| `GET` | `/push-campaigns/:id` | `campaign:read` | → `{ pushCampaign: PushCampaign; registeredDevices: { ios: number; android: number } }` |
+| `PUT` | `/push-campaigns/:id` | `campaign:write` | `PushCampaignInput` with `version` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/duplicate` | `campaign:write` | → `{ pushCampaign }` (a new draft named as §12.4 names a duplicated campaign) |
+| `POST` | `/push-campaigns/:id/submit` | `campaign:submit` | `ActionInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/withdraw` | `campaign:read`, then §7.13 | `ActionInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/approve` | `campaign:approve` (reauth when solo) | `ActionInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/reject` | `campaign:approve` | `ActionInput` with `note` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/publish`, `/cancel`, `/stop` | `campaign:publish` | `ActionInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/archive` | `campaign:archive` | `ActionInput` → `{ pushCampaign }` |
+| `POST` | `/push-campaigns/:id/test` | `campaign:publish` | `{ visitorId: string }` → `{ test: PushTest }` (`202`) |
+| `GET` | `/push-campaigns/:id/tests` | `campaign:read` | → `{ tests: PushTest[] }`, the test sends of the last 24 hours, newest first, at most 20 |
+| `GET` | `/analytics/push-campaigns/:id` | `analytics:read` | → `PushReport` (§7.15) |
+| `GET` | `/push/status` | `settings:read` | → `PushStatus` |
+
+```ts
+interface PushCampaignInput { name: string; description?: string; definition: PushDefinition; version?: number }   // version required for PUT
+interface PushCampaignSummary {
+  id: string; name: string; description?: string; status: PushCampaign['status']
+  platforms: ('ios' | 'android')[]; dueAt?: string; sentCount?: number; openedCount?: number
+  review?: PushCampaign['review']; updatedAt: string; updatedBy: string; version: number
+}
+interface PushStatus {
+  devices: { ios: number; android: number }        // the device guard of §7.12: never lower than the truth
+  today: { day: string; examined: number; limit: number }
+  heartbeatAt?: string                             // the last tick that wrote the heartbeat (§7.14)
+}
+interface PushTest {
+  id: string                                       // 'tst_<ulid>'
+  pushCampaignId: string; platform: 'ios' | 'android'
+  status: 'queued' | 'sent' | 'not_sent' | 'unknown'
+  requestedAt: string; requestedBy: string; finishedAt?: string
+}
+```
+
+`POST /push-campaigns` and `/duplicate` answer `201`. The due entry of a campaign that is `scheduled` or `sending` is repaired by every read of it through this API, as the `LIVE` entry of §15.3. Each action is audited as `push.<action>`.
+
 **Segments and event names**
 
 | Method | Path | Permission | Request → response |
@@ -1605,12 +1858,16 @@ interface ProfileLookupResponse {
   segments: { id: string; name: string; matches: boolean }[]
   campaigns: { campaignId: string; name: string; state: CampaignState }[]
 }
-interface ProfileExportPage { profile?: Profile; devices?: ProfileLookupResponse['devices']; events: StoredEvent[]; nextCursor: string | null }
+interface ProfileExportPage {
+  profile?: Profile; devices?: ProfileLookupResponse['devices']
+  pushDevices?: { platform: 'ios' | 'android'; registeredAt: string; expiresAt: string }[]   // never the token
+  events: StoredEvent[]; nextCursor: string | null
+}
 ```
 
 - Visitor and user ids travel only in request bodies, never in URLs, so they cannot end up in access logs (`PRIV-02`). The `handle` is an authenticated, encrypted reference to the profile id, bound to the session that made the lookup, and needs no storage (`h1.` + base64url of a random 96-bit nonce followed by AES-256-GCM under `K_handle` over the canonical JSON `{ e: <expiry, epoch ms>, p: <profile id> }`); an expired or invalid handle, or one used by another session, is `400 validation_failed`. The cursors of `/profiles/events`, `/profiles/export` and `/profiles/erase` are encrypted and authenticated under `K_handle` and bound to the profile, the endpoint and the handle of the lookup, so a cursor ends with its handle and a new lookup starts from the beginning; any other cursor is `400 validation_failed`.
 - A page of `/profiles/events` or `/profiles/export` examines at most 2,000 stored documents (§12.1) however many devices the profile has: it reads one group of at most 100 device partitions in the order of §11.4, and its cursor continues within that group and then with the next one, so no event is left out. The cursor keeps the first and last device of its group: a continued page reads exactly the device records in that range, and the next group starts after the last of them, so a device record added or removed between pages neither repeats nor drops events. When device records added inside that range would make the group larger than 100 device partitions, the call answers `409 version_conflict` and the reader starts again with a new lookup.
-- **Erasure** runs in resumable pages, in this order, and every step is idempotent: (1) for each device record — the events of that visitor's partition that the history rule of §11.4 selects, then the link `PROFILE#v:<visitorId>` if it still points to this profile, then the device record itself; (2) the events of the profile's own partition; (3) the profile document, last. `done` is true only after step 3, and `cursor` is `null` exactly when `done` is true. Because the profile goes last, an interrupted erasure is found again by a new lookup; a call with a new handle starts at step 1 and skips what is already gone. An anonymous profile uses steps 2 and 3; when its document has become a link since the lookup, the link is kept, because the merged data now belongs to the identified profile, which a new lookup finds. An event document that cannot be parsed is erased by the step that meets it. When the link of step 1 still points to the profile after 5 conditional deletes, the call answers `503` without advancing.
+- **Erasure** runs in resumable pages, in this order, and every step is idempotent: (1) for each device record — the events of that visitor's partition that the history rule of §11.4 selects, then the visitor's push device and its token index entry (§7.12), then the link `PROFILE#v:<visitorId>` if it still points to this profile, then the device record itself; an anonymous profile's own push device is deleted before step 2; (2) the events of the profile's own partition; (3) the profile document, last. `done` is true only after step 3, and `cursor` is `null` exactly when `done` is true. Because the profile goes last, an interrupted erasure is found again by a new lookup; a call with a new handle starts at step 1 and skips what is already gone. An anonymous profile uses steps 2 and 3; when its document has become a link since the lookup, the link is kept, because the merged data now belongs to the identified profile, which a new lookup finds. An event document that cannot be parsed is erased by the step that meets it. When the link of step 1 still points to the profile after 5 conditional deletes, the call answers `503` without advancing.
 - Aggregates are not changed by an erasure: they contain no identifiers. Live-feed copies expire within 24 hours. Erased data remains restorable from the database's point-in-time recovery until that backend's recovery window has passed; the README states the window for each cloud.
 
 **Operators, API keys, audit, settings, import / export**
@@ -1644,6 +1901,8 @@ interface SettingsResponse {
   piiKeys: string[]; piiPlainKeys: string[]; urlQueryAllowlist: string[]; urlPathRedact: string[]
   clientKeys: Partial<Record<Platform, string>>
   webClient: { version: string; url: string; integrity: string; aliasUrl: string }   // from the build manifest (§14.3)
+  push: { configured: boolean; projectId?: string; credentials?: 'gcp' | 'aws' | 'azure'
+          tickMinutes: number; dailyLimit: number; maxDevices: number }
 }
 interface InstallationStatus {
   platforms: Partial<Record<Platform, {
@@ -1687,7 +1946,7 @@ interface SegmentMatch {
 }
 ```
 
-The application backend asks which of its people belong to which segments, and acts on the answer itself — for example by notifying them through a delivery channel of its own. Ayumi answers the request and sends nothing to any other host (P1).
+The application backend asks which of its people belong to which segments, and acts on the answer itself — for example by notifying them through a delivery channel of its own. Ayumi answers the request and sends nothing to any other host (P1). Push notifications that Ayumi sends itself are push campaigns (§7.12); this endpoint does not send.
 
 - Each segment is evaluated with its **current** rule (§6.3) and `ctx = { now, timezone, outsideVisit: true }` (§6.2). A rule that cannot be evaluated matches nobody. A requested id that is not a segment of the environment is `400 validation_failed` with one detail per such id (`path: "segments.<index>"`); nothing is evaluated.
 - A subject is resolved like any other read of a profile (§5.3): a linked visitor is answered with the profile of its user. A subject without a profile is answered with `known: false` and no matches; no rule is evaluated against an empty profile. A user id that is not valid (§3.2) is `400 validation_failed`.
@@ -1712,6 +1971,7 @@ A single-page application served under `/admin/` on the same origin as the API, 
 | **Live preview** | Renders `renderPreviewDocument` from Core — the same sanitizer, frame and layout rules that clients use — in an `<iframe sandbox>` without script execution, at desktop and mobile widths, with sample values for template variables. Images from the environment's own origin, uploaded images among them, are shown. |
 | **Images** | For operators who hold `campaign:read`. The usage against the limits (number of images and total size). A list, newest first, that shows for each image a thumbnail loaded from the image's own URL, its name, type, pixel size, byte size, who uploaded it and when, and a control that copies its URL; an image that is not `stored` is marked as unfinished and shown without a thumbnail. With `campaign:write`: upload by choosing files with a labelled file control — the console checks the files before sending and explains a refusal in plain words (unsupported kind of file, damaged file, too many pixels, contains GPS fields, limit reached). Next to the control the console says that anyone who knows the address of an uploaded image can fetch it from the moment it is stored, and that information such as the camera model and the time stays in the file (`PRIV-14`). Deletion follows a confirmation that says how long copies can outlive it (§8.8). When the API answers `409 image_in_use` the console lists the campaigns that still name the image, and offers an operator who also holds `campaign:archive` to delete it all the same after recent authentication, naming the campaigns whose messages will lose the image. Upload is not offered while `limits.maxTotalBytes` is 0. The campaign editor opens the list of `stored` images in a dialog; choosing an image inserts, at the cursor of the HTML editor, an `<img>` element with the image's URL, the alternative text the operator entered (empty by default), and the image's `width` and `height`. |
 | **Campaign report** | Revision selector; per-arm table with the metrics of §11.2, marked as approximate; daily chart; CSV download. |
+| **Push notifications** | Shown while `MetaResponse.push` is `on`, for operators who hold `campaign:read`. List with status tabs and a name filter, showing the time in the reporting time zone, the platforms and the sent and opened counts. Editor with sections: basics; who receives it (platforms, audience type, segments) with the sentence that only devices which allow notifications and opened the app in the last 60 days receive it; text (title, body, optional link) with a preview of a generic notification card that cuts the text where phones typically do and says that the real look depends on the device; timing (as soon as it is approved, or a local date and time in the reporting time zone, with the sentence that sending starts within `tickMinutes` minutes of it); the frequency cap written as a sentence. Problems of §7.12 are explained in plain words, among them that e-mail addresses and card numbers are refused because the text travels through Google's and Apple's servers. Actions follow §7.13 with the pattern of the campaign editor; before `approve` or `publish` the console names the time, the registered devices of the chosen platforms from `registeredDevices`, says that a sent notification cannot be taken back and, when the registered devices exceed what the daily limit leaves today, that sending may finish on a later day; `stop` says that devices not reached yet will not receive it. For `draft` and `in_review` the editor offers a test send to one visitor id for operators who hold `campaign:publish`, says that it skips approval and reaches only that device, and lists the test sends of the last 24 hours with their outcome, each labelled as a test. Report: per platform and in total the counters of §7.15 with their plain names, the open rate with its interval, daily opens, the failure reason in words, all marked as approximate where §4.4 applies. The Settings screen shows whether push is available, the Firebase project id, that Google is reached with the cloud identity and no key file, the registered devices against `maxDevices`, today's examined devices against the daily limit, the time of the last heartbeat with a warning when it is older than two hours, and a short snippet per app platform for `setPushToken` and `pushOpened`. |
 | **Segments** | List with a name filter that applies 250 ms after typing stops (`q` of §12.4), and rule builder covering every condition kind of §6, with suggestions from the event-name registry; where the segment is used and which live campaigns still run with an earlier rule. No audience-size estimate: nothing scans profiles. |
 | **Events** | Live feed with type and name filters (§11.3), labelled as a sample that is collected only while the screen is open; it can be paused, and a row opens a side panel with the whole event (§13.1). |
 | **Profiles** | Lookup by visitor id or user id; properties (pseudonymized values are shown as such), counters, devices, segment memberships, campaign states, history; export and erase, with a confirmation that names the consequences and requires typing a word. |
@@ -1797,7 +2057,7 @@ This section states what the console promises its operators. How it looks (color
 | `CL-04` | Automatic collection: `session_start`; page views, dwell and scroll depth (web); screen views, dwell and lifecycle (apps). Each can be disabled by configuration. |
 | `CL-05` | The public API of §14.9, with exactly those names. |
 | `CL-06` | A **type-safe event** facility: an application declares its events as types with typed properties and records them through it. |
-| `CL-07` | Persistent queue of at most 1,000 events and at most 524,288 UTF-16 code units of serialized JSON, whichever is reached first. When full, the oldest event that is neither a campaign event nor `user_link` is dropped (the oldest event when there is none). A storage write that fails is handled the same way: evict by this rule and write once more; if that fails too, the new event is dropped with a debug log. An event that exceeds the size limit on its own is dropped with a debug log and nothing is evicted. |
+| `CL-07` | Persistent queue of at most 1,000 events and at most 524,288 UTF-16 code units of serialized JSON, whichever is reached first. When full, the oldest event that is neither a campaign event, `push_open` nor `user_link` is dropped (the oldest event when there is none). A storage write that fails is handled the same way: evict by this rule and write once more; if that fails too, the new event is dropped with a debug log. An event that exceeds the size limit on its own is dropped with a debug log and nothing is evicted. |
 | `CL-08` | Batching and delivery by the state machine of §14.2. |
 | `CL-09` | Retry policy of §14.2. |
 | `CL-10` | Decisions, triggers, the gate and rendering as in §9.3, §7.4, §7.6 and §8.6. |
@@ -1807,6 +2067,7 @@ This section states what the console promises its operators. How it looks (color
 | `CL-14` | Local validation with the rules of §3.2: an invalid name or value is dropped with a debug log; a `user_link` whose user id, proof or profile is invalid is dropped as a whole, never sent without the invalid part. The web client checks the name pattern, the reserved prefix, value types and the keys rejected by `SEC-54`, and truncates the page title, and leaves other key rules, counts and other lengths to the server. |
 | `CL-15` | URL hygiene of §4.5 on the web client. |
 | `CL-16` | Consent, opt-out and Global Privacy Control as in §4.7. |
+| `CL-17` | App clients only: `setPushToken` and `pushOpened` (§14.9). The token comes from the app's own Firebase SDK; the client adds no dependency. Registration as in §14.4, opens as in §7.15; the web client has no push. |
 
 ### 14.2 Delivery state machine (`CL-08`, `CL-09`)
 
@@ -1814,7 +2075,7 @@ The transport is in one of `idle`, `sending` or `backoff`. One request is in fli
 
 - The queue remembers, for every event and for a provisional leave, the `visitorId` it was created under.
 - A **batch** is the longest prefix of the queue with at most 20 events, all of the same visitor, whose events total at most 60 KiB of serialized JSON in UTF-8; it always contains at least one event, and its envelope carries the visitor id of its events. Events older than 7 days are removed when a batch is built.
-- A **flush** is requested when the queue reaches 20 events; 5 seconds after an event was queued; when the page becomes hidden or the app goes to the background; when a campaign event or `user_link` is queued; when a decision becomes pending; and by `flush()`. In `idle` it sends the first batch. In `sending` it is remembered. In `backoff` it is ignored.
+- A **flush** is requested when the queue reaches 20 events; 5 seconds after an event was queued; when the page becomes hidden or the app goes to the background; when a campaign event, `push_open` or `user_link` is queued; when a decision becomes pending; and by `flush()`. In `idle` it sends the first batch. In `sending` it is remembered. In `backoff` it is ignored.
 - **Decisions.** A pending decision (§9.3) changes which endpoint a send uses, not when it happens. When the transport is about to send while a decision is pending, it sends `POST /v1/decide` if the batch is the last one of the queue and belongs to the current visitor — or, when the queue is empty, with `events: []` — and `POST /v1/events` otherwise. The first 2xx answer to a decision request settles the decision (an answer whose body cannot be read settles it without messages): its messages are used when its location is still current and the response is not stale (§4.7). A decision is cleared without messages when its 30-second deadline passes or when a decision request is answered with a status that drops the batch.
 - A request times out after 10 seconds, which counts as a network error. `clientTime` is set for every attempt.
 - Redirects are never followed (web `redirect: "manual"`; iOS: the redirect delegate answers nil; Android `instanceFollowRedirects = false`; Flutter `followRedirects = false`). A redirect response is handled like any other status that drops the batch, so events are never re-sent to another host.
@@ -1902,6 +2163,13 @@ Foreground and background are detected with `didBecomeActive` / `didEnterBackgro
 
 **Messages** follow the host contract of §8.6 and §8.7. The public API is callable from any thread (the main isolate in Flutter); internal state lives on one serial executor and user-interface work on the main thread. Calls made before the client has started, including while it waits for its stored state, are kept in call order, at most 200 of them with later ones dropped, except `optOut()`, `optIn()` and `reset()`, which are always kept. Once the client has started it replays the kept calls in call order, so a call made before `optOut()` takes effect before it. The client sends nothing, including events a previous run left in the queue, before the kept calls have been replayed, so a kept `optOut()` deletes that queue unsent.
 
+**Push** (`CL-17`).
+
+- `setPushToken(token)` keeps the token in memory for the run; the app calls it at every launch and whenever its Firebase SDK reports a new token, so the client stores only `{ digest, visitorId, at }` (`digest` = the first 16 hex characters of SHA-256 of the token) under the key `ayumi.push` of the app storage above. A registration is due when there is a token and no stored value, when the digest or the visitor id differs, or when `at` is 30 days old or older (vector `push.json`, `kind: 'refresh'`); a `null` token with a stored value makes a removal due.
+- A due registration is sent with `POST /v1/push/devices` once the client has started, consent allows it (§4.7) and a batch of this run has been acknowledged. It uses the endpoint, timeout, redirect and retry rules of §14.2 but is not part of the queue: one pending registration at a time, sent while the transport is idle. `204` stores the new value (or deletes it after a removal); `404` stops push for the rest of the run; `409` waits for the next start; another status drops it with a debug log.
+- `pushOpened(data)` reads the keys `ayumi` and `ayumi_link` of the notification's data. Without an `ayumi` value of at most 1,024 characters made of two base64url parts joined by one `.`, it records nothing and returns no link. Otherwise it records `push_open` with that token and returns the `ayumi_link` value when it passes the link rule of §8.6 for the configured `linkSchemes` and `allowHttpLinks` (vector `push.json`, `kind: 'open'`); before `start` it keeps the call and returns no link. The client never opens the link itself.
+- Debug logs never contain the token, its digest, the open token or the visitor id (`CL-12`).
+
 ### 14.5 iOS (Swift, `Ayumi.swift`)
 
 - iOS 15 or newer. Uses only Foundation, UIKit, WebKit and SwiftUI.
@@ -1940,6 +2208,7 @@ Foreground and background are detected with `didBecomeActive` / `didEnterBackgro
 | `links.json` | which links an app may follow (§8.6) | `{ url: string; linkSchemes: string[]; allowHttpLinks: boolean }` → `boolean` | iOS, Android, Flutter |
 | `bridge-messages.json` | validation of bridge messages (§8.6) | `{ json: string; linkCount: number }` → the validated `BridgeMessage`, or `null` when it must be ignored | iOS, Android, Flutter |
 | `url-hygiene.json` | §4.5 | `{ kind: 'page' \| 'referrer'; url: string }` → `string`, or `null` when nothing is sent (default query allow-list) | web (and the server) |
+| `push.json` | push token format, opens and the refresh rule (§14.4) | `{ kind: 'token'; value: unknown }` → `boolean` (the FCM registration token pattern of §7.12) · `{ kind: 'digest'; token: string }` → the first 16 hex characters of SHA-256 of the token · `{ kind: 'open'; data: Record<string, unknown>; linkSchemes: string[]; allowHttpLinks: boolean }` → `{ record: boolean; link: string \| null }` · `{ kind: 'refresh'; stored: { digest: string; visitorId: string; atMs: number } \| null; digest: string \| null; visitorId: string; nowMs: number }` → `'register' \| 'remove' \| 'none'` | iOS, Android, Flutter |
 
 ```ts
 type GateStep =
@@ -2002,6 +2271,8 @@ Ayumi.shared.screen(_ name: String)
 Ayumi.shared.reset(); optOut(); optIn(); flush(); preview(_ on: Bool)
 Ayumi.shared.onLink: ((URL) -> Bool)?
 View.ayumiScreen(_ name: String) -> some View
+Ayumi.shared.setPushToken(_ token: String?)
+Ayumi.shared.pushOpened(_ userInfo: [AnyHashable: Any]) -> URL?
 ```
 
 **Android**
@@ -2025,6 +2296,9 @@ object Ayumi {
   fun screen(name: String)
   fun reset(); fun optOut(); fun optIn(); fun flush(); fun preview(on: Boolean)
   var onLink: ((Uri) -> Boolean)?
+  fun setPushToken(token: String?)
+  fun pushOpened(data: Map<String, String>): Uri?
+  fun pushOpened(extras: Bundle?): Uri?
 }
 ```
 
@@ -2048,6 +2322,8 @@ Ayumi.instance.setProfile(Map<String, Object> profile)
 Ayumi.instance.screen(String name)
 Ayumi.instance.reset(); optOut(); optIn(); flush(); preview(bool on)
 Ayumi.instance.onLink                                    // bool Function(Uri)?
+Ayumi.instance.setPushToken(String? token)
+Ayumi.instance.pushOpened(Map<String, Object?> data)    // Uri?
 ```
 
 **Packaging names.** `Ayumi.kt` declares `package ayumi`; Android snippets import `ayumi.*`. Generated Android loggers declare `package ayumi.events` and import `ayumi.*`, so that Kotlin and Java call sites in a named package import `ayumi.events.AyumiEvents`. The Android installation snippet `AyumiSetup.kt` declares `package ayumi.setup`, so that Java code in a named package can call it, and `Ayumi.start` is called in `Application.onCreate`, before any activity starts. `Ayumi.swift` is added to the app target, so Swift snippets and loggers need no import. Dart snippets and loggers use `import 'ayumi.dart';` and sit next to the client file. Members of the Dart client marked `@visibleForTesting` are test seams and not part of the public API. Web loggers use `import { defineEvent, record } from './ayumi.mjs'`, whose type declarations are `ayumi.d.mts`. The supported versions of the two Flutter plugins are the ranges declared in `packages/clients/flutter/pubspec.yaml`.
@@ -2133,8 +2409,23 @@ Driver contract:
 | Sign-in throttle | `THROTTLE#<kind>#<hex keyed hash>` | `T` | ≤ 24 hours |
 | Audit entry | `AUDIT#<8-digit bucket>` | `<12-digit sequence>` | — |
 | Audit head hint | `AUDIT_HEAD` | `H` | — |
+| Push device | `PUSH_DEVICE#<2-hex shard>` | `<visitorId>` | 60 days after the last registration |
+| Push token index | `PUSH_TOKEN` | `<hex HMAC-SHA-256(K_push_index, token)>` | as its push device |
+| Push device guard | `PUSH_GUARD` | `G` | — |
+| Push campaign (not archived) | `PUSH_CAMPAIGN` | `<pushCampaignId>` | — |
+| Push campaign (archived) | `PUSH_CAMPAIGN_ARCHIVE` | `<pushCampaignId>` | — |
+| Push due entry, heartbeat | `PUSH_DUE` | `<13-digit epoch ms of dueAt>#<pushCampaignId>`, `0000000000000#TICK` | — |
+| Push run | `PUSH_RUN` | `<pushCampaignId>` | — |
+| Recent send | `PUSH_SENT` | `<13-digit epoch ms of startedAt>#<pushCampaignId>` | 8 days |
+| Push receipt | `PUSH_RECEIPT#<pushCampaignId>` | `<2-hex shard>#<first visitorId of the slice>` | 8 days |
+| Push daily limit | `PUSH_BUDGET` | `<yyyymmdd>` | 3 days |
+| Push test send | `PUSH_TEST#<pushCampaignId>` | `<testId>` | 1 day |
+| Queued test send | `PUSH_DUE` | `<13-digit epoch ms of requestedAt>#<testId>` | 1 day |
+| Test send counter | `PUSH_TEST_COUNT` | `<operatorId>#<yyyymmddhh, UTC>` | 2 hours |
+| Push counters | `PSTAT#<pushCampaignId>` | `T`, `O#<yyyymmdd>#<shard>` | — |
 
 - An event timestamp that does not fit 13 digits makes the event invalid. An audit bucket holds 1,000 consecutive sequence numbers. Audit sequence numbers start at 1 and end at 99,999,999,999, the last one whose bucket fits 8 digits.
+- The shard of a push device is `fnv1a32(visitorId) mod 16`, written as two lower-case hex digits. A push device record holds `{ v: visitorId, p: platform, t: encrypted token, h: token index key, r: registeredAt }` (§7.12); the guard holds per shard and platform the fields `<shard>:<platform>:base` and `<shard>:<platform>:added`. Archived push campaigns move from `PUSH_CAMPAIGN` to `PUSH_CAMPAIGN_ARCHIVE` with the sequence of §15.3 for campaigns.
 - **Environment marker.** `META` / `ENV` records the reporting time zone, the check value `hex(HMAC-SHA-256(K_meta, "ayumi:environment:v1\n" + environment name))`, the bootstrap state and, for each recovery pair already applied (`SEC-08`), the fingerprint `hex(HMAC-SHA-256(K_meta, "ayumi:recovery:v1\n" + lower-cased e-mail + "\n" + password hash))`. An API instance reads it at start or, when the database cannot be reached then, on the first request that gets through, and answers `503` to everything except `GET /v1/health` until it has read a marker that agrees with its own configuration; a marker that disagrees or cannot be parsed keeps it closed until restart, so an environment cannot silently change its time zone or its keys.
 - **Operator credentials.** The `OPERATOR` document also holds what the `Operator` view of §10.2 omits: the password hash, the encrypted second-factor secret and its candidate, the recovery-code hashes, the stored trusted-device hashes with the time each was stored, `sessionsValidAfter` and the hash of the pending credential token. Credential state therefore changes with the operator in one conditional write.
 
@@ -2160,6 +2451,10 @@ Driver contract:
 | Operator changes that affect owners | `OPERATOR_GUARD` with `ifVersion`, then the operator | The guard is recomputed from the operator list on the next change. |
 | Image upload / deletion | `IMAGE_GUARD` with `ifVersion` (`ifAbsent` the first time), holding the count and the total after the change; then the image record, which carries a state. Upload: the record as `pending` with `ifAbsent`, then the object, then the record as `stored` with `ifVersion`. Deletion: the record as `deleting` with `ifVersion`, then the object, then the record removed with `ifVersion` | Every step on one image depends on the version of its record, so an upload and a deletion of the same image never interleave. A record that has been `pending` for less than 10 minutes belongs to a running upload and refuses every other change (`503 unavailable`); an older one was left by an upload that stopped, and a new upload takes it over or a deletion removes it. A `deleting` record only moves forward. Ten minutes is far longer than a request lives and than the 10 seconds after which a call to the object store is given up (§15.5), so no write to the store is still under way when a record is taken over; an object therefore exists only while its record does. A record can be left `pending` or `deleting` by a process that stopped; it is listed with that state and removed by deleting it. If the write that marks a record `stored` is refused all the same, the upload reads the record again and removes the object unless a record for it exists. An upload of an image that is already `stored` writes nothing. The count and the total include the records in every state and are recomputed from the image list on every change, never taken from the guard; a guard written less than 30 seconds ago for another image whose change is not yet visible in the list makes the writer start again (at most 5 attempts, then `503 unavailable`). |
 | Audit append | `SEC-72` | The head hint may lag; appenders and readers find the true head by querying forward from it. |
+| Push registration | read the profile, the push device and the token index; the push device of another visitor that held the token is deleted; the push device; the old index entry of this visitor's previous token is deleted; the index entry; on a creation, `increment` of the guard. Removal: the push device, then its index entry, then the guard | An index entry that names a visitor whose record holds another token is ignored and deleted by the next registration of that token or by the worker; the guard can only count too many (§7.12). |
+| Push approval | the campaign record with `ifVersion` (the commit point), then the due entry | A missing due entry is repaired by the next read through the admin API; the worker deletes a due entry whose record is not `scheduled` or `sending`. |
+| Push send | §7.14: lease, pending slice in the run (the commit point of a slice), requests, receipt and counters, run advanced | A pending slice is counted as `unknown` and never sent again; an expired lease is taken over at the next tick. |
+| Push test send | request: counter, test record, queued entry (holding the visitor id and the content). Worker: the queued entry is deleted with `ifVersion` (the commit point), then the request, then the test record's outcome | A test whose queued entry is gone without an outcome shows `unknown` after one hour; a queued entry is never sent twice. |
 
 ### 15.5 Object store port
 
@@ -2206,6 +2501,12 @@ interface ObjectStore {
 | Bypass of the edge, direct access to origins | `SEC-40`–`SEC-43` |
 | Compromised dependency or build artifact | `SEC-60`–`SEC-65` |
 | Resource exhaustion through crafted input | `SEC-30`, `SEC-38`, `SEC-52`, `SEC-54` |
+| Fake push registrations fill storage or raise costs; a stolen token is registered under another visitor | `SEC-81`, `SEC-32` |
+| Harmful, deceptive or personal content sent as a push notification | `SEC-22`, `SEC-82`, `PRIV-15` |
+| Misuse of the Google credentials or of the federation configuration; a service-account key appears | `SEC-80`, `SEC-83` |
+| A push reaches a device twice; open counts inflated by replay | `SEC-84` |
+| The push worker is started or steered from outside | `SEC-85` |
+| Sending exhausts the FCM quota or the operator's budget | `SEC-86`, `SEC-37` |
 
 ### 16.2 Operator authentication and sessions
 
@@ -2290,7 +2591,7 @@ interface ObjectStore {
 - `SEC-40` When `AYUMI_EDGE=required`, the API rejects every request whose `X-Ayumi-Edge-Auth` header does not match the edge secret (constant-time) with `403 edge_required`, except a `GET` request whose path is literally `/v1/health` (another method or an encoded spelling of the path needs the header). The Node.js entry point applies the same check to the static files it serves (`403`). The edge adds the header to origin requests and overwrites the client-address header.
 - `SEC-41` TLS 1.2 or newer on every listener a module configures; HTTP redirects to HTTPS; the API itself sends `Strict-Transport-Security` (§12.1). Where a provider's default host name decides the TLS policy, the module says so in its `warnings` output, and a `production` environment on AWS requires a custom domain.
 - `SEC-42` Object storage is private, readable only by the edge or by the API's runtime identity, never publicly readable, writable or listable. Static assets contain no secrets.
-- `SEC-43` Runtime identities have only the actions and resources they need: read and write on the one database, read on their own secrets, write on their own logs, and on the one store of uploaded images the object operations the API uses — writing and deleting, and reading only where the API serves the images — granted at the scope of that store. Where a cloud offers these operations only inside a predefined role (GCP), that role is granted at the scope of the one store and §19.3 says what else it contains. No wildcard resources, no administrative roles.
+- `SEC-43` Runtime identities have only the actions and resources they need: read and write on the one database, read on their own secrets, write on their own logs, and on the one store of uploaded images the object operations the API uses — writing and deleting, and reading only where the API serves the images — granted at the scope of that store. The push worker has its own identity with the same database, secret and log access and no access to the image store; the identity that starts it may only start it. In Google Cloud the push worker's identity — its own service account, or the identity federated from its AWS role or Azure managed identity — holds on the Firebase project one custom role with the single permission `cloudmessaging.messages.create` and nothing else. Where a cloud offers these operations only inside a predefined role (GCP), that role is granted at the scope of the one store and §19.3 says what else it contains. No wildcard resources, no administrative roles.
 - `SEC-44` **Secrets** (master, token and identity secrets, the password hashes for bootstrap and recovery, the client secret of single sign-on) are generated or supplied at deploy time, kept in the provider's secret store and read at runtime. They never appear in committed files, in `.tfvars` or in Terraform state: modules use ephemeral values and write-only arguments. The edge secret is the one exception — it has to be part of the edge's configuration — so the state file is handled as a secret (§19.1).
 - `SEC-45` Data is encrypted at rest with provider-managed keys.
 - `SEC-46` Databases have point-in-time recovery enabled and deletion protection on by default.
@@ -2300,7 +2601,7 @@ interface ObjectStore {
 
 ### 16.7 Keys
 
-Purpose-specific keys are derived from the master secret with HKDF-SHA-256, `salt` = the environment name, `info` = `ayumi/<purpose>/v1`, 32 bytes, where `<purpose>` is the key name without `K_`, with `_` written as `-` (`user`, `property`, `assign`, `field`, `csrf`, `throttle`, `audit`, `audit-target`, `handle`, `meta`, `sso`, and `token` for `K_token`, which is derived the same way from the token secret). A key is never used for two purposes.
+Purpose-specific keys are derived from the master secret with HKDF-SHA-256, `salt` = the environment name, `info` = `ayumi/<purpose>/v1`, 32 bytes, where `<purpose>` is the key name without `K_`, with `_` written as `-` (`user`, `property`, `assign`, `field`, `csrf`, `throttle`, `audit`, `audit-target`, `handle`, `meta`, `sso`, `push-field`, `push-index`, `push-receipt`, and `token` for `K_token`, which is derived the same way from the token secret). A key is never used for two purposes.
 
 | Key | Purpose | Derived from |
 |---|---|---|
@@ -2314,7 +2615,10 @@ Purpose-specific keys are derived from the master secret with HKDF-SHA-256, `sal
 | `K_handle` | profile handles, their session binding and the profile history, export and erase cursors (§12.4) | master secret |
 | `K_meta` | environment marker check value and recovery fingerprints | master secret |
 | `K_sso` | single sign-on flow cookie, `state`, `nonce` and PKCE verifier (`SEC-27`) | master secret |
-| `K_token` | decision tokens (§9.4) | token secret |
+| `K_push_field` | encryption of push tokens (§7.12) | master secret |
+| `K_push_index` | push token index keys (§7.12) | master secret |
+| `K_push_receipt` | push receipt hashes (§7.14) | master secret |
+| `K_token` | decision tokens (§9.4) and push open tokens (§7.15), told apart by `t` | token secret |
 | — | identity proofs (§5.4) | identity secret, used as the HMAC key |
 | — | edge header (`SEC-40`) | edge secret, compared directly |
 
@@ -2346,7 +2650,7 @@ Purpose-specific keys are derived from the master secret with HKDF-SHA-256, `sal
 
 ### 16.10 Audit log
 
-- `SEC-70` **Recorded:** complete sign-ins (with the detail `method`: `totp`, `recovery` or `passkey` when the second factor completed it, `sso` when single sign-on completed it alone, none for a password alone), sign-outs of `full` sessions, blocks that start (`SEC-02`) when they concern an existing operator — at most one entry per operator, counter and 15 minutes, with that operator as `target`, the actor `system`, and neither the submitted e-mail text nor any address or address hash in the entry — changes of password, second factor and recovery codes — the registration of a passkey (`auth.passkey.register`) and its deletion (`auth.passkey.delete`), each with the passkey as `target` and its name as label, and the removal of the authenticator app (`auth.mfa.totp.remove`) included — re-authentication (with the detail `method` of the second factor), bootstrap and recovery; every create, update and state change of campaigns and segments; uploads that store a new image and deletions of images; preview bindings; imports and exports; operator, invitation and API key changes; profile lookup and `explain` (both read a profile; history reads use the handle of an audited lookup), export and erasure; and requests of signed-in operators that were denied for a missing permission (at most one entry per operator, route and minute, action `access.denied`, details `{ route, permission }`; the request is refused even when the entry cannot be written). Individual failed sign-ins, blocks for unknown e-mail addresses and blocks of an address alone are not chained — anybody on the internet can cause them — but counted (`SEC-02`) and written to the log as counts.
+- `SEC-70` **Recorded:** complete sign-ins (with the detail `method`: `totp`, `recovery` or `passkey` when the second factor completed it, `sso` when single sign-on completed it alone, none for a password alone), sign-outs of `full` sessions, blocks that start (`SEC-02`) when they concern an existing operator — at most one entry per operator, counter and 15 minutes, with that operator as `target`, the actor `system`, and neither the submitted e-mail text nor any address or address hash in the entry — changes of password, second factor and recovery codes — the registration of a passkey (`auth.passkey.register`) and its deletion (`auth.passkey.delete`), each with the passkey as `target` and its name as label, and the removal of the authenticator app (`auth.mfa.totp.remove`) included — re-authentication (with the detail `method` of the second factor), bootstrap and recovery; every create, update and state change of campaigns, push campaigns and segments, and every push test send (`push.test`); the start (`push.send.start`), end (`push.send.finish`, with the totals as details) and failure (`push.send.fail`, with the reason) of every push send, with the actor `system`; uploads that store a new image and deletions of images; preview bindings; imports and exports; operator, invitation and API key changes; profile lookup and `explain` (both read a profile; history reads use the handle of an audited lookup), export and erasure; and requests of signed-in operators that were denied for a missing permission (at most one entry per operator, route and minute, action `access.denied`, details `{ route, permission }`; the request is refused even when the entry cannot be written). Individual failed sign-ins, blocks for unknown e-mail addresses and blocks of an address alone are not chained — anybody on the internet can cause them — but counted (`SEC-02`) and written to the log as counts.
 - `SEC-71` Entry:
 
 ```ts
@@ -2375,19 +2679,29 @@ interface AuditEntry {
 interface AuditVerification { valid: boolean; checked: number; headSeq: number; nextSeq: number | null; firstInvalidSeq?: number }
 ```
 
+### 16.11 Push notifications
+
+- `SEC-80` **Outbound requests of push** (`PRIV-01`). Only the push worker makes them, only while push is configured, and only to: `<AYUMI_PUSH_FCM_ORIGIN>/v1/projects/<AYUMI_PUSH_FCM_PROJECT_ID>/messages:send`; with `AYUMI_PUSH_CREDENTIALS` `aws` or `azure`, `<AYUMI_PUSH_STS_ORIGIN>/v1/token`; and with `AYUMI_PUSH_WIF_SERVICE_ACCOUNT`, `<AYUMI_PUSH_IAM_ORIGIN>/v1/projects/-/serviceAccounts/<that account>:generateAccessToken`. The origins default to `https://fcm.googleapis.com`, `https://sts.googleapis.com` and `https://iamcredentials.googleapis.com`; any other value is refused at start-up except under the local relaxations of §18.2 with a loopback host. The project id matches `^[a-z][a-z0-9-]{4,28}[a-z0-9]$` before it is placed in a path. Requests follow no redirect, carry no cookie, end after 10 seconds and read at most 64 KiB of an answer. The public API, the admin API and the clients make no request for push to any host other than the Ayumi endpoint. Inside the platform, the worker obtains its own credentials from the platform's metadata or identity endpoint, as every runtime identity does.
+- `SEC-81` **Registration bounds.** A push registration is written only after the client key, the platform, the body and the request limiters passed, only for a visitor that already has a profile or link, never for a token outside its pattern, and — for a new device — only after the limiters of new push devices and the environment's `AYUMI_PUSH_MAX_DEVICES` passed. A visitor holds at most one token and a token belongs to at most one visitor (§7.12).
+- `SEC-82` **Push content.** Plain text within the limits of §7.12, without control or bidirectional characters, template variables or personal data found by the `PRIV-05` scanners; links follow §8.3. Content is delivered only from an `approved` snapshot (§7.13), so two-person approval (`SEC-22`) covers exactly what is sent, including the segment rules.
+- `SEC-83` **Keyless access to Google.** The push worker authenticates with its runtime identity: on GCP the service account of its own service through the metadata server; on AWS the temporary credentials of its own role, from which `google-auth-library` signs an AWS `GetCallerIdentity` request that Google's token exchange verifies; on Azure a token of its own user-assigned managed identity for `AYUMI_PUSH_AZURE_TOKEN_AUDIENCE`. On `local`, application default credentials are accepted only of the types `authorized_user` and `external_account`. No service-account key is created, read or accepted: the API refuses to start with push configured while `GOOGLE_APPLICATION_CREDENTIALS` is set, and credentials of the type `service_account` are refused. Access tokens are kept in memory only, until 5 minutes before they expire, and are never logged. The workload identity provider admits only the worker's AWS role or managed identity by an attribute condition (README).
+- `SEC-84` **At most once.** A device receives at most one message per send (§7.14): the run records each slice as pending before its first request and never sends a pending slice again; an outcome that cannot be known is not retried; each message carries the campaign id as its collapse key. An open token counts once per profile and campaign (§7.15). A test send is removed from the queue before its one request, so it too is sent at most once.
+- `SEC-85` **No public entry point for sending.** The push worker is reachable only by the cloud's scheduler identity: by direct invocation authorized by IAM (AWS), through a Cloud Run service with internal ingress whose only invoker is the scheduler's service account (GCP), or as a job without ingress (Azure). It accepts only the tick and takes no input that selects what is sent.
+- `SEC-86` **Sending bounds.** At most `AYUMI_PUSH_CONCURRENCY` requests in flight, at most 3 attempts per message, a pause of all requests after `429` for its `Retry-After`, and at most `AYUMI_PUSH_DAILY_LIMIT` devices examined per calendar day.
+
 ---
 
 ## 17. Privacy requirements
 
 | ID | Requirement |
 |---|---|
-| `PRIV-01` | Zero egress (P1). The only outbound connections made by any component are to the operator's own database, object store, secret store and log sink, and — only while the operator has configured single sign-on — from the API to the three addresses of the one issuer named in `AYUMI_OIDC_ISSUER` (`SEC-27`). Those requests carry only the client credentials, the authorization code and the PKCE verifier; no visitor data and no other operator data. |
+| `PRIV-01` | Zero egress (P1). The only outbound connections made by any component are to the operator's own database, object store, secret store and log sink, and two exceptions the operator chooses, each only while it is configured: from the API to the three addresses of the one issuer named in `AYUMI_OIDC_ISSUER` (`SEC-27`), carrying only the client credentials, the authorization code and the PKCE verifier; and from the push worker to the addresses of `SEC-80`, carrying for each message only the device token, the notification's title, body and link, and the open token (§7.15), and for the token exchange only the worker's own signed identity. No other visitor data and no operator data leave the account. |
 | `PRIV-02` | IP addresses and raw user-agent strings are never stored or logged. Two derivatives exist: limiter keys held in memory under a random per-process key, and keyed hashes for sign-in throttling that expire within 24 hours. Edge and platform access logging is off or excluded. |
 | `PRIV-03` | Application user ids are pseudonymized and never stored (§5.2). |
 | `PRIV-04` | Profile properties that are direct identifiers are pseudonymized (§5.5). |
 | `PRIV-05` | E-mail addresses and payment-card numbers are redacted from free text (§5.5). |
 | `PRIV-06` | URL hygiene (§4.5). |
-| `PRIV-07` | Retention: events 180 days, inactive profiles 395 days, single-session anonymous profiles 7 days; configurable; enforced by the database's native expiry. |
+| `PRIV-07` | Retention: events 180 days, inactive profiles 395 days, single-session anonymous profiles 7 days; configurable; push devices 60 days after their last registration, push receipts and recent-send entries 8 days, queued test sends (which hold the visitor id) 1 day; enforced by the database's native expiry. Push receipts hold 64-bit keyed hashes of visitor ids, are not erased one by one and expire within 8 days. |
 | `PRIV-08` | Consent, opt-out and Global Privacy Control (§4.7). |
 | `PRIV-09` | Data-subject requests: lookup, export and erasure of one person's data by visitor id or user id (§12.4), with identifiers kept out of URLs and logs. |
 | `PRIV-10` | First-party storage only. No cookies, no fingerprinting, no cross-site identifiers; the visitor id is random and scoped to the embedding site or app. |
@@ -2395,6 +2709,7 @@ interface AuditVerification { valid: boolean; checked: number; headSeq: number; 
 | `PRIV-12` | The e-mail address and display name are the only personal data of operators that is stored. |
 | `PRIV-13` | Rendering a message discloses nothing to third parties: images load only from the operator's own origins (§8.3), and the Android message web view has Safe Browsing turned off (§8.7). |
 | `PRIV-14` | An uploaded image is public from the moment it is stored: anyone who knows its URL can fetch it without authentication, whether or not a message uses it, and because the URL follows from the content, a person who holds the same file can find out whether an environment stores it. The console says so next to the upload control. To keep a position from being published by accident, an upload is refused when its metadata holds GPS fields in one of the two forms listed in §8.8: an Exif GPS pointer, or the text `GPSLatitude` or `GPSLongitude`. That is all that is detected, nothing else is guaranteed, and nothing is removed: place names, an embedded thumbnail, data after the first scan of a JPEG file, compressed text chunks, other metadata (the maker and model of the camera, the time, maker-specific notes, comments) and the picture itself are published as they are. An image is withdrawn by the deletion of §8.8, which also says how long copies outlive it. No access log is kept for the delivery of images (`PRIV-02`). |
+| `PRIV-15` | A push notification carries no personal data: its text is written by operators, contains no template variable and is refused when the `PRIV-05` scanners find an e-mail address or a card number in it; the only per-device values in a message are the device token and the open token, whose visitor binding is a truncated hash of the random visitor id. The console says next to the text that it travels through Google's and Apple's servers. |
 
 ---
 
@@ -2439,6 +2754,16 @@ The API is configured only through environment variables. Unknown `AYUMI_*` vari
 | `AYUMI_OIDC_CLIENT_SECRET` | — | Client secret issued by the issuer: 1–512 visible ASCII characters. A secret (`SEC-44`). |
 | `AYUMI_OIDC_ALLOWED_DOMAINS` | empty | Comma-separated e-mail domains (lower case, at most 50) that single sign-on accepts; empty accepts every domain of an existing operator. |
 | `AYUMI_PASSWORD_SIGN_IN` | `on` | `on` or `off` (`SEC-28`). |
+| `AYUMI_PUSH_FCM_PROJECT_ID` | — | Firebase project of the apps, `^[a-z][a-z0-9-]{4,28}[a-z0-9]$` (§7.12). Unset means no push. |
+| `AYUMI_PUSH_CREDENTIALS` | — | `gcp`, `aws` or `azure`: how the push worker obtains Google access tokens (`SEC-83`). Required with push; outside `local` it equals `AYUMI_CLOUD`. |
+| `AYUMI_PUSH_WIF_AUDIENCE` | — | Workload identity provider, `//iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>` with the pool and provider ids matching `^[a-z0-9-]{4,32}$`. Required for `aws` and `azure`, refused for `gcp`. Not a secret. |
+| `AYUMI_PUSH_WIF_SERVICE_ACCOUNT` | — | Optional service account e-mail (`<id>@<project>.iam.gserviceaccount.com`) to impersonate after the exchange; only with `aws` or `azure`. |
+| `AYUMI_PUSH_AZURE_TOKEN_AUDIENCE` | — | Application ID URI for which the managed identity requests its token, an `api:` URI of at most 255 characters; required for `azure`, refused otherwise. |
+| `AYUMI_PUSH_MAX_DEVICES` | `200000` | 1–1,000,000 (`SEC-81`). |
+| `AYUMI_PUSH_DAILY_LIMIT` | `50000` | 0–1,000,000 devices examined per calendar day; `0` pauses sending (`SEC-86`). |
+| `AYUMI_PUSH_TICK_MINUTES` | `1` | 1–15; the interval of the scheduler the module creates (§7.14). |
+| `AYUMI_PUSH_CONCURRENCY` | `20` | 1–50 requests in flight. |
+| `AYUMI_PUSH_FCM_ORIGIN`, `AYUMI_PUSH_STS_ORIGIN`, `AYUMI_PUSH_IAM_ORIGIN` | `https://fcm.googleapis.com`, `https://sts.googleapis.com`, `https://iamcredentials.googleapis.com` | Another value only under the local relaxations, as an origin on a loopback host (`SEC-80`); used by tests. |
 | `AYUMI_SECRETS_PROVIDER` | `env` | `env`, or `aws-ssm`: the secrets are read once at start from the parameters under `AYUMI_SECRETS_PREFIX`. |
 | `AYUMI_SECRETS_PREFIX` | — | Parameter path, e.g. `/ayumi/prod`. |
 | `AYUMI_BOOTSTRAP_ADMIN_EMAIL`, `AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH` | — | First owner (`SEC-08`). |
@@ -2476,9 +2801,11 @@ The API refuses to start when:
 - `AYUMI_SECRETS_PROVIDER=aws-ssm` without `AYUMI_SECRETS_PREFIX`, or with a secret variable also set in the environment;
 - `AYUMI_BOOTSTRAP_ADMIN_EMAIL` or `AYUMI_RECOVERY_OWNER_EMAIL` is set without its password hash;
 - one of `AYUMI_OIDC_ISSUER`, `AYUMI_OIDC_CLIENT_ID` and `AYUMI_OIDC_CLIENT_SECRET` is set without the other two, or `AYUMI_OIDC_ALLOWED_DOMAINS` is set without them;
-- `AYUMI_PASSWORD_SIGN_IN=off` without single sign-on.
+- `AYUMI_PASSWORD_SIGN_IN=off` without single sign-on;
+- an `AYUMI_PUSH_*` variable is set without `AYUMI_PUSH_FCM_PROJECT_ID`, or the project id without `AYUMI_PUSH_CREDENTIALS`; `aws` or `azure` without `AYUMI_PUSH_WIF_AUDIENCE`; `azure` without `AYUMI_PUSH_AZURE_TOKEN_AUDIENCE`; a variable of §18.1 that its mode refuses; `AYUMI_PUSH_CREDENTIALS` other than `AYUMI_CLOUD` outside `local`; an origin override outside the local relaxations or not on a loopback host;
+- push is configured while `GOOGLE_APPLICATION_CREDENTIALS` is set (`SEC-83`).
 
-The API does not contact the issuer at start: an issuer that cannot be reached makes only the single sign-on requests answer `503` (`SEC-27`).
+The API does not contact the issuer at start: an issuer that cannot be reached makes only the single sign-on requests answer `503` (`SEC-27`). Neither the API nor the push worker contacts Google at start; a refusal from Google makes only the send concerned fail (§7.14).
 
 **Local relaxations** apply only when `AYUMI_CLOUD=local` **and** the host of the public URL is `localhost`, `127.0.0.1` or `[::1]`. In every other case the API also refuses to start when the public URL, an allowed origin, an asset origin or the issuer of single sign-on is not `https:`, when `AYUMI_ALLOW_HTTP_LINKS` is true, when the storage is `memory` (and, in a cloud, `sqlite`), or when the object storage is `memory` (and, in a cloud, `directory`).
 
@@ -2500,6 +2827,8 @@ The API does not contact the issuer at start: an issuer that cannot be reached m
 | Owner recovery | `AYUMI_RECOVERY_*` | `recovery_owner_email`, `recovery_password_hash` | `--reset-admin` |
 | Single sign-on | `AYUMI_OIDC_ISSUER`, `AYUMI_OIDC_CLIENT_ID`, `AYUMI_OIDC_CLIENT_SECRET`, `AYUMI_OIDC_ALLOWED_DOMAINS` | `oidc_issuer`, `oidc_client_id`, `oidc_client_secret`, `oidc_allowed_domains` | `--oidc-issuer`, `--oidc-client-id`, `--oidc-client-secret-stdin`, `--oidc-allowed-domains` |
 | Password sign-in | `AYUMI_PASSWORD_SIGN_IN` | `password_sign_in` | `--password-sign-in` |
+| Push notifications | `AYUMI_PUSH_FCM_PROJECT_ID`, `AYUMI_PUSH_WIF_AUDIENCE`, `AYUMI_PUSH_WIF_SERVICE_ACCOUNT`, `AYUMI_PUSH_AZURE_TOKEN_AUDIENCE`; `AYUMI_PUSH_CREDENTIALS` set by the module (`gcp` for `local`) | `push_fcm_project_id`, `push_wif_audience`, `push_wif_service_account`, `push_azure_token_audience` | `--push-fcm-project`, `--push-wif-audience`, `--push-wif-service-account`, `--push-azure-token-audience` |
+| Push limits | `AYUMI_PUSH_MAX_DEVICES`, `AYUMI_PUSH_DAILY_LIMIT`, `AYUMI_PUSH_TICK_MINUTES`, `AYUMI_PUSH_CONCURRENCY` | `push_max_devices`, `push_daily_limit`, `push_tick_minutes`, `push_concurrency` | edit `ayumi.json` |
 | Time zone | `AYUMI_TIMEZONE` | `timezone` | `--timezone` |
 | Retention | `AYUMI_EVENT_RETENTION_DAYS`, `AYUMI_PROFILE_RETENTION_DAYS` | `event_retention_days`, `profile_retention_days` | edit `ayumi.json` |
 | Content policy | `AYUMI_ASSET_ORIGINS`, `AYUMI_LINK_SCHEMES` | `asset_origins`, `link_schemes` | `--asset-origins`, `--link-schemes` |
@@ -2531,6 +2860,7 @@ Each of `infra/aws`, `infra/gcp` and `infra/azure` is a self-contained Terraform
   | `string`, ephemeral and sensitive | `admin_password_hash`, `recovery_password_hash`, `oidc_client_secret` |
 
   A variable that holds the value of an `AYUMI_*` variable defaults to that variable's default in §18.1. `recovery_owner_email` defaults to empty; the recovery values are written only when it is set, and a module refuses it without `recovery_password_hash`. In the same way `admin_email` and `admin_password_hash` may be left empty together on every cloud, and then no bootstrap values are written; a module refuses one without the other. `oidc_issuer`, `oidc_client_id` and `oidc_client_secret` are set together or not at all, the client secret is written to the secret store like the password hashes and is never part of a `.tfvars` file or the state, `oidc_allowed_domains` needs them, and a module refuses `password_sign_in = "off"` without them. A module adds no network resource for single sign-on: the API reaches the issuer through the platform's default outbound access.
+- **Push notifications** (§7.12–§7.15). Variables: `push_fcm_project_id` (default empty), `push_wif_audience` and `push_wif_service_account` (AWS and Azure; default empty), `push_azure_token_audience` (Azure), `push_max_devices`, `push_daily_limit` and `push_concurrency` (defaults of §18.1), `push_tick_minutes` (1–15; default 1 on AWS and GCP, 5 on Azure, where every run of the job starts a container). With `push_fcm_project_id` empty no push resource exists. On AWS and Azure, `push_fcm_project_id` without `push_wif_audience` creates only the push worker's identity, sets no `AYUMI_PUSH_*` variable and says in `warnings` that push stays off until the audience is given; this lets the company configure the workload identity provider for that identity first (README). With everything set, the module creates the push worker, its identity, its schedule and the identity that starts it (`SEC-85`), sets the `AYUMI_PUSH_*` variables on the API and the worker, and a module refuses `push_wif_audience` without `push_fcm_project_id` and, on Azure, without `push_azure_token_audience`. A module never creates a service-account key, never changes anything in the Firebase project and adds no network resource for push: the worker reaches Google through the platform's default outbound access. Outputs: `push_worker_identity` (AWS: the role ARN; GCP: the service account e-mail; Azure: the principal id and client id of the managed identity; empty without push) and `push_google_member` (the IAM member to grant the role on the Firebase project, with `<project-number>` and `<pool>` left for the company to fill while no audience is set). Nothing of push is added to `always_billed`.
 
 - **Common outputs:** `public_url`, `admin_url`, `snippet_url` and `snippet_integrity` (the current versioned client file, read from `ayumi-manifest.json` in `static_dir`), `client_keys`, `database_name`, `uploaded_image_store` (the name of the store that holds uploaded images), `identity_secret_ref` (where the application's backend reads the identity secret), `dns_records` (a list of `{ name, type, value }` to create when `custom_domain` is set), `always_billed` (the resources of this environment that are charged while idle) and `warnings`.
 - **Routing:** `/v1/*` → API, never cached, all methods. `/admin/*` and the client files → static files, with long-lived caching for hashed and versioned files and none for `index.html`. `/images/*` → uploaded images (§8.8), `GET` and `HEAD` only, kept as the response's `Cache-Control` says. `/` and `/admin` redirect permanently (301 or 308) to `/admin/`, and `/admin/` serves `/admin/index.html`. The console keeps its routes in the URL fragment, so no other path needs a fallback to `index.html`.
@@ -2553,6 +2883,7 @@ Private S3 bucket (versioned, encrypted, public access blocked, TLS-only policy)
 Uploaded images: a second private S3 bucket (not versioned, so that a deleted image is gone; encrypted, public access blocked, TLS-only policy, readable by the distribution alone) · a cache behavior for `/images/*` that reads the bucket through the origin access control, allows `GET` and `HEAD` only, uses the cache policy of the static files — no query string, header or cookie in the cache key or in the request to the bucket — without an origin request policy, and attaches a response-headers policy with the headers of §8.8 that are not stored with the object, each overriding what the origin sends · in the function's role, `s3:PutObject` and `s3:DeleteObject` on `images/*` of that bucket and nothing else. The function never reads or serves an image.
 
 Specific variables: `lambda_package_dir` (default `../../build/lambda`), `api_rate_limit` and `api_burst_limit` (defaults 50 and 100 requests per second), `max_read_request_units` and `max_write_request_units` (defaults 400 and 400), `acm_certificate_arn` (a certificate in `us-east-1`; required together with `custom_domain`). `max_instances` has no default on AWS — an account has to keep 100 units of concurrency unreserved, so a default would fail in small accounts; when set, it becomes the function's reserved concurrency. The default host of the API Gateway stays reachable because the edge uses it as its origin: requests that did not pass the edge are refused under `SEC-40` but count against the stage throttle, which the `warnings` output says.
+Push worker (§19.1): a second Lambda function (arm64, Node.js 24, the bundle from `build/lambda-push` with `handler = "index.handler"`, 512 MB, timeout 120 seconds, reserved concurrency 1, asynchronous invocation with no retry and a maximum event age of 60 seconds) with its own role per `SEC-43` and its own log group · an EventBridge Scheduler schedule `rate(<push_tick_minutes> minutes)` without flexible window and without retry, whose own role may only invoke that function, with the fixed input `{"ayumi":"push-tick"}` · no API Gateway route and no function URL. Specific variable: `lambda_push_package_dir` (default `../../build/lambda-push`).
 
 ### 19.3 GCP
 
@@ -2563,6 +2894,7 @@ With `enable_edge = true` (requires `custom_domain`): global external Applicatio
 Uploaded images: a private Cloud Storage bucket in the region (uniform bucket-level access, public access prevention enforced, not versioned, no retention of deleted objects), with the predefined role `roles/storage.objectUser` granted to the service account on that bucket alone; besides creating, reading and deleting objects, that role also lists and overwrites the objects of the bucket (`SEC-43`). The service serves `/images/*` itself; with the edge, Cloud CDN keeps the responses as their headers say, with the query string outside the cache key, and no routing rule is added. Without the edge the `warnings` output says that every display of an uploaded image is a request to the service.
 
 Specific variables: `gcp_project_id`, `max_request_concurrency` (the concurrent requests of one instance, `SEC-37`; default 40, at most 40), `api_image_tag` (the tag pushed in step 4 of §19.6), `api_image` (a complete image reference, needed instead when `create_registry` is false), `enable_edge` (default false), `create_registry` (default true). Specific output: `image_repository`. The `warnings` output names the missing database ceiling (`SEC-37`).
+Push worker (§19.1): the Cloud Scheduler API enabled · a dedicated service account per `SEC-43` · a second Cloud Run service from the same image with the arguments `dist/push-worker/index.mjs --http`, ingress internal only, no public invoker, at most 1 instance, 1 concurrent request, 0.5 vCPU, 512 MiB, request timeout 120 seconds, scale to zero · a second service account that holds `roles/run.invoker` on that service alone · a Cloud Scheduler job `*/<push_tick_minutes> * * * *` (UTC) that sends `POST /tick` with an OIDC token of that account, without retry, with an attempt deadline of 150 seconds.
 
 ### 19.4 Azure
 
@@ -2573,6 +2905,7 @@ With `enable_edge = true`: Front Door Standard profile with an endpoint, a route
 Uploaded images: a storage account (HTTPS only, TLS 1.2 minimum, no public access to blobs, shared-key authorization disabled) in the data resource group, declared so that it is destroyed before the delete lock of that group, with one private container `uploads`; a custom role with exactly the data actions `blobs/read`, `blobs/write` and `blobs/delete` — no listing and no operation on the container — assigned to the app identity at the scope of that container. The app serves `/images/*` itself; with the edge, Front Door keeps the responses through the existing route. The cache key of that route includes the query string, which is why the app answers an image request that carries one without reading the store (§8.8). Without the edge the `warnings` output says that every display of an uploaded image is a request to the app.
 
 Specific variables: `subscription_id`; `api_image_tag`, `api_image`, `enable_edge` (default false) and `create_registry` (default true), with the same meaning as on GCP; `max_request_concurrency` (the concurrent requests per replica at which the scale rule starts another replica; default 40, at most 40). Specific output: `image_repository`. The `warnings` output names the missing database ceiling (`SEC-37`).
+Push worker (§19.1): a user-assigned managed identity per `SEC-43` (created in the first phase), the custom Cosmos DB data role and Key Vault read on the environment's secrets assigned to it · a Container Apps job from the same image with the command `node dist/push-worker/index.mjs --once`, a schedule trigger `*/<push_tick_minutes> * * * *`, parallelism 1, no replica retry, replica timeout 300 seconds, 0.25 vCPU and 0.5 GiB, that identity and `AZURE_CLIENT_ID` of it; a job has no ingress. The Entra application whose ID URI is `push_azure_token_audience` is created by the company (README), not by the module.
 
 ### 19.5 Build artifacts
 
@@ -2582,6 +2915,8 @@ Specific variables: `subscription_id`; `api_image_tag`, `api_image`, `enable_edg
 |---|---|
 | `build/static/` | `admin/` (the console), `ayumi-<version>.js` for every release, `ayumi.js`, `ayumi.debug.js`, `ayumi-manifest.json` |
 | `build/lambda/` | `index.mjs`, which exports `handler`, and `ayumi-manifest.json` |
+| `build/lambda-push/` | `index.mjs`, the push worker for Lambda, which exports `handler` and accepts only the scheduler's input |
+| `packages/api/dist/push-worker/` | `index.mjs`, the push worker for containers and local use: `--once` runs one tick and exits, `--http` serves only `POST /tick` on `PORT` |
 | `packages/api/dist/server/` | `index.mjs`, the bundled Node.js server; with `AYUMI_STORAGE=firestore` or `AYUMI_OBJECT_STORAGE=gcs` it also needs the production dependencies of the API package installed beside it, because the Firestore client loads files from disk and the Cloud Storage driver loads the library that issues its access tokens at run time (the Dockerfile installs them) |
 | `packages/api/Dockerfile` | builds the container image from the repository root, copies `build/static` to `/app/static`, sets `AYUMI_STATIC_DIR=/app/static` and listens on `PORT` |
 
@@ -2600,6 +2935,7 @@ Specific variables: `subscription_id`; `api_image_tag`, `api_image`, `enable_edg
 5. `terraform -chdir=infra/<cloud> apply -var-file="$PWD/environments/<env>/<cloud>.tfvars"` (GCP and Azure: with `-var api_image_tag=<tag>`). With a custom domain, create the records of the `dns_records` output.
 6. `ayumi-cx init --env <env> --public-url <the public_url output>` to write the final client snippets.
 7. Sign in to the console and enroll the second factor.
+8. Push notifications (optional): `init` with `--push-fcm-project` (and on AWS and Azure first without an audience), apply, let the company create the role and, on AWS and Azure, the workload identity provider for the `push_worker_identity` output as the README describes, then `init` with the audience and apply again. The console's Settings screen shows a heartbeat within `push_tick_minutes` minutes.
 
 `init` prints the exact commands for the chosen cloud. An upgrade repeats steps 1, 3, 4 and 5.
 
@@ -2638,6 +2974,7 @@ Collects the choices for one environment and writes its configuration.
 | Existing edge policy | `--waf-policy-id <id>` | Optional, never asked; written to `waf_policy_id` (§19.2, `SEC-49`). On AWS the ARN of a web ACL of scope `CLOUDFRONT` (`arn:aws:wafv2:us-east-1:<account>:global/webacl/<name>/<id>`), on GCP `projects/<project>/global/securityPolicies/<name>`, on Azure the resource ID of a Front Door firewall policy. Refused with code 2 for `local`, on GCP and Azure without `--edge on`, and for a value of another form. An empty value removes a stored one. |
 | Single sign-on | `--oidc-issuer <url>`, `--oidc-client-id <id>`, `--oidc-allowed-domains <list>` | Optional, never asked; the rules of §18.1 (`http:` only for `local` on a loopback host). The issuer and the client id are given together; an empty `--oidc-issuer` removes single sign-on with its client id, client secret and domains. When the issuer is set and no client secret is stored, the client secret is asked with hidden input, or read from standard input with `--oidc-client-secret-stdin`, which requires `--non-interactive` and cannot be combined with `--admin-password-stdin`; a non-interactive run without it exits with code 2. Giving `--oidc-client-secret-stdin` again replaces a stored client secret. A client secret with a quote (`'`) or a backslash cannot be written to `.env.<env>` and is refused with exit code 2. The client secret is never a flag value or an environment variable. |
 | Password sign-in | `--password-sign-in on\|off` | Optional, never asked, default `on`; `off` needs single sign-on (`SEC-28`), otherwise exit code 2. |
+| Push notifications | `--push-fcm-project <id>`, `--push-wif-audience <audience>`, `--push-wif-service-account <email>`, `--push-azure-token-audience <uri>` | Asked only when `ios`, `android` or `flutter` is selected: whether to send push notifications through Firebase Cloud Messaging (default no), then the project id and, on AWS and Azure, the audience (empty: only the worker's identity is created first, §19.1) and, on Azure, the token audience (default `api://<project>-<env>-push`). The rules of §18.1; a flag that does not apply to the chosen cloud (`--push-wif-*` on GCP, `--push-azure-token-audience` outside Azure) exits with code 2; an empty `--push-fcm-project` removes push with its other values. Nothing of push is a secret: the values go to `<cloud>.tfvars` or, for `local`, to `.env.<env>` with `AYUMI_PUSH_CREDENTIALS=gcp`. While no audience is set on AWS or Azure, the run prints the commands of the README for the company with every value it knows. |
 | Cloud specifics | `--gcp-project`, `--azure-subscription`, `--domain`, `--certificate-arn` | Asked only for the chosen cloud. A flag that does not apply to the chosen cloud (one of these, `--edge` outside GCP and Azure, `--region` or `--project` for `local`) exits with code 2. `--domain` is required on AWS when the kind is `production` and on GCP when the edge is on; on AWS it also requires `--certificate-arn` (an ACM certificate in `us-east-1`); on Azure it requires `--edge on` (§19.4). A non-interactive run without them exits with code 2. |
 | Public URL | `--public-url <url>` | Optional; known after the first deployment. With `--domain` it is `https://<domain>`; any other value exits with code 2. `http://localhost:8787` for `local`. |
 
@@ -2834,9 +3171,10 @@ Everything below is exported from `@ayumi-cx/core` and is pure: time, randomness
 | **Conventions** | `canonicalJson(value)`, `fnv1a32(text)`, `formatTimestamp(epochMs)`, `parseTimestamp(text)`, `dayKey(epochMs, timezone)`, `ulid(nowMs, randomBytes)`, `truncateUnits(text, max)`, `constantTimeEqual(a, b)` |
 | **Validation** | `validateEventName(name)`, `validateProperties(input, kind)`, `validateUserId(userId)`, `validateScreenName(name)`, `truncateTitle(title)` — tested against the conformance vectors |
 | **Privacy** | `cleanUrl(input, { queryAllowlist })`, `cleanReferrer(input)`, `redactPath(path, patterns)`, `redactText(text)`, `isPiiKey(key, config)`, `userKey(keys, userId)`, `hashedValue(keys, key, value)` |
-| **Keys, tokens, proofs** | `deriveKeys(masterSecret, environment)` (one key per master-secret row of §16.7, in the fields `user`, `property`, `assign`, `field`, `csrf`, `throttle`, `audit`, `auditTarget`, `handle`, `meta` and `sso`), `deriveTokenKey(tokenSecret, environment)`, `signDecisionToken(key, payload)`, `verifyDecisionToken(keys, token, { visitorId, now })`, `createIdentityProof(secret, input)`, `verifyIdentityProof(secrets, proof, input)`, `sealHandle(key, profileId, now, nonce?)`, `openHandle(key, handle, now)`, `auditHash(key, prevHash, entry)` |
+| **Keys, tokens, proofs** | `deriveKeys(masterSecret, environment)` (one key per master-secret row of §16.7, in the fields `user`, `property`, `assign`, `field`, `csrf`, `throttle`, `audit`, `auditTarget`, `handle`, `meta`, `sso`, `pushField`, `pushIndex` and `pushReceipt`), `deriveTokenKey(tokenSecret, environment)`, `signDecisionToken(key, payload)`, `verifyDecisionToken(keys, token, { visitorId, now })`, `signPushOpenToken(key, payload)`, `verifyPushOpenToken(keys, token, { visitorId, now })`, `sealPushToken(key, token, visitorId)`, `openPushToken(key, sealed, visitorId)`, `pushReceiptHash(key, visitorId)`, `createIdentityProof(secret, input)`, `verifyIdentityProof(secrets, proof, input)`, `sealHandle(key, profileId, now, nonce?)`, `openHandle(key, handle, now)`, `auditHash(key, prevHash, entry)` |
 | **Rules** | `evaluateRule(rule, profile, ctx)`, `globMatch(pattern, input)`, `matchTargeting(targeting, segmentRules, profile, request, ctx)`, `inSchedule(schedule, now)`, `evaluateTriggerConditions(conditions, properties)`, `referencedEventKeys(definition, segmentRules)` |
 | **Campaigns** | `assignArm(key, campaignId, revision, profileId, variants)`, `checkFrequency(frequency, state, ctx)`, `experimentSignature(definition)`, `definitionHash(definition, segmentRules)`, `validateDefinition(definition, policy)`, `campaignTransition(campaign, action, ctx)` — the table and the rules of §7.9 as one pure function |
+| **Push** | `pushContentProblems(content, policy)`, `pushDefinitionHash(definition, segmentRules)`, `pushTransition(pushCampaign, action, ctx)` — the table and the rules of §7.13 as one pure function, `pushAudienceMatches(definition, segmentRules, profile, platform, ctx)`, `frequencyCapped(counts, frequency)`, `pushTokenValid(token)`, `pushOpenData(data, linkPolicy)` and `pushRefreshDue(stored, digest, visitorId, nowMs)` — tested against `push.json`, `localTimeToInstant(date, time, timezone)`, `pushSnippet(client)` |
 | **Profiles** | `prepareEvents(input)`, `applyEvents(profile, events, ctx)` and `mergeProfiles(identified, anonymous, ctx)` — §4.4, §5.3 and §7.11, with the shapes below; `ringKey(eventId)` — §5.1 |
 | **Decision** | `decide(input)` — steps 4.1–4.5 of §9.2 for one profile and the live set. It returns, in priority order, the arm selected for every eligible campaign and, for every other campaign, the reason it was skipped. The API signs the tokens, renders the content and applies the response budget |
 | **Content** | `sanitizeContent(content, policy)`, `findTemplateProblems(content)`, `requiredVariables(html)`, `hasRelativeLinks(html)`, `compileContent(content, policy)`, `renderWebContent(compiled, profile)`, `renderAppContent(compiled, profile)`, `renderPreviewDocument(content, sampleProfile, policy)`, `renderSystemMessage(kind, code, platform)`, `validateBridgeMessage(json, linkCount)`, `BRIDGE_SCRIPT`, `BRIDGE_SCRIPT_HASH`, `SANITIZER_POLICY_VERSION`, `contentPolicyHash(policy)`. `compileContent` does everything that does not depend on a profile once, so that the API can keep the result with the live set and render each decision cheaply |
@@ -2859,7 +3197,7 @@ interface LiveCampaign {                             // one entry of the live se
   requiredVariables: string[]                        // union over the enabled variants (§8.5)
 }
 
-type PreparedEvent = Omit<StoredEvent, 'profileId' | 'campaign' | 'preview'> & {
+type PreparedEvent = Omit<StoredEvent, 'profileId' | 'campaign' | 'preview' | 'push'> & {
   ringKey: string                                    // §5.1
   subject: { visitorId: string } | { userKey: string }
   link?: { userKey: string }                         // an accepted user_link
@@ -2867,10 +3205,12 @@ type PreparedEvent = Omit<StoredEvent, 'profileId' | 'campaign' | 'preview'> & {
     campaignId: string; arm: string; revision: number; issuedAt: number; preview: boolean
     label?: string; reason?: 'user' | 'navigation'; renderError?: string
   }
+  pushOpen?: { campaignId: string }                 // the verified token of a push_open
 }
 type CounterDelta =                                  // a campaign delta goes to the per-day and to the per-revision document
   | { kind: 'daily'; day: string; fields: Record<string, number> }
   | { kind: 'campaign'; campaignId: string; revision: number; arm: string; day: string; fields: Partial<ArmCounters> }
+  | { kind: 'push_open'; pushCampaignId: string; day: string; platform: 'ios' | 'android' }   // one applied open
 
 // asynchronous: schemas, time correction, hygiene, pseudonymization, proofs and tokens (§4.4)
 prepareEvents(input): Promise<{ prepared: PreparedEvent[]; rejected: EventIssue[]; warnings: EventIssue[] }>
