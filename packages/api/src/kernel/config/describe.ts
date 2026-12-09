@@ -21,6 +21,8 @@ export function describeConfig(config: Config): LogFields {
     allowedOriginCount: config.allowedOrigins.length,
     adminAllowedAddressCount: config.adminAllowedAddresses.length,
     liveFeed: config.liveFeed,
+    singleSignOn: config.oidc !== null,
+    passwordSignIn: config.passwordSignIn,
     localRelaxations: config.localRelaxations,
   }
 }

@@ -57,6 +57,8 @@ const meta = {
   timezone: 'Asia/Tokyo',
   mfa: 'required',
   approval: 'required',
+  singleSignOn: 'off',
+  passwordSignIn: 'on',
 }
 
 describe('createApiClient', () => {

@@ -10,7 +10,14 @@ import {
   type SyntheticEvent,
 } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { fetchSession, isApiError, login, useApiClient } from '../../api/index.js'
+import {
+  fetchSession,
+  finishSingleSignOn,
+  isApiError,
+  login,
+  startSingleSignOn,
+  useApiClient,
+} from '../../api/index.js'
 import { EnvironmentBadge } from '../../app/environment-badge.js'
 import { Logo } from '../../app/header.js'
 import { shellMessages } from '../../app/messages.js'
@@ -93,31 +100,10 @@ function SignOutButton() {
   )
 }
 
-function PasswordStep({
-  initialEmail,
-  notice,
-  onIssuerPending,
-}: {
-  initialEmail: string
-  notice: string | null
-  onIssuerPending: (session: SessionResponse) => void
-}) {
-  const m = useMessages(operationsMessages)
-  const ui = useMessages(uiMessages)
+function useAfterSignIn(onIssuerPending: (session: SessionResponse) => void) {
   const client = useApiClient()
   const { refresh } = useSession()
-  const [email, setEmail] = useState(initialEmail)
-  const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [missing, setMissing] = useState<{ email: boolean; password: boolean }>({
-    email: false,
-    password: false,
-  })
-  const emailRef = useRef<HTMLInputElement>(null)
-  const passwordRef = useRef<HTMLInputElement>(null)
-
-  async function afterLogin(state: SessionResponse['state']) {
+  return async (state: SessionResponse['state']) => {
     if (state !== 'full') {
       await refresh()
       return
@@ -134,6 +120,152 @@ function PasswordStep({
     }
     await refresh()
   }
+}
+
+interface SsoReturn {
+  readonly code: string | null
+  readonly state: string | null
+  readonly cancelled: boolean
+}
+
+function readSsoReturn(): SsoReturn | null {
+  const params = new URLSearchParams(window.location.search)
+  const code = params.get('code')
+  const state = params.get('state')
+  const cancelled = params.has('error')
+  if (code === null && state === null && !cancelled) return null
+  return { code, state, cancelled: cancelled || code === null || state === null }
+}
+
+type OperationsText = ReturnType<typeof useMessages<(typeof operationsMessages)['en']>>
+type UiText = ReturnType<typeof useMessages<(typeof uiMessages)['en']>>
+
+function ssoProblem(caught: unknown, m: OperationsText, ui: UiText): string {
+  if (isApiError(caught) && (caught.status === 401 || caught.code === 'validation_failed'))
+    return m.ssoRefused
+  if (isApiError(caught) && caught.status === 503) return m.ssoUnreachable
+  return describeError(caught, ui)
+}
+
+function isNavigable(address: string): boolean {
+  if (!URL.canParse(address)) return false
+  const { protocol } = new URL(address)
+  return protocol === 'https:' || protocol === 'http:'
+}
+
+function SsoReturnStep({
+  ssoReturn,
+  onProblem,
+  onIssuerPending,
+}: {
+  ssoReturn: SsoReturn
+  onProblem: (problem: string) => void
+  onIssuerPending: (session: SessionResponse) => void
+}) {
+  const m = useMessages(operationsMessages)
+  const ui = useMessages(uiMessages)
+  const client = useApiClient()
+  const afterSignIn = useAfterSignIn(onIssuerPending)
+  const sent = useRef(false)
+
+  useEffect(() => {
+    if (sent.current) return
+    sent.current = true
+    // SEC-27: the code leaves the address bar and the history before it is sent.
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${window.location.hash}`,
+    )
+    const { code, state } = ssoReturn
+    if (ssoReturn.cancelled || code === null || state === null) {
+      onProblem(m.ssoCancelled)
+      return
+    }
+    finishSingleSignOn(client, { code, state }).then(
+      (result) => afterSignIn(result.state),
+      (caught: unknown) => {
+        onProblem(ssoProblem(caught, m, ui))
+      },
+    )
+  })
+
+  return (
+    <StepCard title={m.signInTitle}>
+      <p className="text-sm text-muted" role="status">
+        {m.ssoWorking}
+      </p>
+      <Skeleton lines={2} />
+    </StepCard>
+  )
+}
+
+function SingleSignOnButton({ onProblem }: { onProblem: (problem: string | null) => void }) {
+  const m = useMessages(operationsMessages)
+  const ui = useMessages(uiMessages)
+  const client = useApiClient()
+  const [busy, setBusy] = useState(false)
+
+  async function start() {
+    setBusy(true)
+    onProblem(null)
+    try {
+      const { authorizationUrl } = await startSingleSignOn(client)
+      if (!isNavigable(authorizationUrl)) throw new Error('the authorization address is not a web address')
+      window.location.assign(authorizationUrl)
+    } catch (caught) {
+      onProblem(ssoProblem(caught, m, ui))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Button
+        variant="primary"
+        loading={busy}
+        className="w-full"
+        onClick={() => {
+          void start()
+        }}
+      >
+        {m.ssoSignIn}
+      </Button>
+      <p className="text-sm text-muted">{m.ssoIntro}</p>
+    </div>
+  )
+}
+
+function PasswordStep({
+  initialEmail,
+  notice,
+  problem,
+  onIssuerPending,
+}: {
+  initialEmail: string
+  notice: string | null
+  problem: string | null
+  onIssuerPending: (session: SessionResponse) => void
+}) {
+  const m = useMessages(operationsMessages)
+  const ui = useMessages(uiMessages)
+  const client = useApiClient()
+  const { meta } = useSession()
+  const singleSignOn = meta?.singleSignOn === 'on'
+  const passwordOff = meta?.passwordSignIn === 'off'
+  const [showPassword, setShowPassword] = useState(!passwordOff)
+  const [ssoError, setSsoError] = useState<string | null>(problem)
+  const [email, setEmail] = useState(initialEmail)
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [missing, setMissing] = useState<{ email: boolean; password: boolean }>({
+    email: false,
+    password: false,
+  })
+  const emailRef = useRef<HTMLInputElement>(null)
+  const passwordRef = useRef<HTMLInputElement>(null)
+  const afterLogin = useAfterSignIn(onIssuerPending)
 
   async function submit(event: SyntheticEvent) {
     event.preventDefault()
@@ -162,52 +294,79 @@ function PasswordStep({
 
   return (
     <StepCard title={m.signInTitle}>
-      <p className="text-sm text-muted">{m.signInIntro}</p>
       {notice ? <Notice tone="success">{notice}</Notice> : null}
-      <form
-        noValidate
-        onSubmit={(event) => {
-          void submit(event)
-        }}
-        className="flex flex-col gap-4"
-      >
-        <TextField
-          ref={emailRef}
-          label={m.email}
-          error={missing.email ? m.emailRequired : null}
-          type="email"
-          autoComplete="username"
-          required
-          maxLength={254}
-          value={email}
-          onChange={(event) => {
-            setEmail(event.target.value)
-            setMissing((current) => ({ ...current, email: false }))
+      {ssoError ? (
+        <Notice tone="danger" urgent>
+          {ssoError}
+        </Notice>
+      ) : null}
+      {singleSignOn ? <SingleSignOnButton onProblem={setSsoError} /> : null}
+      {passwordOff ? <p className="text-sm text-muted">{m.passwordSignInOff}</p> : null}
+      {showPassword ? (
+        <p className="text-sm text-muted">{singleSignOn && !passwordOff ? m.ssoOr : m.signInIntro}</p>
+      ) : (
+        <div>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setShowPassword(true)
+            }}
+          >
+            {m.showRecoveryPassword}
+          </Button>
+        </div>
+      )}
+      {showPassword ? (
+        <form
+          noValidate
+          onSubmit={(event) => {
+            void submit(event)
           }}
-        />
-        <TextField
-          ref={passwordRef}
-          label={m.password}
-          error={missing.password ? m.passwordRequired : null}
-          type="password"
-          autoComplete="current-password"
-          required
-          maxLength={128}
-          value={password}
-          onChange={(event) => {
-            setPassword(event.target.value)
-            setMissing((current) => ({ ...current, password: false }))
-          }}
-        />
-        {error ? (
-          <Notice tone="danger" urgent>
-            {error}
-          </Notice>
-        ) : null}
-        <Button type="submit" variant="primary" loading={busy} className="w-full">
-          {m.signIn}
-        </Button>
-      </form>
+          className="flex flex-col gap-4"
+        >
+          <TextField
+            ref={emailRef}
+            label={m.email}
+            error={missing.email ? m.emailRequired : null}
+            type="email"
+            autoComplete="username"
+            required
+            maxLength={254}
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value)
+              setMissing((current) => ({ ...current, email: false }))
+            }}
+          />
+          <TextField
+            ref={passwordRef}
+            label={m.password}
+            error={missing.password ? m.passwordRequired : null}
+            type="password"
+            autoComplete="current-password"
+            required
+            maxLength={128}
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value)
+              setMissing((current) => ({ ...current, password: false }))
+            }}
+          />
+          {error ? (
+            <Notice tone="danger" urgent>
+              {error}
+            </Notice>
+          ) : null}
+          <Button
+            type="submit"
+            variant={singleSignOn ? 'secondary' : 'primary'}
+            loading={busy}
+            className="w-full"
+          >
+            {m.signIn}
+          </Button>
+        </form>
+      ) : null}
     </StepCard>
   )
 }
@@ -366,6 +525,7 @@ function EnrollStep({ session }: { session: SessionResponse }) {
 interface PasswordView {
   email: string
   notice: string | null
+  problem: string | null
 }
 
 function SignedOutFlow() {
@@ -374,8 +534,9 @@ function SignedOutFlow() {
   const { refresh } = useSession()
   const urlToken = useRedeemToken()
   const [token, setToken] = useState<string | null>(urlToken)
-  const [view, setView] = useState<PasswordView>({ email: '', notice: null })
+  const [view, setView] = useState<PasswordView>({ email: '', notice: null, problem: null })
   const [issuerSession, setIssuerSession] = useState<SessionResponse | null>(null)
+  const [ssoReturn, setSsoReturn] = useState<SsoReturn | null>(readSsoReturn)
 
   if (urlToken !== null && urlToken !== token) setToken(urlToken)
 
@@ -390,7 +551,11 @@ function SignedOutFlow() {
           token={token}
           onFinished={(email) => {
             setToken(null)
-            setView(email === null ? { email: '', notice: null } : { email, notice: m.redeemDone })
+            setView(
+              email === null
+                ? { email: '', notice: null, problem: null }
+                : { email, notice: m.redeemDone, problem: null },
+            )
           }}
         />
       </Suspense>
@@ -408,11 +573,24 @@ function SignedOutFlow() {
       />
     )
   }
+  if (ssoReturn !== null) {
+    return (
+      <SsoReturnStep
+        ssoReturn={ssoReturn}
+        onIssuerPending={setIssuerSession}
+        onProblem={(problem) => {
+          setSsoReturn(null)
+          setView({ email: '', notice: null, problem })
+        }}
+      />
+    )
+  }
   return (
     <PasswordStep
-      key={`${view.email}|${view.notice ?? ''}`}
+      key={`${view.email}|${view.notice ?? ''}|${view.problem ?? ''}`}
       initialEmail={view.email}
       notice={view.notice}
+      problem={view.problem}
       onIssuerPending={setIssuerSession}
     />
   )

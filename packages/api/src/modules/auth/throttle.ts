@@ -40,8 +40,14 @@ export interface SignInThrottle {
   mfaAccountCount(operatorId: string): Promise<number>
   reserveLogin(subject: LoginSubject): Promise<LoginCounters>
   releaseLogin(subject: LoginSubject): Promise<void>
+  addressCount(address: string): Promise<number>
+  reserveAddress(address: string): Promise<number>
+  releaseAddress(address: string): Promise<void>
+  reserveAccount(subject: LoginSubject): Promise<LoginCounters>
+  releaseAccount(subject: LoginSubject): Promise<void>
   loginFailed(failure: LoginFailure): Promise<void>
   loginBlocked(): void
+  failed(): void
   reserveMfa(operatorId: string, countsForAccount: boolean): Promise<number>
   releaseMfa(operatorId: string, countsForAccount: boolean): Promise<void>
   mfaFailed(operator: Operator, accountWide: boolean, reserved: number, requestId: string): Promise<void>
@@ -93,10 +99,49 @@ export function createSignInThrottle(
     })
   }
 
+  async function reserveAddress(address: string): Promise<number> {
+    await throttles.hit(KIND_ADDRESS, address, THROTTLE_WINDOW_MS)
+    return throttles.count(KIND_ADDRESS, address)
+  }
+
+  async function releaseAddress(address: string): Promise<void> {
+    await throttles.release(KIND_ADDRESS, address, THROTTLE_WINDOW_MS)
+  }
+
+  // SEC-02, SEC-27: the pair and the account are counted once the e-mail address is known.
+  async function reserveAccount(subject: LoginSubject): Promise<LoginCounters> {
+    const pairSubject = `${subject.email}\n${subject.address}`
+    await throttles.hit(KIND_PAIR, pairSubject, THROTTLE_WINDOW_MS)
+    if (subject.countsForAccount) await throttles.hit(KIND_ACCOUNT, subject.email, THROTTLE_WINDOW_MS)
+    return {
+      pair: await throttles.count(KIND_PAIR, pairSubject),
+      address: await throttles.count(KIND_ADDRESS, subject.address),
+      account: await throttles.count(KIND_ACCOUNT, subject.email),
+    }
+  }
+
+  async function releaseAccount(subject: LoginSubject): Promise<void> {
+    await throttles.release(KIND_PAIR, `${subject.email}\n${subject.address}`, THROTTLE_WINDOW_MS)
+    if (subject.countsForAccount) await throttles.release(KIND_ACCOUNT, subject.email, THROTTLE_WINDOW_MS)
+  }
+
+  async function reserveLogin(subject: LoginSubject): Promise<LoginCounters> {
+    await throttles.hit(KIND_ADDRESS, subject.address, THROTTLE_WINDOW_MS)
+    return reserveAccount(subject)
+  }
+
+  async function releaseLogin(subject: LoginSubject): Promise<void> {
+    await releaseAccount(subject)
+    await releaseAddress(subject.address)
+  }
+
   return {
     blockStarted,
     loginBlocked: () => {
       count('blocked')
+    },
+    failed: () => {
+      count('failures')
     },
 
     async loginCounters(email, address): Promise<LoginCounters> {
@@ -109,23 +154,13 @@ export function createSignInThrottle(
 
     mfaAccountCount: (operatorId) => throttles.count(KIND_MFA_ACCOUNT, operatorId),
 
-    async reserveLogin(subject): Promise<LoginCounters> {
-      const pairSubject = `${subject.email}\n${subject.address}`
-      await throttles.hit(KIND_PAIR, pairSubject, THROTTLE_WINDOW_MS)
-      await throttles.hit(KIND_ADDRESS, subject.address, THROTTLE_WINDOW_MS)
-      if (subject.countsForAccount) await throttles.hit(KIND_ACCOUNT, subject.email, THROTTLE_WINDOW_MS)
-      return {
-        pair: await throttles.count(KIND_PAIR, pairSubject),
-        address: await throttles.count(KIND_ADDRESS, subject.address),
-        account: await throttles.count(KIND_ACCOUNT, subject.email),
-      }
-    },
-
-    async releaseLogin(subject): Promise<void> {
-      await throttles.release(KIND_PAIR, `${subject.email}\n${subject.address}`, THROTTLE_WINDOW_MS)
-      await throttles.release(KIND_ADDRESS, subject.address, THROTTLE_WINDOW_MS)
-      if (subject.countsForAccount) await throttles.release(KIND_ACCOUNT, subject.email, THROTTLE_WINDOW_MS)
-    },
+    reserveLogin,
+    releaseLogin,
+    addressCount: (address) => throttles.count(KIND_ADDRESS, address),
+    reserveAddress,
+    releaseAddress,
+    reserveAccount,
+    releaseAccount,
 
     async loginFailed(failure): Promise<void> {
       const { operator, counters } = failure

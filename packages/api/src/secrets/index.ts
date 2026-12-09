@@ -16,6 +16,7 @@ export interface SecretMaterial {
   readonly edgeSecrets: readonly string[]
   readonly bootstrapPasswordHash: string | null
   readonly recoveryPasswordHash: string | null
+  readonly oidcClientSecret: string | null
 }
 
 export class Secrets implements SecretMaterial {
@@ -52,6 +53,10 @@ export class Secrets implements SecretMaterial {
 
   get recoveryPasswordHash(): string | null {
     return this.#material.recoveryPasswordHash
+  }
+
+  get oidcClientSecret(): string | null {
+    return this.#material.oidcClientSecret
   }
 
   toJSON(): string {
@@ -111,6 +116,7 @@ export async function deriveSecrets(config: Config, values: SecretValues): Promi
     edgeSecrets: parts(values, 'edge'),
     bootstrapPasswordHash: values.bootstrapPasswordHash ?? null,
     recoveryPasswordHash: values.recoveryPasswordHash ?? null,
+    oidcClientSecret: values.oidcClientSecret ?? null,
   })
 }
 

@@ -30,6 +30,11 @@ const PROBLEMS_EN: Readonly<Record<string, string>> = {
     'must be the resource ID of a Front Door firewall policy: /subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Network/frontDoorWebApplicationFirewallPolicies/<name>',
   public_url: 'must be an exact origin such as https://ayumi.example.com',
   public_url_https: 'must use https: (http: only on localhost for local)',
+  oidc_issuer:
+    'must be the issuer URL exactly as the identity provider publishes it, at most 255 characters, without user information, query or fragment',
+  oidc_issuer_https: 'must use https: (http: only on localhost for local)',
+  oidc_client_id: 'must be 1 to 255 printable ASCII characters without spaces',
+  oidc_client_secret: 'must be 1 to 512 printable ASCII characters without spaces, quotes or backslashes',
   password_too_short: 'must have at least 12 characters',
   password_too_long: 'must have at most 128 characters',
   password_not_well_formed: 'contains characters that cannot be stored',
@@ -72,6 +77,12 @@ const PROBLEMS_JA: Readonly<Record<string, string>> = {
     'は Front Door のファイアウォールポリシーのリソース ID にしてください: /subscriptions/<ID>/resourceGroups/<グループ>/providers/Microsoft.Network/frontDoorWebApplicationFirewallPolicies/<名前>',
   public_url: 'は https://ayumi.example.com のようなオリジンにしてください',
   public_url_https: 'は https: にしてください(http: は local の localhost だけ)',
+  oidc_issuer:
+    'は ID プロバイダーが公開しているとおりの発行者の URL にしてください(255 文字まで、ユーザー情報・クエリ・フラグメントなし)',
+  oidc_issuer_https: 'は https: にしてください(http: は local の localhost だけ)',
+  oidc_client_id: 'は空白を含まない 1〜255 文字の表示できる ASCII 文字にしてください',
+  oidc_client_secret:
+    "は空白・引用符(')・逆スラッシュを含まない 1〜512 文字の表示できる ASCII 文字にしてください",
   password_too_short: 'は 12 文字以上にしてください',
   password_too_long: 'は 128 文字以下にしてください',
   password_not_well_formed: 'に保存できない文字が含まれています',
@@ -105,6 +116,14 @@ export interface InitMessages {
   domainRequiredGcpEdge: string
   domainRequiresAzureEdge: string
   wafPolicyRequiresEdge: string
+  singleSignOnIncomplete: string
+  allowedDomainsNeedSingleSignOn: string
+  passwordSignInNeedsSingleSignOn: string
+  secretStdinConflict: string
+  clientSecretStdinNeedsNonInteractive: string
+  clientSecretStdinNeedsIssuer: string
+  clientSecretMissing: string
+  promptClientSecret: string
   publicUrlDomainMismatch(expected: string): string
   allowedOriginsRequired: string
   adminAddressesRequired: string
@@ -204,6 +223,9 @@ const EN: InitMessages = {
     '  --out <dir>                           --rotate-client-keys',
     '  --reset-admin                         --dry-run',
     '  --non-interactive                     --lang en|ja',
+    '  --oidc-issuer <url>                   --oidc-client-id <id>',
+    '  --oidc-allowed-domains <list>         --oidc-client-secret-stdin',
+    '  --password-sign-in on|off',
   ].join('\n'),
   invalidValue: (flag, problem) => `${flag} ${problem}.`,
   missingFlag: (flag) => `${flag} is required with --non-interactive.`,
@@ -219,6 +241,17 @@ const EN: InitMessages = {
   domainRequiredGcpEdge: '--domain is required on gcp when the edge is on.',
   domainRequiresAzureEdge: '--domain on azure needs the edge (--edge on).',
   wafPolicyRequiresEdge: '--waf-policy-id on gcp and azure needs the edge (--edge on).',
+  singleSignOnIncomplete: 'Single sign-on needs both --oidc-issuer and --oidc-client-id.',
+  allowedDomainsNeedSingleSignOn:
+    '--oidc-allowed-domains needs single sign-on (--oidc-issuer and --oidc-client-id).',
+  passwordSignInNeedsSingleSignOn:
+    '--password-sign-in off needs single sign-on (--oidc-issuer and --oidc-client-id), so that operators can still sign in.',
+  secretStdinConflict: '--oidc-client-secret-stdin cannot be used together with --admin-password-stdin.',
+  clientSecretStdinNeedsNonInteractive: '--oidc-client-secret-stdin needs --non-interactive.',
+  clientSecretStdinNeedsIssuer: '--oidc-client-secret-stdin needs single sign-on (--oidc-issuer).',
+  clientSecretMissing:
+    'Single sign-on needs the client secret. Give it on standard input with --oidc-client-secret-stdin.',
+  promptClientSecret: 'Client secret that the identity provider issued for Ayumi',
   publicUrlDomainMismatch: (expected) => `--public-url must be ${expected} when --domain is set.`,
   allowedOriginsRequired: '--allowed-origins is required when web is one of the clients.',
   adminAddressesRequired:
@@ -333,6 +366,9 @@ const JA: InitMessages = {
     '  --out <ディレクトリ>                  --rotate-client-keys',
     '  --reset-admin                         --dry-run',
     '  --non-interactive                     --lang en|ja',
+    '  --oidc-issuer <URL>                   --oidc-client-id <ID>',
+    '  --oidc-allowed-domains <一覧>         --oidc-client-secret-stdin',
+    '  --password-sign-in on|off',
   ].join('\n'),
   invalidValue: (flag, problem) => `${flag} ${problem}。`,
   missingFlag: (flag) => `--non-interactive では ${flag} が必要です。`,
@@ -348,6 +384,18 @@ const JA: InitMessages = {
   domainRequiredGcpEdge: 'gcp でエッジを使うときは --domain が必要です。',
   domainRequiresAzureEdge: 'azure で --domain を使うにはエッジが必要です(--edge on)。',
   wafPolicyRequiresEdge: 'gcp と azure で --waf-policy-id を使うにはエッジが必要です(--edge on)。',
+  singleSignOnIncomplete: 'シングルサインオンには --oidc-issuer と --oidc-client-id の両方が必要です。',
+  allowedDomainsNeedSingleSignOn:
+    '--oidc-allowed-domains はシングルサインオン(--oidc-issuer と --oidc-client-id)を設定したときだけ使えます。',
+  passwordSignInNeedsSingleSignOn:
+    '--password-sign-in off にするには、運用者がログインできるよう、シングルサインオン(--oidc-issuer と --oidc-client-id)が必要です。',
+  secretStdinConflict: '--oidc-client-secret-stdin は --admin-password-stdin と一緒に使えません。',
+  clientSecretStdinNeedsNonInteractive: '--oidc-client-secret-stdin には --non-interactive が必要です。',
+  clientSecretStdinNeedsIssuer:
+    '--oidc-client-secret-stdin はシングルサインオン(--oidc-issuer)を設定したときだけ使えます。',
+  clientSecretMissing:
+    'シングルサインオンにはクライアントシークレットが必要です。--oidc-client-secret-stdin で標準入力から渡してください。',
+  promptClientSecret: 'ID プロバイダーが Ayumi 用に発行したクライアントシークレット',
   publicUrlDomainMismatch: (expected) =>
     `--domain を指定したときの --public-url は ${expected} にしてください。`,
   allowedOriginsRequired: 'クライアントに web を含めるときは --allowed-origins が必要です。',

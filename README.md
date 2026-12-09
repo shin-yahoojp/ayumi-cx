@@ -4,7 +4,7 @@
 
 Ayumi is an open-source platform for first-party behavioral measurement and on-site / in-app engagement (pop-ups, banners and in-app messages). It runs entirely inside your own cloud account — AWS, Google Cloud or Azure — and depends on no third-party SaaS: page views, taps and customer attributes are never sent outside your account. The software is free; what you pay is your cloud provider's bill.
 
-> **Status: 0.1.2, a beta.** The behaviour is fixed by the specification and covered by the tests described in [Development](#development), but the project has not yet run in production. The AWS stack has been applied to one development account; the Google Cloud and Azure stacks pass their offline Terraform tests only. The iOS and Android clients are tested on simulators and with unit tests, not yet on physical devices. Expect changes before 1.0. If Ayumi is useful to you, a star on [GitHub](https://github.com/shin-yahoojp/ayumi-cx) helps other teams find it.
+> **Status: 0.1.3, a beta.** The behaviour is fixed by the specification and covered by the tests described in [Development](#development), but the project has not yet run in production. The AWS stack has been applied to one development account; the Google Cloud and Azure stacks pass their offline Terraform tests only. The iOS and Android clients are tested on simulators and with unit tests, not yet on physical devices. Expect changes before 1.0. If Ayumi is useful to you, a star on [GitHub](https://github.com/shin-yahoojp/ayumi-cx) helps other teams find it.
 
 The normative specification is [SPEC.md](SPEC.md) ([日本語](SPEC.ja.md)). Where this README and the specification disagree, the specification wins.
 
@@ -258,6 +258,27 @@ The `uploaded_image_store` output names the store.
 - **Destroying an environment.** With `deletion_protection = true` (the default) stored images survive `terraform destroy`: on AWS and Google Cloud the destroy stops at a bucket that still holds images; on Azure the lock of the data resource group refuses to delete the storage account even when it is empty. With `false` the store is deleted together with its images.
 - **Changing the public URL**, for example adding a custom domain later: saved messages keep the old absolute addresses, and those images are removed before delivery unless the old origin is listed in `asset_origins` (`AYUMI_ASSET_ORIGINS`). Insert the images again from the editor to use the new address.
 - **Without an edge** (Google Cloud and Azure), every display of an image is a request to the API container.
+
+### Company sign-in (single sign-on)
+
+Operators can also sign in to the console with their company account through one OpenID Connect identity provider (SPEC `SEC-27`, `SEC-28`). It is optional; without it nothing changes.
+
+1. Register Ayumi with the identity provider as a confidential web application:
+   - redirect URI: `<public URL>/admin/` exactly, for example `https://ayumi.example.com/admin/`;
+   - grant type: authorization code, with PKCE (`S256`);
+   - scopes: `openid email`;
+   - the ID token must carry `email` and `email_verified: true`, signed with RS256 or ES256;
+   - client authentication: `client_secret_basic` or `client_secret_post`.
+2. Run `init` with the issuer and the client id, and hand over the client secret through standard input (it is never a flag value):
+   ```bash
+   printf '%s' "$CLIENT_SECRET" | npx ayumi-cx init --env prod --non-interactive \
+     --oidc-issuer https://id.example.com/tenant --oidc-client-id ayumi-console \
+     --oidc-allowed-domains example.com --oidc-client-secret-stdin
+   ```
+   The issuer is used exactly as written and must be the `issuer` its discovery document names. `--oidc-allowed-domains` is optional and limits the e-mail domains. The client secret goes to the secret store (cloud) or `.env.<env>` (local), never to `.tfvars`.
+3. Apply. The console now shows *Sign in with your company account*.
+
+Single sign-on never creates operators: invite each person first, with the e-mail address the provider reports. Ayumi's own second factor still applies when the environment requires it. Once company sign-in works, `--password-sign-in off` turns password sign-in off for everyone except the recovery owner (`--reset-admin` keeps working when the provider is down). The API then makes outbound requests to the provider's discovery, key and token addresses only; nothing else leaves the environment.
 
 ## Installing the clients
 

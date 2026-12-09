@@ -2,6 +2,7 @@ import type { ContentPolicy, SanitizerInfo, WebClientManifest } from '@ayumi-cx/
 import type { Config } from '../kernel/config/config.js'
 import type { Clock } from '../kernel/ports/clock.js'
 import type { DocumentStore } from '../kernel/ports/document-store.js'
+import type { IdentityIssuer } from '../kernel/ports/identity-issuer.js'
 import type { Logger } from '../kernel/ports/logger.js'
 import type { ObjectStore } from '../kernel/ports/object-store.js'
 import type { Random } from '../kernel/ports/random.js'
@@ -27,6 +28,7 @@ export interface KernelParts {
   readonly store: DocumentStore
   readonly objectStore: ObjectStore | null
   readonly webManifest: WebClientManifest | null
+  readonly identityIssuer: IdentityIssuer | null
 }
 
 export interface RateLimiterSettings {

@@ -6,6 +6,8 @@ import type { Config, ConfigViolation, EnvironmentVariables, ViolationProblem } 
 
 export const MIN_SECRET_BYTES = 32
 export const MAX_SECRET_TEXT_UNITS = 1024
+const CLIENT_SECRET_PATTERN = /^[\x21-\x7e]{1,512}$/
+const LOOPBACK_HOSTS: readonly string[] = ['localhost', '127.0.0.1', '[::1]']
 
 const ROTATING_SECRETS: readonly SecretName[] = ['token', 'identity', 'edge']
 const PASSWORD_HASHES: readonly SecretName[] = ['bootstrapPasswordHash', 'recoveryPasswordHash']
@@ -29,6 +31,34 @@ function secretProblem(name: SecretName, value: string): ViolationProblem | null
 function describeProblem(problem: ViolationProblem): string {
   if (problem === 'weak_secret') return 'decodes to fewer than 32 bytes'
   return 'is not standard base64 with padding'
+}
+
+type Report = (variable: string, problem: ViolationProblem, message: string) => void
+
+function isLoopbackUrl(text: string): boolean {
+  return LOOPBACK_HOSTS.includes(new URL(text).hostname)
+}
+
+// SEC-27, SEC-28: the issuer, the client id and the client secret come together, and password sign-in can
+// only be turned off while single sign-on exists.
+function singleSignOnViolations(config: Config, secrets: SecretValues, report: Report): void {
+  const secret = secrets.oidcClientSecret
+  if (secret !== undefined && !CLIENT_SECRET_PATTERN.test(secret)) {
+    report(SECRET_VARIABLES.oidcClientSecret, 'malformed', 'must be 1 to 512 visible ASCII characters')
+  }
+  if (config.oidc === null && secret !== undefined) {
+    report(SECRET_VARIABLES.oidcClientSecret, 'conflict', 'is set without AYUMI_OIDC_ISSUER')
+  }
+  if (config.oidc !== null && secret === undefined) {
+    report(SECRET_VARIABLES.oidcClientSecret, 'missing', 'is required while AYUMI_OIDC_ISSUER is set')
+  }
+  if (!config.passwordSignIn && config.oidc === null) {
+    report('AYUMI_PASSWORD_SIGN_IN', 'conflict', 'may be off only while single sign-on is configured')
+  }
+  const issuer = config.oidc?.issuer
+  if (issuer?.startsWith('http://') === true && !isLoopbackUrl(issuer)) {
+    report('AYUMI_OIDC_ISSUER', 'insecure', 'may use http only on a loopback host')
+  }
 }
 
 export function startupViolations(config: Config, secrets: SecretValues): ConfigViolation[] {
@@ -71,6 +101,7 @@ export function startupViolations(config: Config, secrets: SecretValues): Config
       report(SECRET_VARIABLES[name], 'malformed', 'is not a password hash in the stored format')
     }
   }
+  singleSignOnViolations(config, secrets, report)
   if (config.bootstrapAdminEmail !== null) {
     requireSecret('bootstrapPasswordHash', 'is required with the address of the first owner')
   }
@@ -88,6 +119,7 @@ export function startupViolations(config: Config, secrets: SecretValues): Config
   requireHttps('AYUMI_PUBLIC_URL', [config.publicUrl])
   requireHttps('AYUMI_ALLOWED_ORIGINS', config.allowedOrigins)
   requireHttps('AYUMI_ASSET_ORIGINS', config.assetOrigins)
+  if (config.oidc !== null) requireHttps('AYUMI_OIDC_ISSUER', [config.oidc.issuer])
   if (config.allowHttpLinks) {
     report(
       'AYUMI_ALLOW_HTTP_LINKS',

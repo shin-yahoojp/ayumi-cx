@@ -60,7 +60,7 @@ describe('argument parsing', () => {
     const io = new MemoryIo()
     expect(await run(['--help'], io)).toBe(0)
     expect(await run(['--version'], io)).toBe(0)
-    expect(io.stdout).toContain('0.1.2')
+    expect(io.stdout).toContain('0.1.3')
     expect(await run(['init', '--help'], io)).toBe(0)
     expect(io.stdout.join('\n')).toContain('--certificate-arn')
     expect(await run([], io)).toBe(2)
@@ -405,5 +405,137 @@ describe('the first administrator password', () => {
       localArgs().filter((entry) => entry !== '--non-interactive'),
       '--non-interactive',
     )
+  })
+})
+
+describe('single sign-on (SEC-27, SEC-28)', () => {
+  const ISSUER = 'https://id.example.com/tenant'
+  const SECRET = 'client-secret-0123456789'
+  const SSO = ['--oidc-issuer', ISSUER, '--oidc-client-id', 'ayumi-console']
+  const STDIN = '--oidc-client-secret-stdin'
+
+  function copy(from: MemoryIo, stdin: string | null = null): MemoryIo {
+    const next = new MemoryIo({ stdin })
+    for (const [path, entry] of from.fs.entries) next.fs.entries.set(path, { ...entry })
+    return next
+  }
+
+  function envOf(io: MemoryIo, env: string): Map<string, string> {
+    return parseEnv(io.fs.file(envPath(env, `.env.${env}`))?.content ?? '')
+  }
+
+  it('writes the settings, and the client secret only to the environment file', async () => {
+    const domains = ['--oidc-allowed-domains', 'example.com,corp.example.org']
+    const { io, code } = await init(
+      [...localArgs(), ...SSO, STDIN, ...domains, '--password-sign-in', 'off'],
+      {
+        stdin: `${SECRET}\n`,
+      },
+    )
+    expect(code, io.output()).toBe(0)
+    const env = envOf(io, 'dev')
+    expect(env.get('AYUMI_OIDC_ISSUER')).toBe(ISSUER)
+    expect(env.get('AYUMI_OIDC_CLIENT_ID')).toBe('ayumi-console')
+    expect(env.get('AYUMI_OIDC_CLIENT_SECRET')).toBe(SECRET)
+    expect(env.get('AYUMI_OIDC_ALLOWED_DOMAINS')).toBe('example.com,corp.example.org')
+    expect(env.get('AYUMI_PASSWORD_SIGN_IN')).toBe('off')
+    const record = readJson(io, envPath('dev', 'ayumi.json'))
+    expect(record).toMatchObject({
+      oidcIssuer: ISSUER,
+      oidcClientId: 'ayumi-console',
+      oidcAllowedDomains: ['example.com', 'corp.example.org'],
+      passwordSignIn: 'off',
+    })
+    expect(JSON.stringify(record)).not.toContain(SECRET)
+    expect(io.output()).not.toContain(SECRET)
+  })
+
+  it('writes no single sign-on and keeps password sign-in on by default', async () => {
+    const { io, code } = await init(localArgs())
+    expect(code, io.output()).toBe(0)
+    expect(envOf(io, 'dev').has('AYUMI_OIDC_ISSUER')).toBe(false)
+    expect(envOf(io, 'dev').get('AYUMI_PASSWORD_SIGN_IN')).toBe('on')
+    expect(readJson(io, envPath('dev', 'ayumi.json'))).toMatchObject({
+      oidcIssuer: null,
+      passwordSignIn: 'on',
+    })
+  })
+
+  it('accepts an http issuer only on a loopback host of a local environment', async () => {
+    const loopback = ['--oidc-issuer', 'http://127.0.0.1:9100', '--oidc-client-id', 'ayumi', STDIN]
+    const { io, code } = await init([...localArgs(), ...loopback], { stdin: SECRET })
+    expect(code, io.output()).toBe(0)
+    const remote = ['--oidc-issuer', 'http://id.example.com', '--oidc-client-id', 'ayumi', STDIN]
+    await expectInvalid([...localArgs(), ...remote], '--oidc-issuer', { stdin: SECRET })
+    await expectInvalid([...base('aws'), ...loopback], '--oidc-issuer', { stdin: SECRET })
+  })
+
+  it.each([
+    [['--oidc-issuer', 'https://id.example.com?tenant=1', '--oidc-client-id', 'a', STDIN], '--oidc-issuer'],
+    [['--oidc-issuer', 'https://ID.example.com', '--oidc-client-id', 'a', STDIN], '--oidc-issuer'],
+    [['--oidc-issuer', ISSUER, '--oidc-client-id', 'with space', STDIN], '--oidc-client-id'],
+    [['--oidc-issuer', ISSUER, STDIN], '--oidc-client-id'],
+    [['--oidc-client-id', 'ayumi'], '--oidc-issuer'],
+    [['--oidc-allowed-domains', 'example.com'], '--oidc-allowed-domains'],
+    [[...SSO, '--oidc-allowed-domains', 'Example.com', STDIN], '--oidc-allowed-domains'],
+    [['--password-sign-in', 'off'], '--password-sign-in off'],
+    [['--password-sign-in', 'no'], '--password-sign-in'],
+  ])('refuses %j with exit code 2', async (flags, fragment) => {
+    await expectInvalid([...localArgs(), ...flags], fragment, { stdin: SECRET })
+  })
+
+  it('refuses a missing, empty or unwritable client secret and the secret flag where it does not apply', async () => {
+    await expectInvalid([...localArgs(), ...SSO], STDIN)
+    await expectInvalid([...localArgs(), ...SSO, STDIN], STDIN, { stdin: '' })
+    const quoted = await expectInvalid([...localArgs(), ...SSO, STDIN], STDIN, { stdin: "quote-in-it's" })
+    expect(quoted.output()).not.toContain('quote-in-it')
+    await expectInvalid([...localArgs(), STDIN], '--oidc-issuer', { stdin: SECRET })
+    await expectInvalid([...localArgs(), ...SSO, STDIN, '--admin-password-stdin'], '--admin-password-stdin', {
+      stdin: SECRET,
+    })
+    const interactive = localArgs().filter((entry) => entry !== '--non-interactive')
+    await expectInvalid([...interactive, ...SSO, STDIN], '--non-interactive', { interactive: true })
+  })
+
+  it('passes the settings to the stack and the client secret through the environment file on a cloud', async () => {
+    const { io, code } = await init(
+      [...base('aws'), ...SSO, STDIN, '--oidc-allowed-domains', 'example.com'],
+      {
+        stdin: SECRET,
+      },
+    )
+    expect(code, io.output()).toBe(0)
+    const tfvars = io.fs.file(envPath('stg', 'aws.tfvars'))?.content ?? ''
+    expect(tfvars).toMatch(/^oidc_issuer += "https:\/\/id\.example\.com\/tenant"$/m)
+    expect(tfvars).toMatch(/^oidc_client_id += "ayumi-console"$/m)
+    expect(tfvars).toMatch(/^oidc_allowed_domains += \["example.com"\]$/m)
+    expect(tfvars).toMatch(/^password_sign_in += "on"$/m)
+    expect(tfvars).not.toContain(SECRET)
+    expect(envOf(io, 'stg').get('TF_VAR_oidc_client_secret')).toBe(SECRET)
+  })
+
+  it('keeps the stored secret, raises its version when replaced and removes everything with an empty issuer', async () => {
+    const first = await init([...base('aws'), ...SSO, STDIN], { stdin: SECRET })
+    expect(first.code, first.io.output()).toBe(0)
+    const versions = (memory: MemoryIo) =>
+      readJson(memory, envPath('stg', 'ayumi.json')).secretVersions as Record<string, number>
+    const kept = copy(first.io)
+    expect(await run(['init', '--non-interactive', '--env', 'stg'], kept), kept.output()).toBe(0)
+    expect(envOf(kept, 'stg').get('TF_VAR_oidc_client_secret')).toBe(SECRET)
+    expect(versions(kept).oidc_client_secret).toBe(1)
+    const replaced = copy(kept, 'another-secret-value')
+    const replace = ['init', '--non-interactive', '--env', 'stg', STDIN]
+    expect(await run(replace, replaced), replaced.output()).toBe(0)
+    expect(versions(replaced).oidc_client_secret).toBe(2)
+    expect(replaced.output()).toContain('secret_versions.oidc_client_secret is raised to 2')
+    const removed = copy(replaced)
+    const remove = ['init', '--non-interactive', '--env', 'stg', '--oidc-issuer', '']
+    expect(await run(remove, removed), removed.output()).toBe(0)
+    expect(readJson(removed, envPath('stg', 'ayumi.json'))).toMatchObject({
+      oidcIssuer: null,
+      oidcClientId: null,
+      oidcAllowedDomains: [],
+    })
+    expect(envOf(removed, 'stg').has('TF_VAR_oidc_client_secret')).toBe(false)
   })
 })

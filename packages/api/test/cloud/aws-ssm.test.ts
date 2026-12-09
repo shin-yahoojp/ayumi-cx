@@ -29,7 +29,7 @@ const COMPLETE = {
 }
 
 describe('aws-ssm secret source', () => {
-  it('reads the six parameters under the prefix with decryption, once', async () => {
+  it('reads the seven parameters under the prefix with decryption, once', async () => {
     const requests: ParameterRequest[] = []
     const source = createSsmSecretSource({
       prefix: PREFIX,
@@ -48,6 +48,7 @@ describe('aws-ssm secret source', () => {
       `${PREFIX}/edge-secret`,
       `${PREFIX}/bootstrap-admin-password-hash`,
       `${PREFIX}/recovery-password-hash`,
+      `${PREFIX}/oidc-client-secret`,
     ])
     expect(values).toEqual({
       master: testSecret(1),

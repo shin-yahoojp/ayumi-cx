@@ -1,6 +1,6 @@
 {
   "name": "ayumi-cx",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Ayumi interactive setup and migration CLI.",
   "license": "MIT",
   "type": "module",

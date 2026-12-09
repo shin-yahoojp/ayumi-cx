@@ -3,11 +3,13 @@ import type { Config } from '../kernel/config/config.js'
 import { systemClock } from '../kernel/ports/clock.js'
 import type { Clock } from '../kernel/ports/clock.js'
 import type { DocumentStore } from '../kernel/ports/document-store.js'
+import type { IdentityIssuer } from '../kernel/ports/identity-issuer.js'
 import type { ObjectStore } from '../kernel/ports/object-store.js'
 import { systemRandom } from '../kernel/ports/random.js'
 import type { Random } from '../kernel/ports/random.js'
 import { createMemoryStore } from './memory.js'
 import { createMemoryObjectStore } from './object-memory.js'
+import { createHttpIdentityIssuer } from './oidc-http.js'
 
 export interface OpenStoreOptions {
   clock?: Clock
@@ -84,4 +86,20 @@ export async function openObjectStore(
       return openAzureBlobObjectStore(storage.endpoint, storage.container)
     }
   }
+}
+
+// SEC-27: the issuer is reached over https; http only on a loopback host under the local relaxations.
+export function openIdentityIssuer(
+  config: Config,
+  clientSecret: string | null,
+  options: { readonly clock?: Clock } = {},
+): IdentityIssuer | null {
+  if (config.oidc === null || clientSecret === null) return null
+  return createHttpIdentityIssuer({
+    issuer: config.oidc.issuer,
+    clientId: config.oidc.clientId,
+    clientSecret,
+    allowLoopbackHttp: config.localRelaxations,
+    clock: options.clock ?? systemClock,
+  })
 }

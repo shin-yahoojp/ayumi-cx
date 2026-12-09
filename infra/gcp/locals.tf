@@ -41,10 +41,12 @@ locals {
     edge              = "${local.prefix}-edge-secret"
     admin_password    = "${local.prefix}-admin-password-hash"
     recovery_password = "${local.prefix}-recovery-password-hash"
+    oidc_client       = "${local.prefix}-oidc-client-secret"
   }
 
   bootstrap_requested = var.admin_email != ""
   recovery_requested  = var.recovery_owner_email != ""
+  single_sign_on      = var.oidc_issuer != ""
 
   secrets = merge(
     {
@@ -55,10 +57,11 @@ locals {
     local.bootstrap_requested ? { admin_password = local.secret_ids.admin_password } : {},
     var.enable_edge ? { edge = local.secret_ids.edge } : {},
     local.recovery_requested ? { recovery_password = local.secret_ids.recovery_password } : {},
+    local.single_sign_on ? { oidc_client = local.secret_ids.oidc_client } : {},
   )
 
   secret_versions = merge(
-    { token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1 },
+    { token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1, oidc_client_secret = 1 },
     var.secret_versions,
   )
 
@@ -138,12 +141,18 @@ locals {
       AYUMI_OBJECT_STORAGE          = "gcs"
       AYUMI_GCS_BUCKET              = local.names.uploads
       AYUMI_IMAGE_TOTAL_MB          = tostring(var.uploaded_image_total_mb)
+      AYUMI_PASSWORD_SIGN_IN        = var.password_sign_in
       SECRETS_REVISION              = local.secrets_revision
     },
     var.enable_edge ? { AYUMI_CLIENT_ADDRESS_HEADER = local.client_address_header } : { AYUMI_TRUSTED_PROXY_HOPS = "1" },
     { for platform, key in var.client_keys : "AYUMI_CLIENT_KEY_${upper(platform)}" => key },
     local.bootstrap_requested ? { AYUMI_BOOTSTRAP_ADMIN_EMAIL = var.admin_email } : {},
     local.recovery_requested ? { AYUMI_RECOVERY_OWNER_EMAIL = var.recovery_owner_email } : {},
+    local.single_sign_on ? {
+      AYUMI_OIDC_ISSUER          = var.oidc_issuer
+      AYUMI_OIDC_CLIENT_ID       = var.oidc_client_id
+      AYUMI_OIDC_ALLOWED_DOMAINS = join(",", var.oidc_allowed_domains)
+    } : {},
   )
 
   secret_env = merge(
@@ -155,6 +164,7 @@ locals {
     local.bootstrap_requested ? { AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH = "admin_password" } : {},
     var.enable_edge ? { AYUMI_EDGE_SECRET = "edge" } : {},
     local.recovery_requested ? { AYUMI_RECOVERY_PASSWORD_HASH = "recovery_password" } : {},
+    local.single_sign_on ? { AYUMI_OIDC_CLIENT_SECRET = "oidc_client" } : {},
   )
 
   secrets_revision = join("-", [
@@ -163,6 +173,7 @@ locals {
     "e${local.secret_versions.edge}",
     "a${local.secret_versions.admin_password}",
     "r${local.secret_versions.recovery_password}",
+    "o${local.secret_versions.oidc_client_secret}",
   ])
 
   always_billed = concat(
@@ -219,5 +230,6 @@ locals {
     local.bootstrap_requested ? { admin_password = google_secret_manager_secret_version.admin_password[0].version } : {},
     var.enable_edge ? { edge = google_secret_manager_secret_version.edge[0].version } : {},
     local.recovery_requested ? { recovery_password = google_secret_manager_secret_version.recovery_password[0].version } : {},
+    local.single_sign_on ? { oidc_client = google_secret_manager_secret_version.oidc_client_secret[0].version } : {},
   )
 }

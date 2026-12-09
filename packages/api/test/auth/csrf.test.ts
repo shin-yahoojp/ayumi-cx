@@ -63,6 +63,8 @@ describe('request forgery protection on every state-changing admin route (SEC-05
       'POST /v1/admin/auth/mfa/verify',
       'POST /v1/admin/auth/password',
       'POST /v1/admin/auth/reauth',
+      'POST /v1/admin/auth/sso/callback',
+      'POST /v1/admin/auth/sso/start',
       'POST /v1/admin/auth/token/inspect',
       'POST /v1/admin/auth/token/redeem',
       'POST /v1/admin/operators/:id/reset-credentials',

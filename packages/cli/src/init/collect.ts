@@ -28,6 +28,9 @@ import {
   checkAddressRangeList,
   checkApproval,
   checkCertificateArn,
+  checkDomainList,
+  checkOidcClientId,
+  checkOidcIssuer,
   checkWafPolicyId,
   checkClients,
   checkCloud,
@@ -75,6 +78,11 @@ export const INIT_FLAGS: FlagSpec = {
   '--domain': 'string',
   '--certificate-arn': 'string',
   '--public-url': 'string',
+  '--oidc-issuer': 'string',
+  '--oidc-client-id': 'string',
+  '--oidc-allowed-domains': 'string',
+  '--oidc-client-secret-stdin': 'boolean',
+  '--password-sign-in': 'string',
   '--out': 'string',
   '--rotate-client-keys': 'boolean',
   '--reset-admin': 'boolean',
@@ -575,6 +583,56 @@ function recheckOrigins(
   }
 }
 
+interface SingleSignOnAnswers {
+  readonly oidcIssuer: string | null
+  readonly oidcClientId: string | null
+  readonly oidcAllowedDomains: readonly string[]
+  readonly passwordSignIn: OnOff
+}
+
+// SEC-27, SEC-28: never asked; an empty --oidc-issuer removes single sign-on with its client id and domains.
+async function collectSingleSignOn(context: CollectContext, cloud: Cloud): Promise<SingleSignOnAnswers> {
+  const m = context.messages
+  const stored = context.stored?.answers
+  const issuer = await resolve<string | null>(context, {
+    flag: '--oidc-issuer',
+    check: optionalText((text) => checkOidcIssuer(text, cloud)),
+    storedValue: stored?.oidcIssuer ?? undefined,
+    fallback: null,
+    ask: null,
+  })
+  const removed = context.strings.get('--oidc-issuer')?.trim() === ''
+  const clientId = removed
+    ? null
+    : await resolve<string | null>(context, {
+        flag: '--oidc-client-id',
+        check: optionalText(checkOidcClientId),
+        storedValue: stored?.oidcClientId ?? undefined,
+        fallback: null,
+        ask: null,
+      })
+  if ((issuer === null) !== (clientId === null)) throw new InputError(m.singleSignOnIncomplete)
+  const domains = removed
+    ? []
+    : await resolve<string[]>(context, {
+        flag: '--oidc-allowed-domains',
+        check: checkDomainList,
+        storedValue: stored === undefined ? undefined : [...stored.oidcAllowedDomains],
+        fallback: [],
+        ask: null,
+      })
+  if (issuer === null && domains.length > 0) throw new InputError(m.allowedDomainsNeedSingleSignOn)
+  const passwordSignIn = await resolve<OnOff>(context, {
+    flag: '--password-sign-in',
+    check: checkOnOff,
+    storedValue: stored?.passwordSignIn,
+    fallback: 'on',
+    ask: null,
+  })
+  if (passwordSignIn === 'off' && issuer === null) throw new InputError(m.passwordSignInNeedsSingleSignOn)
+  return { oidcIssuer: issuer, oidcClientId: clientId, oidcAllowedDomains: domains, passwordSignIn }
+}
+
 export async function collectAnswers(context: CollectContext, env: string): Promise<Answers> {
   const basics = await collectCloudBasics(context, env)
   const localUrl = await collectLocalPublicUrl(context, basics.cloud)
@@ -589,6 +647,7 @@ export async function collectAnswers(context: CollectContext, env: string): Prom
     basics.cloud === 'local' ? localUrl : await collectCloudPublicUrl(context, basics.cloud, domain.domain)
   recheckOrigins(context, basics.cloud, publicUrl, clients.allowedOrigins, '--allowed-origins')
   recheckOrigins(context, basics.cloud, publicUrl, clients.assetOrigins, '--asset-origins')
+  const singleSignOn = await collectSingleSignOn(context, basics.cloud)
   return {
     ...basics,
     env,
@@ -601,5 +660,6 @@ export async function collectAnswers(context: CollectContext, env: string): Prom
     ...domain,
     publicUrl,
     recoveryOwnerEmail: context.stored?.answers.recoveryOwnerEmail ?? null,
+    ...singleSignOn,
   }
 }

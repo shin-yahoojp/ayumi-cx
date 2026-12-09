@@ -119,7 +119,9 @@ describe.each(['aws', 'gcp', 'azure'])('init for %s', (cloud) => {
       expect(generated.has(name), name).toBe(true)
     }
     expect(file.content).not.toMatch(/scrypt|password_hash/i)
-    expect(file.content.replace(/^secret_versions\s+= \{$/m, '')).not.toMatch(/secret/i)
+    expect(
+      file.content.replace(/^secret_versions\s+= \{$/m, '').replace(/^ {2}oidc_client_secret = \d+$/m, ''),
+    ).not.toMatch(/secret/i)
     expect(generated.get('secret_versions')).toBe('map(number)')
   })
 

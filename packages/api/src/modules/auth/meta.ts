@@ -14,6 +14,8 @@ export function metaRoutes(runtime: AuthRuntime): RouteDefinition[] {
     timezone: config.timezone,
     mfa: config.mfa,
     approval: config.publishApproval,
+    singleSignOn: config.oidc === null ? 'off' : 'on',
+    passwordSignIn: config.passwordSignIn ? 'on' : 'off',
   })
   return [
     {

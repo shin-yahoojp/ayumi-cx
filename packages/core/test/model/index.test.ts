@@ -78,6 +78,7 @@ const SPECIFICATION_TYPES = [
   'SessionState',
   'EnvKind',
   'MetaResponse',
+  'SsoCallbackRequest',
   'SessionResponse',
   'OperatorSession',
   'CampaignInput',

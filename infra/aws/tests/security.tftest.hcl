@@ -658,7 +658,7 @@ run "secrets_are_secure_strings_written_without_state" {
   }
 
   assert {
-    condition     = aws_lambda_function.api.environment[0].variables["SECRETS_REVISION"] == "admin_password5.edge2.identity4.recovery_password6.token3.token_parameter7.identity_parameter9"
+    condition     = aws_lambda_function.api.environment[0].variables["SECRETS_REVISION"] == "admin_password5.edge2.identity4.oidc_client_secret1.recovery_password6.token3.token_parameter7.identity_parameter9"
     error_message = "A raised secret version changes the function's environment so that instances restart."
   }
 }
@@ -690,7 +690,7 @@ run "a_value_stored_outside_terraform_restarts_without_a_rewrite" {
   }
 
   assert {
-    condition     = aws_lambda_function.api.environment[0].variables["SECRETS_REVISION"] == "admin_password1.edge1.identity1.recovery_password1.token1.token_parameter8.identity_parameter12"
+    condition     = aws_lambda_function.api.environment[0].variables["SECRETS_REVISION"] == "admin_password1.edge1.identity1.oidc_client_secret1.recovery_password1.token1.token_parameter8.identity_parameter12"
     error_message = "A new parameter version written with the AWS CLI changes the function's environment, so the next apply restarts the instances."
   }
 
@@ -766,6 +766,7 @@ run "runtime_identity_reads_every_secret_name_even_without_the_optional_ones" {
       "arn:aws:ssm:ap-northeast-1:123456789012:parameter/ayumi/prod/edge-secret",
       "arn:aws:ssm:ap-northeast-1:123456789012:parameter/ayumi/prod/bootstrap-admin-password-hash",
       "arn:aws:ssm:ap-northeast-1:123456789012:parameter/ayumi/prod/recovery-password-hash",
+      "arn:aws:ssm:ap-northeast-1:123456789012:parameter/ayumi/prod/oidc-client-secret",
     ])
     error_message = "The API reads all six names in one call, which IAM refuses as a whole unless every name is allowed."
   }
@@ -804,8 +805,8 @@ run "runtime_identity_has_no_wildcards_and_no_management_actions" {
   }
 
   assert {
-    condition     = length(data.aws_iam_policy_document.api.statement[1].resources) == 6
-    error_message = "The function reads exactly its six secrets."
+    condition     = length(data.aws_iam_policy_document.api.statement[1].resources) == 7
+    error_message = "The function reads exactly its seven secrets."
   }
 
   assert {
@@ -1076,5 +1077,58 @@ run "uploaded_images_are_private_and_served_by_the_edge_alone" {
       length(aws_cloudfront_response_headers_policy.uploads.cors_config) == 0
     )
     error_message = "Images carry exactly the headers of 8.8 that are not stored with the object, each overriding the origin, and no CORS header."
+  }
+}
+
+run "single_sign_on_reaches_the_api_with_its_secret_in_the_parameter_store" {
+  command = plan
+
+  variables {
+    admin_password_hash    = "scrypt.17.8.1.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    recovery_password_hash = "scrypt.17.8.1.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    oidc_issuer            = "https://id.example.com/tenant"
+    oidc_client_id         = "ayumi-console"
+    oidc_allowed_domains   = ["example.com", "corp.example.org"]
+    oidc_client_secret     = "client-secret-0123456789"
+    password_sign_in       = "off"
+    secret_versions        = { oidc_client_secret = 3 }
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.api.environment[0].variables["AYUMI_OIDC_ISSUER"] == "https://id.example.com/tenant" &&
+      aws_lambda_function.api.environment[0].variables["AYUMI_OIDC_CLIENT_ID"] == "ayumi-console" &&
+      aws_lambda_function.api.environment[0].variables["AYUMI_OIDC_ALLOWED_DOMAINS"] == "example.com,corp.example.org" &&
+      aws_lambda_function.api.environment[0].variables["AYUMI_PASSWORD_SIGN_IN"] == "off"
+    )
+    error_message = "The settings of single sign-on reach the API."
+  }
+
+  assert {
+    condition = (
+      aws_ssm_parameter.oidc_client_secret[0].name == "/ayumi/prod/oidc-client-secret" &&
+      aws_ssm_parameter.oidc_client_secret[0].type == "SecureString" &&
+      aws_ssm_parameter.oidc_client_secret[0].value_wo_version == 3 &&
+      !contains(keys(aws_lambda_function.api.environment[0].variables), "AYUMI_OIDC_CLIENT_SECRET")
+    )
+    error_message = "The client secret is a write-only SecureString under the name the API reads, never an environment variable (SEC-44)."
+  }
+}
+
+run "without_single_sign_on_nothing_of_it_exists" {
+  command = plan
+
+  variables {
+    admin_password_hash    = "scrypt.17.8.1.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    recovery_password_hash = "scrypt.17.8.1.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  }
+
+  assert {
+    condition = (
+      length(aws_ssm_parameter.oidc_client_secret) == 0 &&
+      !contains(keys(aws_lambda_function.api.environment[0].variables), "AYUMI_OIDC_ISSUER") &&
+      aws_lambda_function.api.environment[0].variables["AYUMI_PASSWORD_SIGN_IN"] == "on"
+    )
+    error_message = "Without an issuer there is no client secret and no issuer variable, and password sign-in stays on."
   }
 }

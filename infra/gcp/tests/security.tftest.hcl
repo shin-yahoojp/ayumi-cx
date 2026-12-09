@@ -62,6 +62,14 @@ override_resource {
   }
 }
 
+override_resource {
+  target          = google_secret_manager_secret_version.oidc_client_secret
+  override_during = plan
+  values = {
+    version = "1"
+  }
+}
+
 variables {
   admin_allowed_addresses = ["203.0.113.0/24", "2001:db8::/32"]
   env                     = "prod"
@@ -154,7 +162,7 @@ run "environment_handed_to_the_api_without_an_edge" {
         "AYUMI_TIMEZONE", "AYUMI_EVENT_RETENTION_DAYS", "AYUMI_PROFILE_RETENTION_DAYS", "AYUMI_COUNTER_SHARDS",
         "AYUMI_LIVE_FEED", "AYUMI_PII_KEYS", "AYUMI_PII_PLAIN_KEYS", "AYUMI_URL_QUERY_ALLOWLIST",
         "AYUMI_URL_PATH_REDACT", "AYUMI_ASSET_ORIGINS", "AYUMI_LINK_SCHEMES", "AYUMI_LOG_LEVEL",
-        "AYUMI_OBJECT_STORAGE", "AYUMI_GCS_BUCKET", "AYUMI_IMAGE_TOTAL_MB",
+        "AYUMI_OBJECT_STORAGE", "AYUMI_GCS_BUCKET", "AYUMI_IMAGE_TOTAL_MB", "AYUMI_PASSWORD_SIGN_IN",
       ] : contains([for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name], name)
     ])
     error_message = "every variable of the specification that this stack owns must be set"
@@ -173,7 +181,8 @@ run "environment_handed_to_the_api_without_an_edge" {
         "AYUMI_EVENT_RETENTION_DAYS", "AYUMI_PROFILE_RETENTION_DAYS", "AYUMI_COUNTER_SHARDS", "AYUMI_LIVE_FEED",
         "AYUMI_PII_KEYS", "AYUMI_PII_PLAIN_KEYS", "AYUMI_URL_QUERY_ALLOWLIST", "AYUMI_URL_PATH_REDACT",
         "AYUMI_ASSET_ORIGINS", "AYUMI_LINK_SCHEMES", "AYUMI_LOG_LEVEL", "SECRETS_REVISION",
-        "AYUMI_OBJECT_STORAGE", "AYUMI_GCS_BUCKET", "AYUMI_IMAGE_TOTAL_MB",
+        "AYUMI_OBJECT_STORAGE", "AYUMI_GCS_BUCKET", "AYUMI_IMAGE_TOTAL_MB", "AYUMI_PASSWORD_SIGN_IN",
+        "AYUMI_OIDC_ISSUER", "AYUMI_OIDC_CLIENT_ID", "AYUMI_OIDC_CLIENT_SECRET", "AYUMI_OIDC_ALLOWED_DOMAINS",
       ], e.name)
     ])
     error_message = "no variable outside the list of the specification may be set: an unknown AYUMI_ variable stops the API"
@@ -336,12 +345,12 @@ run "raising_a_secret_version_changes_the_write_only_trigger_and_the_revision" {
   }
 
   assert {
-    condition     = google_cloud_run_v2_service.api.template[0].labels["secrets-revision"] == "t3-i2-e1-a4-r1"
+    condition     = google_cloud_run_v2_service.api.template[0].labels["secrets-revision"] == "t3-i2-e1-a4-r1-o1"
     error_message = "a new number makes a new revision, so the API restarts"
   }
 
   assert {
-    condition     = { for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name => e.value }["SECRETS_REVISION"] == "t3-i2-e1-a4-r1"
+    condition     = { for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name => e.value }["SECRETS_REVISION"] == "t3-i2-e1-a4-r1-o1"
     error_message = "the plain environment variable SECRETS_REVISION records every number (SPEC 19.1)"
   }
 }
@@ -538,5 +547,46 @@ run "uploaded_images_are_in_a_private_bucket_that_only_the_service_account_uses"
       output.uploaded_image_store == google_storage_bucket.uploads.name
     )
     error_message = "the API knows its image bucket and the total, and the output names the bucket"
+  }
+}
+
+run "single_sign_on_reaches_the_api_with_its_secret_in_secret_manager" {
+  command = plan
+
+  variables {
+    oidc_issuer          = "https://id.example.com/tenant"
+    oidc_client_id       = "ayumi-console"
+    oidc_allowed_domains = ["example.com"]
+    oidc_client_secret   = "client-secret-0123456789"
+    password_sign_in     = "off"
+    secret_versions      = { oidc_client_secret = 2 }
+  }
+
+  assert {
+    condition = (
+      { for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name => e.value }["AYUMI_OIDC_ISSUER"] == "https://id.example.com/tenant" &&
+      { for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name => e.value }["AYUMI_OIDC_CLIENT_ID"] == "ayumi-console" &&
+      { for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name => e.value }["AYUMI_OIDC_ALLOWED_DOMAINS"] == "example.com" &&
+      { for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name => e.value }["AYUMI_PASSWORD_SIGN_IN"] == "off"
+    )
+    error_message = "the settings of single sign-on reach the API"
+  }
+
+  assert {
+    condition = (
+      google_secret_manager_secret.this["oidc_client"].secret_id == "ayumi-prod-oidc-client-secret" &&
+      google_secret_manager_secret_version.oidc_client_secret[0].secret_data_wo_version == "2" &&
+      length([for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e if e.name == "AYUMI_OIDC_CLIENT_SECRET" && e.value == null]) == 1
+    )
+    error_message = "the client secret is a write-only secret read through a secret reference, never a plain value (SEC-44)"
+  }
+}
+
+run "without_single_sign_on_there_is_no_client_secret" {
+  command = plan
+
+  assert {
+    condition     = !contains(keys(google_secret_manager_secret.this), "oidc_client") && length(google_secret_manager_secret_version.oidc_client_secret) == 0
+    error_message = "no client secret without an issuer"
   }
 }

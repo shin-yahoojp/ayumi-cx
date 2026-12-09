@@ -161,10 +161,10 @@ describe('environment names', () => {
 })
 
 describe('deriveKeys', () => {
-  const macPurposes = ['user', 'property', 'assign', 'csrf', 'throttle', 'audit', 'meta'] as const
+  const macPurposes = ['user', 'property', 'assign', 'csrf', 'throttle', 'audit', 'meta', 'sso'] as const
   const aesPurposes = ['field', 'handle'] as const
 
-  it('returns exactly the ten keys of the key table, none of them extractable', async () => {
+  it('returns exactly the eleven keys of the key table, none of them extractable', async () => {
     const keys = await deriveKeys(MASTER, 'prod')
     expect(Object.keys(keys).sort()).toEqual([...macPurposes, 'auditTarget', ...aesPurposes].sort())
     for (const key of Object.values(keys) as CryptoKey[]) {

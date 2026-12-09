@@ -350,7 +350,7 @@ run "edge_secret_rotation_keeps_the_previous_generation" {
   }
 
   assert {
-    condition     = google_secret_manager_secret_version.edge[0].secret_data_wo_version == "3" && google_cloud_run_v2_service.api.template[0].labels["secrets-revision"] == "t1-i1-e3-a1-r1"
+    condition     = google_secret_manager_secret_version.edge[0].secret_data_wo_version == "3" && google_cloud_run_v2_service.api.template[0].labels["secrets-revision"] == "t1-i1-e3-a1-r1-o1"
     error_message = "raising the number rewrites the secret and restarts the API"
   }
 }

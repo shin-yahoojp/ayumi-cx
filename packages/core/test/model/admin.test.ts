@@ -93,6 +93,8 @@ describe('meta and authentication', () => {
       timezone: 'Asia/Tokyo',
       mfa: 'required',
       approval: 'off',
+      singleSignOn: 'on',
+      passwordSignIn: 'off',
     }
     rejectsUnknownKey(admin.metaResponseSchema, meta)
     for (const key of Object.keys(meta)) rejects(admin.metaResponseSchema, without(meta, key))
@@ -118,6 +120,21 @@ describe('meta and authentication', () => {
     rejects(admin.loginRequestSchema, { email: login.email })
     rejectsUnknownKey(admin.loginResponseSchema, { state: 'pending_mfa' })
     rejects(admin.loginResponseSchema, { state: 'signed_in' })
+  })
+
+  it('bounds the single sign-on start response and callback request', () => {
+    rejectsUnknownKey(admin.ssoStartResponseSchema, { authorizationUrl: 'https://id.example.com/authorize' })
+    rejects(admin.ssoStartResponseSchema, { authorizationUrl: '' })
+    rejects(admin.ssoStartResponseSchema, { authorizationUrl: 'x'.repeat(8193) })
+    const callback = { code: 'c0de.~-_/+=', state: 'a'.repeat(43) }
+    expect(accepts(admin.ssoCallbackRequestSchema, callback)).toEqual(callback)
+    rejectsUnknownKey(admin.ssoCallbackRequestSchema, callback)
+    accepts(admin.ssoCallbackRequestSchema, { ...callback, code: 'c'.repeat(2048) })
+    rejects(admin.ssoCallbackRequestSchema, { ...callback, code: 'c'.repeat(2049) })
+    rejects(admin.ssoCallbackRequestSchema, { ...callback, code: '' })
+    rejects(admin.ssoCallbackRequestSchema, { ...callback, code: 'with space' })
+    rejects(admin.ssoCallbackRequestSchema, { ...callback, state: 'a'.repeat(42) })
+    rejects(admin.ssoCallbackRequestSchema, { ...callback, state: `${'a'.repeat(42)}=` })
   })
 
   it('accepts the session response', () => {

@@ -34,7 +34,16 @@ export {
   type CollectOptions,
   type CursorPager,
 } from './pagination.js'
-export { fetchMeta, fetchSession, login, logout, queryKeys, reauthenticate } from './auth.js'
+export {
+  fetchMeta,
+  fetchSession,
+  finishSingleSignOn,
+  login,
+  logout,
+  queryKeys,
+  reauthenticate,
+  startSingleSignOn,
+} from './auth.js'
 export { ApiClientContext, useApiClient } from './context.js'
 export {
   fetchStaticFile,

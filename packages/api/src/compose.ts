@@ -1,4 +1,4 @@
-import { openObjectStore, openStore } from './drivers/index.js'
+import { openIdentityIssuer, openObjectStore, openStore } from './drivers/index.js'
 import { describeConfig, loadConfig, loadWebManifest } from './kernel/config/index.js'
 import type { Config, EnvironmentVariables } from './kernel/config/index.js'
 import { HEALTH_PATH, createApplication } from './kernel/http/application.js'
@@ -9,6 +9,7 @@ import { systemClock } from './kernel/ports/clock.js'
 import type { Clock } from './kernel/ports/clock.js'
 import { TransientStoreError } from './kernel/ports/document-store.js'
 import type { DocumentStore } from './kernel/ports/document-store.js'
+import type { IdentityIssuer } from './kernel/ports/identity-issuer.js'
 import type { ObjectStore } from './kernel/ports/object-store.js'
 import { createLogger, describeError, standardOutputSink } from './kernel/ports/logger.js'
 import type { LogSink, Logger } from './kernel/ports/logger.js'
@@ -92,6 +93,7 @@ export interface ComposeOptions {
   readonly secretSource?: SecretSource
   readonly store?: DocumentStore
   readonly objectStore?: ObjectStore | null
+  readonly identityIssuer?: IdentityIssuer | null
   readonly modules?: (deps: ModuleDeps) => readonly ApiModule[]
   readonly authenticators?: (deps: ModuleDeps) => Authenticators
 }
@@ -167,7 +169,21 @@ export async function compose(options: ComposeOptions): Promise<Composition> {
   try {
     objectStore =
       options.objectStore === undefined ? await openObjectStore(config, { random }) : options.objectStore
-    const deps = createModuleDeps({ config, secrets, clock, random, logger, store, objectStore, webManifest })
+    const identityIssuer =
+      options.identityIssuer === undefined
+        ? openIdentityIssuer(config, secrets.oidcClientSecret, { clock })
+        : options.identityIssuer
+    const deps = createModuleDeps({
+      config,
+      secrets,
+      clock,
+      random,
+      logger,
+      store,
+      objectStore,
+      webManifest,
+      identityIssuer,
+    })
     const gate = createEnvironmentGate(deps)
     const verified = await gate.open().catch((error: unknown) => {
       logger.warn('environment_unverified', describeError(error))

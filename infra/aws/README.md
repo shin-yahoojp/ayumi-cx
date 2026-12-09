@@ -89,11 +89,12 @@ The certificate for `custom_domain` has to exist already, in `us-east-1`, and co
 
 ## Secrets and rotation
 
-`secret_versions` has the keys `token`, `identity`, `edge`, `admin_password` and `recovery_password`; each starts at 1. Raising a number writes that parameter again and changes the function's environment (`SECRETS_REVISION`), so that the instances restart and read the new value. The API reads its secrets only once, when an instance starts.
+`secret_versions` has the keys `token`, `identity`, `edge`, `admin_password`, `recovery_password` and `oidc_client_secret`; each starts at 1. Raising a number writes that parameter again and changes the function's environment (`SECRETS_REVISION`), so that the instances restart and read the new value. The API reads its secrets only once, when an instance starts.
 
 | Key | What a raise does |
 |---|---|
 | `admin_password`, `recovery_password` | Writes the hash supplied in `TF_VAR_admin_password_hash` or `TF_VAR_recovery_password_hash`. |
+| `oidc_client_secret` | Writes the client secret of single sign-on supplied in `TF_VAR_oidc_client_secret`. |
 | `token`, `identity` | Always writes a new generated single value over whatever the parameter holds, at once. Outstanding decision tokens and identity proofs stop verifying. Use it after a leak; it also ends a rotation started by hand (below). |
 | `edge` | Switches the edge to the next secret. Raise it by exactly one per `apply`. |
 
@@ -117,7 +118,7 @@ How the edge secret rotates without a gap: two slots exist. The API's parameter 
 
 ## Inputs
 
-All inputs have a `description` and, where the specification restricts values, a `validation`. Optional values are passed through `.tfvars`; the two hashes only through the environment (`TF_VAR_admin_password_hash`, `TF_VAR_recovery_password_hash`).
+All inputs have a `description` and, where the specification restricts values, a `validation`. Optional values are passed through `.tfvars`; the two hashes and the client secret of single sign-on only through the environment (`TF_VAR_admin_password_hash`, `TF_VAR_recovery_password_hash`, `TF_VAR_oidc_client_secret`).
 
 ### Common variables
 
@@ -155,9 +156,14 @@ All inputs have a `description` and, where the specification restricts values, a
 | `enable_waf` | `bool` | unset | Attach a web ACL with a rate-based rule to the edge. This is what limits a single client on AWS. Unset: on for the kind production, off otherwise. |
 | `client_keys` | `map(string)` | none (required) | Client keys per platform (web, ios, android), each ck_<platform>_<32 hex>. At least one. |
 | `labels` | `map(string)` | `{}` | Additional tags applied to every taggable resource. |
-| `secret_versions` | `map(number)` | `{ token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1 }` | Raising a number writes that secret again and restarts the API: token, identity, edge, admin_password, recovery_password. Raise the edge number by one at a time. |
+| `oidc_issuer` | `string` | empty | Issuer of single sign-on for the console (AYUMI_OIDC_ISSUER), an https URL exactly as the identity provider publishes it. Empty means no single sign-on. |
+| `oidc_client_id` | `string` | empty | Client id the identity provider issued for the console (AYUMI_OIDC_CLIENT_ID). Set exactly when oidc_issuer is set. |
+| `oidc_allowed_domains` | `list(string)` | `[]` | E-mail domains that may sign in through single sign-on (AYUMI_OIDC_ALLOWED_DOMAINS); empty allows every domain. Needs oidc_issuer. |
+| `password_sign_in` | `string` | `"on"` | Password sign-in for operators (AYUMI_PASSWORD_SIGN_IN). `off` keeps it only for the recovery owner and needs oidc_issuer. |
+| `secret_versions` | `map(number)` | `{ token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1, oidc_client_secret = 1 }` | Raising a number writes that secret again and restarts the API: token, identity, edge, admin_password, recovery_password, oidc_client_secret. Raise the edge number by one at a time. |
 | `admin_password_hash` | `string` | ephemeral and sensitive, unset | scrypt hash of the first owner's password. Supplied through TF_VAR_admin_password_hash; never stored in the state. |
 | `recovery_password_hash` | `string` | ephemeral and sensitive, unset | scrypt hash of the recovery owner's password. Supplied through TF_VAR_recovery_password_hash; never stored in the state. |
+| `oidc_client_secret` | `string` | ephemeral and sensitive, unset | Client secret of single sign-on, stored as the parameter `oidc-client-secret`. Supplied through TF_VAR_oidc_client_secret; never stored in the state. Set exactly when oidc_issuer is set. |
 
 ### Variables specific to AWS
 
@@ -172,7 +178,7 @@ All inputs have a `description` and, where the specification restricts values, a
 | `waf_requests_per_minute` | `number` | `240` | Requests allowed per client address per minute before the web ACL blocks it, 2 to 400000000; the rate-based rule uses five times the value over five minutes. Used only when the module creates the web ACL. |
 | `waf_policy_id` | `string` | empty | ARN of an existing web ACL of scope CLOUDFRONT to attach instead of creating one. The module never changes it. Not with `enable_waf = false`. |
 
-`secret_versions` default: `{ token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1 }`. An owner e-mail and its hash are required together: `admin_email` with `admin_password_hash`, `recovery_owner_email` with `recovery_password_hash`.
+`secret_versions` default: `{ token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1, oidc_client_secret = 1 }`. An owner e-mail and its hash are required together: `admin_email` with `admin_password_hash`, `recovery_owner_email` with `recovery_password_hash`; so are `oidc_issuer`, `oidc_client_id` and `oidc_client_secret`.
 
 ## Outputs
 

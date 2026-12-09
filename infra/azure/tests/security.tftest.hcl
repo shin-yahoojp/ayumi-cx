@@ -215,6 +215,16 @@ override_resource {
 }
 
 override_resource {
+  target          = azurerm_key_vault_secret.oidc_client_secret
+  override_during = plan
+  values = {
+    id                      = "https://acmedev0123abcd.vault.azure.net/secrets/oidc-client-secret/0123456789abcdef0123456789abcdef"
+    versionless_id          = "https://acmedev0123abcd.vault.azure.net/secrets/oidc-client-secret"
+    resource_versionless_id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/acme-dev-rg/providers/Microsoft.KeyVault/vaults/acmedev0123abcd/secrets/oidc-client-secret"
+  }
+}
+
+override_resource {
   target          = random_bytes.edge["1"]
   override_during = plan
   values = {
@@ -402,7 +412,7 @@ run "secrets_are_written_without_state" {
   }
 
   assert {
-    condition     = one([for env in azurerm_container_app.api.template[0].container[0].env : env.value if env.name == "SECRETS_REVISION"]) == "admin_password1.edge1.identity1.recovery_password1.token1"
+    condition     = one([for env in azurerm_container_app.api.template[0].container[0].env : env.value if env.name == "SECRETS_REVISION"]) == "admin_password1.edge1.identity1.oidc_client_secret1.recovery_password1.token1"
     error_message = "the revision marker names every secret version"
   }
 }
@@ -446,7 +456,7 @@ run "a_raised_secret_version_starts_a_new_revision" {
   }
 
   assert {
-    condition     = one([for env in azurerm_container_app.api.template[0].container[0].env : env.value if env.name == "SECRETS_REVISION"]) == "admin_password1.edge1.identity1.recovery_password1.token2"
+    condition     = one([for env in azurerm_container_app.api.template[0].container[0].env : env.value if env.name == "SECRETS_REVISION"]) == "admin_password1.edge1.identity1.oidc_client_secret1.recovery_password1.token2"
     error_message = "a raised version changes the revision template, which restarts the API"
   }
 
@@ -498,7 +508,7 @@ run "edge_secret_rotates_as_current_and_previous" {
   }
 
   assert {
-    condition     = one([for env in azurerm_container_app.api.template[0].container[0].env : env.value if env.name == "SECRETS_REVISION"]) == "admin_password1.edge2.identity1.recovery_password1.token1"
+    condition     = one([for env in azurerm_container_app.api.template[0].container[0].env : env.value if env.name == "SECRETS_REVISION"]) == "admin_password1.edge2.identity1.oidc_client_secret1.recovery_password1.token1"
     error_message = "the edge rotation restarts the API"
   }
 
@@ -855,5 +865,47 @@ run "uploaded_images_are_private_and_protected_like_the_database" {
       output.uploaded_image_store == "${azurerm_storage_account.uploads.name}/uploads"
     )
     error_message = "the API knows its image container and the total, and the output names them"
+  }
+}
+
+run "single_sign_on_reaches_the_api_with_its_secret_in_key_vault" {
+  command = plan
+
+  variables {
+    oidc_issuer          = "https://id.example.com/tenant"
+    oidc_client_id       = "ayumi-console"
+    oidc_allowed_domains = ["example.com"]
+    oidc_client_secret   = "client-secret-0123456789"
+    password_sign_in     = "off"
+    secret_versions      = { oidc_client_secret = 2 }
+  }
+
+  assert {
+    condition = (
+      local.api_plain_env["AYUMI_OIDC_ISSUER"] == "https://id.example.com/tenant" &&
+      local.api_plain_env["AYUMI_OIDC_CLIENT_ID"] == "ayumi-console" &&
+      local.api_plain_env["AYUMI_OIDC_ALLOWED_DOMAINS"] == "example.com" &&
+      local.api_plain_env["AYUMI_PASSWORD_SIGN_IN"] == "off"
+    )
+    error_message = "the settings of single sign-on reach the API"
+  }
+
+  assert {
+    condition = (
+      azurerm_key_vault_secret.oidc_client_secret[0].value_wo_version == 2 &&
+      local.api_secret_env["AYUMI_OIDC_CLIENT_SECRET"] == "oidc-client-secret" &&
+      contains([for secret in azurerm_container_app.api.secret : secret.name], "oidc-client-secret") &&
+      !contains(keys(local.api_plain_env), "AYUMI_OIDC_CLIENT_SECRET")
+    )
+    error_message = "the client secret is a write-only key vault secret read through a reference, never a plain value (SEC-44)"
+  }
+}
+
+run "without_single_sign_on_there_is_no_client_secret" {
+  command = plan
+
+  assert {
+    condition     = length(azurerm_key_vault_secret.oidc_client_secret) == 0 && !contains(keys(local.api_plain_env), "AYUMI_OIDC_ISSUER") && local.api_plain_env["AYUMI_PASSWORD_SIGN_IN"] == "on"
+    error_message = "no client secret and no issuer without single sign-on; password sign-in stays on"
   }
 }

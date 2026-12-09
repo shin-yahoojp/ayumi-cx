@@ -16,6 +16,7 @@ export interface DerivedKeys {
   readonly auditTarget: CryptoKey
   readonly handle: CryptoKey
   readonly meta: CryptoKey
+  readonly sso: CryptoKey
 }
 
 export type KeyPurpose =
@@ -29,6 +30,7 @@ export type KeyPurpose =
   | 'audit-target'
   | 'handle'
   | 'meta'
+  | 'sso'
   | 'token'
 
 export function isEnvironmentName(environment: unknown): environment is string {
@@ -53,8 +55,8 @@ export async function deriveKeys(masterSecret: string, environment: string): Pro
   const salt = requireEnvironmentName(environment)
   const hmac = async (purpose: KeyPurpose) => importHmacKey(await deriveKeyBytes(secret, salt, purpose))
   const aes = async (purpose: KeyPurpose) => importAesKey(await deriveKeyBytes(secret, salt, purpose))
-  const [user, property, assign, field, csrf, throttle, audit, auditTarget, handle, meta] = await Promise.all(
-    [
+  const [user, property, assign, field, csrf, throttle, audit, auditTarget, handle, meta, sso] =
+    await Promise.all([
       hmac('user'),
       hmac('property'),
       hmac('assign'),
@@ -65,9 +67,9 @@ export async function deriveKeys(masterSecret: string, environment: string): Pro
       hmac('audit-target'),
       aes('handle'),
       hmac('meta'),
-    ],
-  )
-  return { user, property, assign, field, csrf, throttle, audit, auditTarget, handle, meta }
+      hmac('sso'),
+    ])
+  return { user, property, assign, field, csrf, throttle, audit, auditTarget, handle, meta, sso }
 }
 
 export async function deriveTokenKey(tokenSecret: string, environment: string): Promise<CryptoKey> {

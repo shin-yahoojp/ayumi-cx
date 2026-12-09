@@ -37,10 +37,19 @@ export interface ReissueOptions {
   readonly exact?: boolean
 }
 
+export interface OpenOptions {
+  readonly recentlyAuthenticated?: boolean
+}
+
 export interface SessionService {
   readonly authenticator: SessionAuthenticator
   read(token: string | null, sessionId: string): Promise<CurrentSession | null>
-  open(stored: StoredOperator, state: SessionState, basisMs: number): Promise<IssuedSession>
+  open(
+    stored: StoredOperator,
+    state: SessionState,
+    basisMs: number,
+    options?: OpenOptions,
+  ): Promise<IssuedSession>
   reissue(current: CurrentSession, stored: StoredOperator, options: ReissueOptions): Promise<IssuedSession>
   reserveAttempt(current: CurrentSession): Promise<CurrentSession | null>
   live(operatorId: string): Promise<SessionIndexEntry[]>
@@ -179,7 +188,7 @@ export function createSessionService(
       return { tokenHash, record: found.value, version: found.version }
     },
 
-    async open(stored, state, basisMs): Promise<IssuedSession> {
+    async open(stored, state, basisMs, options = {}): Promise<IssuedSession> {
       const now = clock.now()
       const operatorId = stored.operator.id
       await makeRoom(operatorId, state)
@@ -192,7 +201,7 @@ export function createSessionService(
         tokenIssuedAt: issuedAfterCutoff(stored.credentials, basisMs),
         lastSeenAt: now,
         absoluteExpiresAt: now + (full ? ABSOLUTE_LIFETIME_MS : PENDING_SESSION_MS),
-        authenticatedAt: full ? now : null,
+        authenticatedAt: full && options.recentlyAuthenticated !== false ? now : null,
         failures: 0,
       }
       const { token, tokenHash } = await newToken()

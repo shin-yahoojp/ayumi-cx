@@ -81,6 +81,7 @@ describe('module dependencies', () => {
       store: test.store,
       objectStore: null,
       webManifest: null,
+      identityIssuer: null,
     }
     const deps = createModuleDeps(parts)
     expect(await deps.authenticators.session.authenticate('a'.repeat(43), { background: false })).toBeNull()

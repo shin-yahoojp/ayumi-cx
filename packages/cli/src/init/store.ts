@@ -25,6 +25,7 @@ import {
   checkClients,
   checkCloud,
   checkDomain,
+  checkDomainList,
   checkEmail,
   checkEnv,
   checkGcpProject,
@@ -33,6 +34,9 @@ import {
   checkKind,
   checkLinkSchemes,
   checkMfa,
+  checkOidcClientId,
+  checkOidcClientSecret,
+  checkOidcIssuer,
   checkOnOff,
   checkOrigins,
   checkPathPatterns,
@@ -90,6 +94,10 @@ const ANSWER_FIELDS = [
   'wafPolicyId',
   'publicUrl',
   'recoveryOwnerEmail',
+  'oidcIssuer',
+  'oidcClientId',
+  'oidcAllowedDomains',
+  'passwordSignIn',
 ] as const
 
 const TUNING_FIELDS = [
@@ -187,6 +195,16 @@ function readAnswers(source: Readonly<Record<string, unknown>>): Answers {
     wafPolicyId: nullable(source, 'wafPolicyId', (value) => checkWafPolicyId(value, cloud)),
     publicUrl,
     recoveryOwnerEmail: nullable(source, 'recoveryOwnerEmail', checkEmail),
+    oidcIssuer: nullable(source, 'oidcIssuer', (value) => checkOidcIssuer(value, cloud)),
+    oidcClientId: nullable(source, 'oidcClientId', checkOidcClientId),
+    oidcAllowedDomains: take(
+      'oidcAllowedDomains',
+      checkDomainList(textList(source, 'oidcAllowedDomains').join(',')),
+    ),
+    passwordSignIn:
+      source.passwordSignIn === undefined
+        ? 'on'
+        : take('passwordSignIn', checkOnOff(text(source, 'passwordSignIn'))),
   }
 }
 
@@ -368,6 +386,10 @@ export function readStoredSecrets(
   isHash: (value: string) => boolean,
 ): StoredSecrets {
   const adminName = local ? 'AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH' : 'TF_VAR_admin_password_hash'
+  const clientSecretName = local ? 'AYUMI_OIDC_CLIENT_SECRET' : 'TF_VAR_oidc_client_secret'
+  const clientSecretValue = values.get(clientSecretName)
+  const clientSecret =
+    clientSecretValue !== undefined && checkOidcClientSecret(clientSecretValue).ok ? clientSecretValue : null
   const recoveryName = local ? 'AYUMI_RECOVERY_PASSWORD_HASH' : 'TF_VAR_recovery_password_hash'
   const hash = (name: string): string | null => {
     const value = values.get(name)
@@ -378,6 +400,7 @@ export function readStoredSecrets(
   for (const name of [adminName, recoveryName]) {
     if (values.has(name) && hash(name) === null) invalid.push(name)
   }
+  if (clientSecretValue !== undefined && clientSecret === null) invalid.push(clientSecretName)
   if (local) {
     for (const [name, field] of Object.entries(LOCAL_SECRET_NAMES)) {
       const value = values.get(name)
@@ -390,6 +413,7 @@ export function readStoredSecrets(
     invalid,
     adminPasswordHash: hash(adminName),
     recoveryPasswordHash: hash(recoveryName),
+    oidcClientSecret: clientSecret,
     local: secrets,
     names: [...values.keys()],
   }

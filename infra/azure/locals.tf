@@ -35,7 +35,7 @@ locals {
   })
 
   secret_versions = {
-    for name in ["token", "identity", "edge", "admin_password", "recovery_password"] :
+    for name in ["token", "identity", "edge", "admin_password", "recovery_password", "oidc_client_secret"] :
     name => lookup(var.secret_versions, name, 1)
   }
 
@@ -45,6 +45,7 @@ locals {
   waf_enabled         = var.enable_edge && (var.waf_policy_id != "" || (var.enable_waf != null ? var.enable_waf : var.env_kind == "production"))
   waf_owned           = local.waf_enabled && var.waf_policy_id == ""
   has_recovery        = var.recovery_owner_email != ""
+  has_single_sign_on  = var.oidc_issuer != ""
   has_bootstrap_admin = var.admin_email != ""
   api_port            = 8787
   health_path         = "/v1/health"
@@ -94,6 +95,7 @@ locals {
     local.has_bootstrap_admin ? { "bootstrap-password" = azurerm_key_vault_secret.admin_password[0] } : {},
     local.edge_enabled ? { "edge-secret" = azurerm_key_vault_secret.edge[0] } : {},
     local.has_recovery ? { "recovery-password" = azurerm_key_vault_secret.recovery_password[0] } : {},
+    local.has_single_sign_on ? { "oidc-client-secret" = azurerm_key_vault_secret.oidc_client_secret[0] } : {},
   )
 
   api_secret_env = merge(
@@ -105,6 +107,7 @@ locals {
     local.has_bootstrap_admin ? { AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH = "bootstrap-password" } : {},
     local.edge_enabled ? { AYUMI_EDGE_SECRET = "edge-secret" } : {},
     local.has_recovery ? { AYUMI_RECOVERY_PASSWORD_HASH = "recovery-password" } : {},
+    local.has_single_sign_on ? { AYUMI_OIDC_CLIENT_SECRET = "oidc-client-secret" } : {},
   )
 
   list_env = {
@@ -145,10 +148,16 @@ locals {
       AYUMI_BLOB_ENDPOINT          = azurerm_storage_account.uploads.primary_blob_endpoint
       AYUMI_BLOB_CONTAINER         = azurerm_storage_container.uploads.name
       AYUMI_IMAGE_TOTAL_MB         = tostring(var.uploaded_image_total_mb)
+      AYUMI_PASSWORD_SIGN_IN       = var.password_sign_in
     },
     local.edge_enabled ? { AYUMI_CLIENT_ADDRESS_HEADER = local.address_header } : {},
     local.has_bootstrap_admin ? { AYUMI_BOOTSTRAP_ADMIN_EMAIL = var.admin_email } : {},
     local.has_recovery ? { AYUMI_RECOVERY_OWNER_EMAIL = var.recovery_owner_email } : {},
+    local.has_single_sign_on ? {
+      AYUMI_OIDC_ISSUER          = var.oidc_issuer
+      AYUMI_OIDC_CLIENT_ID       = var.oidc_client_id
+      AYUMI_OIDC_ALLOWED_DOMAINS = join(",", var.oidc_allowed_domains)
+    } : {},
     { for platform, key in var.client_keys : "AYUMI_CLIENT_KEY_${upper(platform)}" => key },
     { for name, values in local.list_env : name => join(",", values) },
   )

@@ -22,7 +22,7 @@ import { LOG_LEVELS } from '../ports/logger.js'
 import type { LogLevel } from '../ports/logger.js'
 import type { SecretName, SecretValues } from '../ports/secrets.js'
 
-export const API_VERSION = '0.1.2'
+export const API_VERSION = '0.1.3'
 export const DEFAULT_PORT = 8787
 export const DEFAULT_QUERY_ALLOWLIST: readonly string[] = [
   'utm_source',
@@ -61,6 +61,12 @@ export type ObjectStorageConfig =
 export type ObjectStorageKind = ObjectStorageConfig['kind']
 export type SecretsProvider = 'env' | 'aws-ssm'
 
+export interface OidcConfig {
+  readonly issuer: string
+  readonly clientId: string
+  readonly allowedDomains: readonly string[]
+}
+
 export interface Config {
   readonly env: string
   readonly envKind: EnvKind
@@ -86,6 +92,8 @@ export interface Config {
   readonly secretsPrefix: string | null
   readonly bootstrapAdminEmail: string | null
   readonly recoveryOwnerEmail: string | null
+  readonly oidc: OidcConfig | null
+  readonly passwordSignIn: boolean
   readonly mfa: 'required' | 'optional'
   readonly publishApproval: 'required' | 'off'
   readonly timezone: string
@@ -132,6 +140,7 @@ export const SECRET_VARIABLES: Readonly<Record<SecretName, string>> = Object.fre
   edge: 'AYUMI_EDGE_SECRET',
   bootstrapPasswordHash: 'AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH',
   recoveryPasswordHash: 'AYUMI_RECOVERY_PASSWORD_HASH',
+  oidcClientSecret: 'AYUMI_OIDC_CLIENT_SECRET',
 })
 
 export const CLIENT_KEY_VARIABLES: Readonly<Record<Platform, string>> = Object.freeze({
@@ -172,6 +181,10 @@ export const SETTING_VARIABLES = [
   'AYUMI_SECRETS_PREFIX',
   'AYUMI_BOOTSTRAP_ADMIN_EMAIL',
   'AYUMI_RECOVERY_OWNER_EMAIL',
+  'AYUMI_OIDC_ISSUER',
+  'AYUMI_OIDC_CLIENT_ID',
+  'AYUMI_OIDC_ALLOWED_DOMAINS',
+  'AYUMI_PASSWORD_SIGN_IN',
   'AYUMI_MFA',
   'AYUMI_PUBLISH_APPROVAL',
   'AYUMI_TIMEZONE',
@@ -210,6 +223,10 @@ const PARAMETER_PREFIX_PATTERN = /^(?:\/[A-Za-z0-9_.-]{1,64}){1,8}$/
 const QUERY_NAME_PATTERN = /^[\x21-\x2b\x2d-\x7e]{1,64}$/
 const PATH_PATTERN_PATTERN = /^[\x21-\x2b\x2d-\x7e]{1,512}$/
 const LINK_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]{1,31}$/
+const CLIENT_ID_PATTERN = /^[\x21-\x7e]{1,255}$/
+const DOMAIN_PATTERN =
+  /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/
+const MAX_ALLOWED_DOMAINS = 50
 const EXCLUDED_LINK_SCHEMES: readonly string[] = [
   'javascript',
   'data',
@@ -264,6 +281,15 @@ function isHttpsEndpoint(text: string): boolean {
   const bare =
     url.pathname === '/' && url.search === '' && url.hash === '' && !text.includes('?') && !text.includes('#')
   return url.protocol === 'https:' && url.username === '' && url.password === '' && bare
+}
+
+// SEC-27: the issuer is used as written, so a value that a URL parser would rewrite is refused.
+function isIssuer(text: string): boolean {
+  if (text.length > 255 || text.includes('?') || text.includes('#') || !URL.canParse(text)) return false
+  const url = new URL(text)
+  const scheme = url.protocol === 'https:' || url.protocol === 'http:'
+  const rewritten = url.href !== text && url.href !== `${text}/`
+  return scheme && url.username === '' && url.password === '' && !rewritten
 }
 
 function isCustomLinkScheme(scheme: string): boolean {
@@ -324,6 +350,10 @@ const settingSchemas = {
   AYUMI_SECRETS_PREFIX: z.string().regex(PARAMETER_PREFIX_PATTERN),
   AYUMI_BOOTSTRAP_ADMIN_EMAIL: emailSchema,
   AYUMI_RECOVERY_OWNER_EMAIL: emailSchema,
+  AYUMI_OIDC_ISSUER: z.string().refine(isIssuer),
+  AYUMI_OIDC_CLIENT_ID: z.string().regex(CLIENT_ID_PATTERN),
+  AYUMI_OIDC_ALLOWED_DOMAINS: listSchema(z.string().regex(DOMAIN_PATTERN), MAX_ALLOWED_DOMAINS),
+  AYUMI_PASSWORD_SIGN_IN: switchSchema,
   AYUMI_MFA: mfaModeSchema,
   AYUMI_PUBLISH_APPROVAL: approvalSettingSchema,
   AYUMI_TIMEZONE: ianaTimezoneSchema,
@@ -355,6 +385,7 @@ const LIST_SETTINGS: ReadonlySet<string> = new Set([
   'AYUMI_URL_PATH_REDACT',
   'AYUMI_ASSET_ORIGINS',
   'AYUMI_LINK_SCHEMES',
+  'AYUMI_OIDC_ALLOWED_DOMAINS',
 ])
 
 const environmentSecrets = new WeakMap<Config, SecretValues>()
@@ -465,6 +496,24 @@ function readObjectStorage(reader: Reader): ObjectStorageConfig | undefined {
   return { kind, endpoint, container }
 }
 
+function readOidc(reader: Reader): OidcConfig | null {
+  const issuer = reader.optional('AYUMI_OIDC_ISSUER')
+  const clientId = reader.optional('AYUMI_OIDC_CLIENT_ID')
+  const allowedDomains = reader.optional('AYUMI_OIDC_ALLOWED_DOMAINS') ?? []
+  const named = ['AYUMI_OIDC_ISSUER', 'AYUMI_OIDC_CLIENT_ID'].filter(
+    (variable) => reader.text(variable) !== undefined,
+  ).length
+  if (named === 1 || (named === 0 && allowedDomains.length > 0)) {
+    reader.report(
+      'AYUMI_OIDC_ISSUER',
+      'conflict',
+      'is set together with AYUMI_OIDC_CLIENT_ID, and both are needed for AYUMI_OIDC_ALLOWED_DOMAINS',
+    )
+  }
+  if (issuer === undefined || clientId === undefined) return null
+  return { issuer, clientId, allowedDomains }
+}
+
 function readSecrets(reader: Reader, provider: SecretsProvider): SecretValues {
   const values: Partial<Record<SecretName, string>> = {}
   for (const name of Object.keys(SECRET_VARIABLES) as SecretName[]) {
@@ -523,6 +572,8 @@ export function parseConfig(variables: EnvironmentVariables): ConfigResult {
     adminAllowedAddresses: reader.optional('AYUMI_ADMIN_ALLOWED_ADDRESSES') ?? [],
     bootstrapAdminEmail: reader.optional('AYUMI_BOOTSTRAP_ADMIN_EMAIL') ?? null,
     recoveryOwnerEmail: reader.optional('AYUMI_RECOVERY_OWNER_EMAIL') ?? null,
+    oidc: readOidc(reader),
+    passwordSignIn: reader.optional('AYUMI_PASSWORD_SIGN_IN') ?? true,
     mfa: reader.optional('AYUMI_MFA') ?? 'required',
     publishApproval: reader.optional('AYUMI_PUBLISH_APPROVAL') ?? 'required',
     timezone: reader.optional('AYUMI_TIMEZONE') ?? 'UTC',

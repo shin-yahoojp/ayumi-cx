@@ -57,7 +57,12 @@ Types and defaults are those of `variables.tf`; every variable has a validation 
 | `uploaded_image_total_mb` | number | 100 | Total size of the uploaded images in MiB, 0–1000; 0 turns upload off |
 | `client_keys` | map(string) | required | `ck_<platform>_<32 hex>` for `web`, `ios`, `android` |
 | `labels` | map(string) | empty | Extra tags |
-| `secret_versions` | map(number) | 1 each | `token`, `identity`, `edge`, `admin_password`, `recovery_password` |
+| `oidc_issuer` | string | empty | Issuer of single sign-on for the console (`AYUMI_OIDC_ISSUER`), an `https` URL exactly as the identity provider publishes it; empty means no single sign-on |
+| `oidc_client_id` | string | empty | Client id for the console (`AYUMI_OIDC_CLIENT_ID`); set exactly when `oidc_issuer` is set |
+| `oidc_allowed_domains` | list(string) | empty | E-mail domains that may sign in through single sign-on; empty allows every domain; needs `oidc_issuer` |
+| `password_sign_in` | string | `on` | `on` or `off` (`AYUMI_PASSWORD_SIGN_IN`); `off` keeps password sign-in only for the recovery owner and needs `oidc_issuer` |
+| `oidc_client_secret` | string, ephemeral, sensitive | empty | Client secret of single sign-on, stored as the key vault secret `oidc-client-secret`; set exactly when `oidc_issuer` is set; supply as `TF_VAR_oidc_client_secret` |
+| `secret_versions` | map(number) | 1 each | `token`, `identity`, `edge`, `admin_password`, `recovery_password`, `oidc_client_secret` |
 
 ## Outputs
 
@@ -95,8 +100,8 @@ The state is local (`backend "local" {}`). It holds the edge secret, so treat it
 * The master, token and identity secrets are generated as 32 random bytes in base64, as ephemeral values, and written to Key Vault with write-only arguments. They are not in the state. The master secret cannot be rotated.
 * The app's secrets are Key Vault references by URL without a version. Container Apps then uses the latest version of each secret, fetches a newer version within 30 minutes and restarts the active revision that reads it in an environment variable (Microsoft's documentation for Container Apps secrets). `az containerapp revision restart` applies a new version at once.
 * The container carries the variable `AZURE_CLIENT_ID` with the client id of the user-assigned identity (not a secret). The app has no system-assigned identity, and the Container Apps token endpoint uses the system-assigned identity when the request names none; `DefaultAzureCredential` in the API names the user-assigned one only when `AZURE_CLIENT_ID` is set. Without it every Cosmos DB call would fail to authenticate.
-* The container carries the variable `SECRETS_REVISION` (for example `admin_password1.edge1.identity1.recovery_password1.token1`), built from `secret_versions`. It is not a secret and the API ignores it; it exists so that raising a number changes the revision template and the apply starts a new revision that reads the rewritten secret.
-* `secret_versions`: raising `token`, `identity`, `admin_password` or `recovery_password` writes that secret again and starts a new revision of the app. Raising `token` or `identity` writes a newly generated value and invalidates outstanding decision tokens and identity proofs at once; that is the rotation after a leak.
+* The container carries the variable `SECRETS_REVISION` (for example `admin_password1.edge1.identity1.oidc_client_secret1.recovery_password1.token1`), built from `secret_versions`. It is not a secret and the API ignores it; it exists so that raising a number changes the revision template and the apply starts a new revision that reads the rewritten secret.
+* `secret_versions`: raising `token`, `identity`, `admin_password`, `recovery_password` or `oidc_client_secret` writes that secret again and starts a new revision of the app. Raising `token` or `identity` writes a newly generated value and invalidates outstanding decision tokens and identity proofs at once; that is the rotation after a leak.
 * Planned rotation of `token-secret` or `identity-secret` without a gap (SPEC §16.7: the first value signs, every listed value is accepted) takes three steps. After each step wait until the app has restarted with the new version: 30 minutes, or at once with `az containerapp revision restart --name <app> --resource-group <project>-<env>-rg --revision <active revision>`.
   1. `az keyvault secret set --vault-name <vault> --name <secret> --value "<old>,<new>"`: every replica accepts the new value while signing with the old one.
   2. `--value "<new>,<old>"`: the new value signs; values signed before are still accepted. For `identity-secret` the application backend reads the same secret (`identity_secret_ref`, without a version) and must sign with its first value.

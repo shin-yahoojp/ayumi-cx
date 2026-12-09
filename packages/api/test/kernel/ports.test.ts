@@ -288,6 +288,7 @@ describe('secrets', () => {
       'handle',
       'meta',
       'property',
+      'sso',
       'throttle',
       'user',
     ])

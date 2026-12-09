@@ -989,3 +989,80 @@ run "rejects_a_fractional_uploaded_image_total" {
 
   expect_failures = [var.uploaded_image_total_mb]
 }
+
+run "rejects_an_issuer_that_is_not_https" {
+  command = plan
+
+  variables {
+    oidc_issuer        = "http://id.example.com"
+    oidc_client_id     = "ayumi"
+    oidc_client_secret = "client-secret"
+  }
+
+  expect_failures = [var.oidc_issuer]
+}
+
+run "rejects_an_issuer_with_a_query" {
+  command = plan
+
+  variables {
+    oidc_issuer        = "https://id.example.com/?tenant=1"
+    oidc_client_id     = "ayumi"
+    oidc_client_secret = "client-secret"
+  }
+
+  expect_failures = [var.oidc_issuer]
+}
+
+run "an_issuer_requires_a_client_id_and_a_client_secret" {
+  command = plan
+
+  variables {
+    oidc_issuer = "https://id.example.com"
+  }
+
+  expect_failures = [var.oidc_client_id, var.oidc_client_secret]
+}
+
+run "a_client_secret_requires_an_issuer" {
+  command = plan
+
+  variables {
+    oidc_client_secret = "client-secret"
+  }
+
+  expect_failures = [var.oidc_client_secret]
+}
+
+run "allowed_domains_require_single_sign_on" {
+  command = plan
+
+  variables {
+    oidc_allowed_domains = ["example.com"]
+  }
+
+  expect_failures = [var.oidc_allowed_domains]
+}
+
+run "rejects_an_upper_case_allowed_domain" {
+  command = plan
+
+  variables {
+    oidc_issuer          = "https://id.example.com"
+    oidc_client_id       = "ayumi"
+    oidc_client_secret   = "client-secret"
+    oidc_allowed_domains = ["Example.com"]
+  }
+
+  expect_failures = [var.oidc_allowed_domains]
+}
+
+run "password_sign_in_off_requires_single_sign_on" {
+  command = plan
+
+  variables {
+    password_sign_in = "off"
+  }
+
+  expect_failures = [var.password_sign_in]
+}

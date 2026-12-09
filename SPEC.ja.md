@@ -41,7 +41,7 @@ Ayumi は、サービスを使う人々に対して同じ姿勢をとる。訪�
 
 | ID | 原則 |
 |---|---|
-| P1 | **外部送信ゼロ。** どのコンポーネントも、訪問者や運用者のデータを運用者のクラウドアカウントの外のホストへ送らない。分析用のビーコンも、外部のフォントも、更新確認もない。 |
+| P1 | **外部送信ゼロ。** どのコンポーネントも、訪問者や運用者のデータを運用者のクラウドアカウントの外のホストへ送らない。分析用のビーコンも、外部のフォントも、更新確認もない。唯一の例外は運用者が選ぶもので、シングルサインオンを設定したときは、API が運用者の指定した 1 つの ID プロバイダーとだけ通信し、それ以外とは通信しない(`SEC-27`)。 |
 | P2 | **最初からプライバシー重視。** 集めるのは最小限にし、識別子は仮名化し、IP アドレスや加工前のユーザーエージェント文字列は決して保存せず、オプトアウト(計測を断る意思表示)の信号に従う。 |
 | P3 | **最初から安全。** いちばん安全な設定が既定の設定である。安全性を下げるには明示的な設定が要る。 |
 | P4 | **使った分だけ払う。** 常時動く計算資源はなく、運用者が決めた上限なしに増え続ける保存状態もない。固定費がかかる数少ない任意のコンポーネントはクラウドごとに名前を挙げてあり(§19)、無効にできる。 |
@@ -59,7 +59,8 @@ Ayumi は、サービスを使う人々に対して同じ姿勢をとる。訪�
 - 上限のないパターン照合: どのルールにも正規表現は使えない。代わりにグロブ照合(* などのワイルドカードによる照合)を用意する(P3)。
 - 1 つのサイトまたはアプリを超えた本人の識別: フィンガープリント(端末の特徴から個人を割り出すこと)も、サイトをまたぐ識別子もない(P2)。
 - 人の承認なしに訪問者に見えるものを自動で変えること。たとえば自己調整型のトラフィック配分(P7)。
-- リンク先の中のテンプレート変数、運用者が独自に作るロール、外部の ID プロバイダー、顧客が管理する暗号鍵、マスターシークレットのローテーション(定期的な入れ替え)。
+- リンク先の中のテンプレート変数、運用者が独自に作るロール、顧客が管理する暗号鍵、マスターシークレットのローテーション(定期的な入れ替え)。
+- 運用者のサインインで、環境ごとに 1 つの OpenID Connect の発行者(issuer)を超える外部の ID プロバイダー(`SEC-27`): SAML なし、2 つ目の発行者なし、プロバイダーによるアカウントの作成なし、訪問者の ID なし。
 
 ---
 
@@ -103,7 +104,8 @@ Ayumi は、サービスを使う人々に対して同じ姿勢をとる。訪�
 |---|---|---|
 | 訪問者の端末 | 信頼しない。送られてくるものはすべて検証し、データとして扱う。 | 公開の *クライアントキー*(環境とプラットフォームを識別する。秘密ではない)。 |
 | アプリケーションのバックエンド | 運用者の自動処理として、ある程度信頼する。 | 明示的なスコープを持つ秘密の *API キー*。本人証明に署名するための *本人証明用シークレット*。 |
-| 運用者(人) | ロールごとに認証・認可され、操作は監査される。運用者が書いたメッセージの内容もサニタイズする。 | パスワード + 二要素認証、サーバー側のセッション。 |
+| 運用者(人) | ロールごとに認証・認可され、操作は監査される。運用者が書いたメッセージの内容もサニタイズする。 | パスワード、または環境の OpenID Connect の発行者によるシングルサインオン(`SEC-27`)+ 二要素認証、サーバー側のセッション。 |
+| ID プロバイダー(任意) | 1 つの署名付き ID トークンの中の、確認済みのメールアドレスについてだけ信頼する。アカウントの作成・ロール・二要素認証については決して信頼しない。 | プロバイダーが発行した、環境のクライアント ID とクライアントシークレット。 |
 | クラウドアカウント | 信頼の基盤(信頼して計算を任せる部分)。 | 最小権限の IAM ロール。 |
 
 ### 2.4 用語
@@ -1355,8 +1357,8 @@ type ServerEvent = { id: string; timestamp: string } & (
 
 | 状態 | いつ | 届くエンドポイント |
 |---|---|---|
-| `pending_enrollment` | パスワードでサインインし、二要素認証が必要だが未登録 | `GET /auth/session`、`POST /auth/mfa/enroll`、`POST /auth/mfa/confirm`、`POST /auth/logout` |
-| `pending_mfa` | パスワードでサインインし、二要素認証は登録済み | `GET /auth/session`、`POST /auth/mfa/verify`、`POST /auth/logout` |
+| `pending_enrollment` | パスワードまたはシングルサインオンでサインインし、二要素認証が必要だが未登録 | `GET /auth/session`、`POST /auth/mfa/enroll`、`POST /auth/mfa/confirm`、`POST /auth/logout` |
+| `pending_mfa` | パスワードまたはシングルサインオンでサインインし、二要素認証は登録済み | `GET /auth/session`、`POST /auth/mfa/verify`、`POST /auth/logout` |
 | `full` | 完全にサインイン済み | 運用者の権限が許すすべて |
 
 **メタ情報と認証**
@@ -1364,7 +1366,9 @@ type ServerEvent = { id: string; timestamp: string } & (
 | メソッド | パス | 権限 | リクエスト → 応答 |
 |---|---|---|---|
 | `GET` | `/meta` | public | → `MetaResponse` |
-| `POST` | `/auth/login` | public | `{ email, password }` → `{ state: SessionState }` とセッションの cookie |
+| `POST` | `/auth/login` | public | `{ email, password }` → `{ state: SessionState }` とセッションの cookie。パスワードでのサインインがオフの間は、復旧するオーナーだけが通れる(`SEC-28`) |
+| `POST` | `/auth/sso/start` | public | → `{ authorizationUrl: string }` と流れの cookie(`SEC-27`)。シングルサインオンを設定していない間は `404 not_found`、発行者を読めない間は `503 unavailable` |
+| `POST` | `/auth/sso/callback` | public | `{ code, state }` → `{ state: SessionState }` とセッションの cookie(`SEC-27`)。断るときはどれも `401 unauthenticated`、シングルサインオンを設定していない間は `404 not_found`、発行者を読めない間は `503 unavailable` |
 | `GET` | `/auth/session` | どの状態でも | → `SessionResponse` |
 | `POST` | `/auth/mfa/verify` | `pending_mfa` | `{ code }`(TOTP またはリカバリーコード) → `{ state: "full" }` |
 | `POST` | `/auth/mfa/enroll` | `pending_enrollment`、または any (reauth) | → `{ secret: string; otpauthUri: string }`。候補のシークレットを保存する |
@@ -1385,7 +1389,10 @@ type EnvKind = 'production' | 'staging' | 'test' | 'development'
 interface MetaResponse {
   environment: string; kind: EnvKind; version: string; timezone: string
   mfa: 'required' | 'optional'; approval: 'required' | 'off'
+  singleSignOn: 'on' | 'off'                      // AYUMI_OIDC_ISSUER が設定されている間は 'on'(SEC-27)
+  passwordSignIn: 'on' | 'off'                    // AYUMI_PASSWORD_SIGN_IN(SEC-28)
 }
+interface SsoCallbackRequest { code: string; state: string }   // code: 1〜2048 文字の表示可能な ASCII。state: 43 文字の base64url
 interface SessionResponse {
   state: SessionState
   csrfToken: string
@@ -1672,7 +1679,7 @@ API と同じオリジンの `/admin/` の下で配信するシングルペー�
 | 領域 | 要件 |
 |---|---|
 | **外枠** | 上の帯(`banner` の領域)は、サインインを含むすべての画面に **環境のバッジ** を表示する: `/meta` から得た環境の名前とその種別を、テキストで書き、種別で色を付ける(`production` 赤、`staging` 琥珀色、`test` 紫、`development` 青)。ナビゲーションは、運用者が開ける領域だけを表示する。言語、テーマ、ナビゲーションの折りたたみ、サインアウトはアカウントメニューにあり、コンソールは探して実行するダイアログも備える(§13.1)。二人承認が `solo` か `off` の間、本人確認が `unverified` の間、二要素認証が `optional` の間は、常時の通知を表示する。通知は常に文として見え、置き場所と形は §13.1 に従う。操作のないセッションは通知を出してサインアウトする: セッションの `expiresAt` を過ぎたら、コンソールはバックグラウンドのリクエストで `GET /auth/session` を確かめ、`401` ならサインアウトする。タイマーで行うリクエストは `X-Ayumi-Background: 1` を持つ(`SEC-04`)。API が `403 address_not_allowed` で答えたとき(`SEC-26`)、コンソールはサインインやページの代わりに、今のネットワークからは使えないこと、許可するアドレスは環境の設定の一部であることを伝える。 |
-| **サインイン** | メールアドレスとパスワード。二要素認証の段階。強制の登録(コンソール自身のエンコーダーで描いた QR コードと、手で入力するためのシークレットを示し、その後リカバリーコードを一度だけ表示する)。招待やリセットのリンクの使用。サインインのボタンはいつでも押せる(§13.1)。リセットや招待の後の最初のサインインでは、資格情報を発行した人を表示する。 |
+| **サインイン** | メールアドレスとパスワード。`singleSignOn` が `on` の間は、会社のアカウントでサインインするボタン(§13.1)。二要素認証の段階。強制の登録(コンソール自身のエンコーダーで描いた QR コードと、手で入力するためのシークレットを示し、その後リカバリーコードを一度だけ表示する)。招待やリセットのリンクの使用。サインインのボタンはいつでも押せる(§13.1)。リセットや招待の後の最初のサインインでは、資格情報を発行した人を表示する。 |
 | **ダッシュボード** | 日付の範囲(集計のタイムゾーンと合わせて言葉で書く)と、前の期間との比較(任意)。日ごとのイベント、セッション、新しいプロフィールを、測るものを切り替える 1 つのグラフで示し、アクティブなプロフィールは新しいプロフィールと並べて示す。よく使われるカスタムイベント。公開中のお知らせの要約(露出、クリック率、コンバージョン率、ホールドアウトとの差。§13.1)。始め方のチェックリスト(クライアントを導入する → 最初のイベントが届く → お知らせを作る → 公開する)を、最初のお知らせを公開するまで、`settings:read` を持つ運用者に表示し、選んだ範囲にイベントが 1 件もない間は画面の主役にする。これは `GET /installation` から組み立てる: どれかのプラットフォームに最後に受け付けた、または拒否したリクエストがあればクライアントは導入済み、どれかのプラットフォームに最後に受け付けたリクエストがあれば最初のイベントは到着済み、`GET /campaigns` が 1 つ返すか `firstCampaignPublished` が真ならお知らせは作成済み、`firstCampaignPublished` が真なら最後の段階は完了とする。 |
 | **お知らせ** | 状態のタブと名前の絞り込みがあり、行ごとの数字と、1 件の要約を出す横のパネルを備えた一覧(§13.1)。編集画面の区分: 基本(名前、説明、優先度、共存)、対象(プラットフォーム、対象の種類、端末の種類、セグメント、その場で書くルールの編集、ページ / 画面のルール)、トリガーと頻度、スケジュール、バリアント(結果のホールドアウトの割合を常に示す配分の操作。バリアントごとの HTML と CSS の編集画面と **ライブプレビュー**、レイアウトのオプション、アクセシブルな名前、テンプレート、アップロードした画像の挿入)、ゴール。操作は §7.9 に従う: 運用者の権限が許さない操作は表示しない。お知らせの状態や承認の決まりで止められている操作は、説明を付けて無効にする。サニタイズの結果と警告は、その場に表示する。レビュー中のお知らせは読み取り専用で、公開スナップショットと違う区分すべてに印を付ける。公開の前に、公開で何が起きるかを示し、公開できたあとは公開中であることを伝える(§13.1)。ダイアログ: コードを入力してプレビュー用の端末をペアリングする。ある訪問者がお知らせを受け取る、または受け取らない理由を説明する。バンドルをインポート・エクスポートする(インポートは、何かを作る前に試行の結果を表示する)。 |
 | **ライブプレビュー** | Core の `renderPreviewDocument` — クライアントが使うのと同じサニタイザー、フレーム、レイアウトの決まり — を、スクリプトを実行しない `<iframe sandbox>` の中に、デスクトップとモバイルの幅で、テンプレート変数に見本の値を入れて描画する。環境自身のオリジンの画像は、アップロードした画像を含めて表示される。 |
@@ -1744,6 +1751,8 @@ API と同じオリジンの `/admin/` の下で配信するシングルペー�
 **日本語の表示での決まった値。** 日本語で表示しているとき、決まった一覧から来る値は、内部の名前ではなく日本語の名前で書く: *ライブイベント*(行、パネル、種類の絞り込み)とお知らせの目標の要約でのイベントの種類、*ライブイベント*のパネルでの表示しないグループ(ホールドアウト)、閉じた理由、表示のエラー、*設定*での最後に拒否した要求の理由(§11.5)、*ライブイベント*と*プロフィール*でのプラットフォーム、*ライブイベント*のパネルでの実験リビジョン(「n 回目」の形)。*ライブイベント*では種類の内部の名前を小さな等幅の文字で添え(種類の絞り込みでは括弧で)、*設定*では理由のコードを括弧で添えて、ほかの場所でも探せるようにする。一覧に無い値は、届いたまま書く。英語では内部の名前をそのまま書く。監査ログの操作(§16、`SEC-70`)は API が書く決まった一覧から来るので、コンソールはそれぞれに日本語の名前を持つ。表、パネル、詳細では日本語の名前のあとに内部の名前を小さな等幅の文字で添え、コンソールの一覧に無い操作は届いたまま書き、操作の絞り込みは内部の名前で受け付ける。
 
 **サインイン。** サインインのボタンは、最初から押せる。必須の欄が空のまま押すと、何も送らず、その欄の下に誤りを書き、最初のその欄へフォーカスを移す。欄とボタンの名前、二要素認証の流れは §13 のとおりである。
+
+**シングルサインオン。** `MetaResponse.singleSignOn` が `on` の間、サインインの画面は「会社のアカウントでログイン」(英語では *Sign in with your company account*)と書いたボタンを出し、その横に、ブラウザーが会社のサインインのページへ移り、終わったらここへ戻ることを書く。押すと `POST /auth/sso/start` を呼び、返された `authorizationUrl` へブラウザーを移す。クエリ文字列に `code` と `state`(または `error`)を持ってコンソールが読み込まれたときは、まずアドレスをクエリのない `/admin/` に置き換えて、コードが履歴に残らないようにし、それから `POST /auth/sso/callback` を送り、返された状態でパスワードのサインインと同じように続ける。断られたときは普通の言葉で説明する: クエリに `error` があれば、会社のサインインが取り消されたか終わらなかったこと。理由を言わない `401` では、サインインが終わらなかったか、このメールアドレスにこの環境で使える運用者のアカウントがないことと、それは管理者が確かめられること。`503` では、会社のサインインのサービスにつながらなかったこと。`passwordSignIn` が `off` の間は、メールアドレスとパスワードの欄を、復旧するオーナー(`SEC-08`)のためのものだと書いたボタンの後ろに隠し、この環境ではパスワードでのサインインを止めていることを画面に書く。
 
 ---
 
@@ -2159,7 +2168,7 @@ interface ObjectStore {
 | 脅威 | 主な対策 |
 |---|---|
 | 悪意のある、または誤ったメッセージの内容が、スクリプトを実行する、箱の外に出る、ホストのアプリケーションになりすます | `SEC-10`–`SEC-19`、`SEC-22` |
-| 運用者のアカウントの乗っ取り | `SEC-01`–`SEC-09`、`SEC-22`、`SEC-25`、`SEC-26`、`SEC-70` |
+| 運用者のアカウントの乗っ取り | `SEC-01`–`SEC-09`、`SEC-22`、`SEC-25`–`SEC-28`、`SEC-70` |
 | 訪問者が他の人のプロフィールを読む、または変える | `SEC-33`、§5.4、§5.5 |
 | 公開のエンドポイントへの偽造・使い回し・濫用の通信。攻撃者が引き起こす費用 | `SEC-30`–`SEC-38` |
 | 管理コンソールに対するクロスサイトリクエストフォージェリやクロスサイトスクリプティング | `SEC-05`、`SEC-19`、`SEC-56` |
@@ -2185,14 +2194,21 @@ interface ObjectStore {
 
   **信頼済み端末の cookie**(`__Host-ayumi_device`: 256 ビットのランダムな値、90 日、`Secure; HttpOnly; SameSite=Strict; Path=/`)は、サインインを最後まで終えた後と、`POST /auth/token/redeem` が成功したときに発行し、運用者にハッシュで保存する(多くても 10 個で、いちばん古いものを捨てる)。cookie が効くのは、そのハッシュが、リクエストが名乗る運用者に 90 日未満前に保存されたものである場合だけである。それ以外の値はないものとして扱う。知らないメールアドレスについては、cookie を保存した運用者と同じようにアカウント全体の制限を適用するので、2 つを見分けることはできない。リセットの使用とオーナーの復旧は、先にその運用者の保存した cookie を消す。cookie はそれ自体では何も与えない。持っている人を 2 つのアカウント全体の制限から外すだけである。これは、アカウントに間違ったパスワードを大量に送る攻撃者が、その持ち主を締め出せないようにするためである。同じ理由で、cookie が一度も保存されたことのない運用者(たとえば初期設定の後の最初のサインイン)にはアカウント全体の制限を適用しない。一度でも保存されたことのある運用者は、保存した cookie がすべて 90 日より古いか消されていても、制限の下にとどまる。アドレスごとの制限は常に適用する。
 
-  保存にアクセスする前に、`/auth/login`、`/auth/token/inspect`、`/auth/token/redeem` へのリクエストは、クライアントのアドレスごとのメモリ上の制限(瞬間 10、6 秒に 1 回)を通る。`redeem` はパスワードをハッシュにする前にトークンを調べ、ハッシュの計算は `SEC-01` の待ち行列を共有する。
+  保存にアクセスする前に、`/auth/login`、`/auth/sso/start`、`/auth/sso/callback`、`/auth/token/inspect`、`/auth/token/redeem` へのリクエストは、クライアントのアドレスごとのメモリ上の制限(瞬間 10、6 秒に 1 回)を通る。`redeem` はパスワードをハッシュにする前にトークンを調べ、ハッシュの計算は `SEC-01` の待ち行列を共有する。
 - `SEC-03` **二要素認証。** RFC 6238 の TOTP(SHA-1、6 桁、30 秒の刻み、前後 1 刻みの余裕)。1 つの時間の刻みは、運用者ごとに 1 回だけ受け付ける。160 ビットのシークレットは、`K_field` の下で、ランダムな 96 ビットのナンスと、関連データとしての運用者 ID を使って AES-256-GCM で暗号化して保存する。1 回限りの 16 文字のリカバリーコード 10 個(ランダムな 80 ビット、大文字の RFC 4648 base32、4 文字ずつ 4 組を `-` でつないで表示)を一度だけ表示し、16 文字の SHA-256 のハッシュとして保存する。入力は大文字でも小文字でも受け付け、空白とハイフンは無視する。置き換えのシークレットは、確認されるまで候補である(§12.4)。`otpauth` の URI は発行者を `Ayumi <environment name>` とする。
 - `SEC-04` **セッション。** セッションのトークンは 256 ビットのランダムな値で、保存するのはその SHA-256 だけである。cookie は `__Host-ayumi_session` で、`Secure; HttpOnly; SameSite=Strict; Path=/` を持つ。セッションは §12.4 の状態のどれかにある。保留のセッションの寿命は多くても 10 分である。`full` のセッションは、操作がないと 30 分で終わる(記録は多くても 60 秒に 1 回なので、セッションが最大 60 秒早く終わることがある)。また、パスワードの段階から数えて 12 時間の絶対的な寿命を持つ。状態が運用者の現在の登録と食い違うセッション — `AYUMI_MFA=required` の間の、二要素認証のない運用者の `full` のセッションを含む — は認証されない。`X-Ayumi-Background: 1` を持つリクエストは認証されるが、無操作の時間を延ばさない。状態が変わるたびと再認証のたびに新しいトークンを発行する。セッション ID(`ses_…`)は変わらない。運用者は多くても 10 個の `full` のセッション(いちばん古いものを取り消す)と、多くても 3 個の保留のセッション(いちばん古い保留のものを取り消す)を持つ。保留のセッションが `full` のセッションを押し出すことはない。サインアウトはセッションを取り消す。ロールや状態の変更と、資格情報のリセットの使用は、運用者に `sessionsValidAfter` を設定する。これは、トークンがその時刻以前に発行されたすべてのセッションを無効にする。新しい区切りは前の区切りより少なくとも 1 ms 後で、トークンの発行時刻は、検証に使った運用者のドキュメントを読んだ時刻である。そのため、古いパスワードを確かめたサインインが、その間に行われた変更より長く生き残ることはない。運用者自身が行ったパスワードや二要素認証の変更もこれを設定し、同じ応答の中で、操作しているセッションのトークンを発行し直す。そのため、終わるのは他のセッションだけである(§12.4)。公開の URL がループバックの場合、cookie の名前は `ayumi_session` と `ayumi_device` で、`Secure` を付けない。
 - `SEC-05` **リクエストの偽造。** メソッドが `GET` でも `HEAD` でもない管理のリクエスト — サインインとトークンの使用を含む — はすべて、`Content-Type: application/json`、公開のオリジンに等しい `Origin`、そしてブラウザが送る場合は `Sec-Fetch-Site: same-origin` を持たなければならない(**MUST**)。cookie で認証する場合は、さらに、セッションの CSRF トークンに等しい `X-Ayumi-Csrf` を持たなければならない(**MUST**)(`base64url(HMAC-SHA-256(K_csrf, sessionId))` で、`ses_…` の ID を使う。これはセッションのトークンを発行し直しても変わらない。一定時間で比較する)。違反は `403 csrf_failed` である。管理 API は CORS のヘッダーを送らない。
-- `SEC-06` **直近の認証。** *reauth* の印の付いたエンドポイントは、パスワード — 登録していれば二要素認証も — が、サーバーの時計でリクエストより 10 分(600,000 ms)未満前に、このセッションで確認されていることを必要とし、そうでなければ `403 reauth_required` である。サーバーの時計より後の認証時刻は数えない。サインインを最後まで終えたことも数える。
+- `SEC-06` **直近の認証。** *reauth* の印の付いたエンドポイントは、パスワード — 登録していれば二要素認証も — が、サーバーの時計でリクエストより 10 分(600,000 ms)未満前に、このセッションで確認されていることを必要とし、そうでなければ `403 reauth_required` である。サーバーの時計より後の認証時刻は数えない。パスワードでのサインインを最後まで終えたことも数える。シングルサインオン(`SEC-27`)によるサインインは、二要素認証で終えたときだけ数える。二要素認証なしにシングルサインオンで `full` になったセッションは、`POST /auth/reauth` が成功するまで、直近に認証したことにならない。
 - `SEC-07` 招待とリセットのための **資格情報のトークン** は、43 文字の base64url で書いた 256 ビットのランダムな値で、デコードした 32 バイトの SHA-256 として保存し、1 回限りで、72 時間有効である。同じ運用者に新しいものを発行すると、前のものは無効になる。運ぶのは URL のフラグメントとリクエストボディの中だけである。**招待** を使うと、パスワードを設定し、状態を `invited` から `active` に変える。**リセット** を使うと、パスワードを置き換え、二要素認証とそのリカバリーコードと保存した信頼済み端末の cookie を取り除き、`sessionsValidAfter` を設定する。二要素認証が必須なら、次のサインインは `pending_enrollment` になる。したがって、リセットはアカウントを乗っ取る手段になりうる。そのため §10.2 は誰が発行できるかを制限し、コンソールは次のサインインで発行した人を表示する。`credentialsIssuedBy` と `credentialsIssuedAt` は、使用のときにトークンの発行者と時刻から書き、オーナーの復旧で消す。運用者自身によるパスワードや二要素認証の変更は、これらに決して触れない。
 - `SEC-08` **最初のオーナーと復旧。** 環境の目印が初期設定済みを示していない間、API は `AYUMI_BOOTSTRAP_ADMIN_EMAIL` と `AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH` から 1 人のオーナーを作り、初期設定を済みにする。その後これらの変数は無視する。`AYUMI_RECOVERY_OWNER_EMAIL` と `AYUMI_RECOVERY_PASSWORD_HASH` が設定されていて、その組がまだ適用されていなければ、API はそのアドレスをそのパスワードの有効なオーナーにし、その二要素認証を取り除き、そのセッションを取り消し、その組を適用済みとして記録し、監査ログの項目を書く。したがって復旧には、クラウドアカウントへのデプロイの権限が必要で、跡が残る。どちらも開始のときに適用する。そのときデータベースに届かなければ、そのインスタンスの最初のサインインと最初のセッションの認証の前に適用する。環境の目印がインスタンスの設定と一致しない間は、何も適用しない。
 - `SEC-09` **API キー** は `Authorization` ヘッダーでだけ受け付け、SHA-256 のダイジェストを一定時間で比べて検証し、必ず期限を持ち、決してログに書かない。
+- `SEC-27` **シングルサインオン。** `AYUMI_OIDC_ISSUER` が設定されている間、運用者はその 1 つの OpenID Connect の発行者を通してもサインインできる。認可コードフロー、PKCE(`S256`)、`state` と `nonce` を使い、リダイレクト URI `<AYUMI_PUBLIC_URL>/admin/` を登録したコンフィデンシャルクライアント(クライアントシークレットを持つクライアント)として動く。ほかのプロトコルにも、2 つ目の発行者にも対応しない。
+  - **発行者と外向きのリクエスト**(`PRIV-01`)。発行者は文字列としてそのまま比べる。API がリクエストを送る先は 3 つだけである: ディスカバリー文書 `<issuer>/.well-known/openid-configuration`(接尾辞を付ける前に、発行者の最後の `/` を取り除く)と、この文書が示す `token_endpoint` と `jwks_uri`。どのリクエストも `https:`(§18.2 のローカルの緩和の下では、ループバックのホストへの `http:` も)を使い、リダイレクトをたどらず、cookie を送らず、5 秒で打ち切り、答えが JSON のメディアタイプ(`application/json` または `application/<name>+json`)の `200` でないとき、または読む途中で 64 KiB を超えたときは拒否する。ディスカバリー文書は、設定した発行者そのものを示し、`authorization_endpoint`、`token_endpoint`、`jwks_uri` を、ユーザー情報もフラグメントもなく、上のスキームの規則に合う絶対 URL で示し、`response_types_supported` があれば `code` を、`code_challenge_methods_supported` があれば `S256` を含み、`token_endpoint_auth_methods_supported` で `client_secret_basic`(一覧がないときはこれを使う)か、そうでなければ `client_secret_post` を許していなければならない(**MUST**)。ディスカバリー文書と鍵の一覧は、メモリに多くても 1 時間置く。同時のリクエストは 1 回の取得を共有する。置いてある鍵の一覧にない鍵 ID があれば、多くても 1 分に 1 回取り直す。失敗した取得は置かず、`503 unavailable` を答える。
+  - **流れ。** `POST /auth/sso/start` は 256 ビットのランダムな値 `f` を取り、`state`、`nonce`、PKCE の `code_verifier` を、名前 `state`、`nonce`、`verifier` で `base64url(HMAC-SHA-256(K_sso, "<name>\n" + base64url(f)))` として導出する。コードチャレンジは `base64url(SHA-256(code_verifier))` である。流れの cookie `__Host-ayumi_sso`(公開 URL がループバックのときは `Secure` のない `ayumi_sso`)を `Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=600` で設定し、値は `base64url(t ‖ f ‖ HMAC-SHA-256(K_sso, "ayumi:sso-flow:v1" ‖ t ‖ f))` で、`t` は発行時刻のミリ秒を 8 バイトのビッグエンディアンで表したものである。答えは、認可エンドポイントのクエリに `response_type=code`、`client_id`、`redirect_uri`、`scope=openid email`、`state`、`nonce`、`code_challenge`、`code_challenge_method=S256` を加えたものである。保存は読まない。`POST /auth/sso/callback` は、流れの cookie がちょうど 1 つあり、その MAC が(一定時間の比較で)正しく、発行から 10 分未満で、発行時刻がサーバーの時計より 60 秒を超えて先でもなく、そこから導いた `state` が送られたものと(一定時間の比較で)等しいときを除き、`401 unauthenticated` を答える。コールバックのどの答えも流れの cookie を期限切れにする。それから API はトークンエンドポイントでコードを引き換え(`grant_type=authorization_code`、`code`、`redirect_uri`、`code_verifier` とクライアントの認証)、ID トークンを検証し、流れを使用済みとして記録する: 種類 `sso_flow` のスロットルの記録を、なければだけ書き、10 分置く。すでに記録された流れは断るので、同じ cookie とコードでもコールバックを繰り返し使えない。
+  - **ID トークン。** JWS のコンパクト形式で多くても 16 KiB。ヘッダーの `alg` は `RS256` か `ES256` で(それ以外は `none` も含めて断る)、`crit` を持たない。鍵は、鍵の一覧のうち `kid` がヘッダーのものと等しいもの — `kid` がなければ、合う唯一の鍵 — で、`RS256` なら `kty` が `RSA` で法(modulus)が 2,048 ビット以上、`ES256` なら `kty` が `EC` で `P-256`、`use` がないか `sig`、`alg` がないかヘッダーと同じものである。調べる鍵は多くても 50 個。署名は Web Crypto で検証する。それから: `iss` が発行者と等しい。`aud` がクライアント ID と等しいか、それを含む配列である。`azp` があるとき、または `aud` が 2 つ以上のときは、`azp` がクライアント ID と等しい。`exp` がサーバーの時計から 60 秒引いたときより後である。`iat` が時計に 60 秒足したときより後でなく、時計から 10 分引いたときより前でない。`nonce` が流れのものと(一定時間の比較で)等しい。`sub` が空でない文字列である。`email` が §10.2 の規則のメールアドレスで、小文字にして比べる。`email_verified` が JSON の値 `true` である。ほかのクレーム — `amr` と `acr` も — は無視する。コード、トークン、クレームは決して保存もログへの記録もせず、`sub` も持たない(`PRIV-12`)。
+  - **運用者。** シングルサインオンは、運用者を作ることも、招待することも、有効にすることも、変えることも決してない。続けるのは、`AYUMI_OIDC_ALLOWED_DOMAINS` が空か、メールアドレスの最後の `@` より後の部分を含み、かつそのアドレスの運用者が存在して `active` であるときだけである。それ以外は `401 unauthenticated` である。セッションは、パスワードと同じ状態で始まる(§12.4): 二要素認証を登録していれば `pending_mfa`、二要素認証が必要で未登録なら `pending_enrollment`、それ以外は `full`。そのため環境が二要素認証を必要とするときは、発行者が自分の方式について何と言おうと、Ayumi 自身の二要素認証が必ずかかる。直近の認証は `SEC-06` に従う。
+  - **回数の制限と監査。** `SEC-02` のカウンターを適用する: アドレスのカウンターは流れの cookie を調べる前に確かめて数え、ID トークンがメールアドレスを示したら、運用者を探す前にその組とアカウントのカウンターを確かめて数える。信頼済み端末の cookie とアカウント全体の規則はパスワードとまったく同じである。断ったときは数を残し、成功したら取り消す。発行者につながらないときも、推測ではないので取り消す。二要素認証なしにシングルサインオンだけで終えたサインインは、パスワードのサインインと同じように、詳細 `method: "sso"` を付けて監査する(`SEC-70`)。
+- `SEC-28` **パスワードでのサインインの切り替え。** `AYUMI_PASSWORD_SIGN_IN=off` は、シングルサインオンと一緒のときだけ受け付ける。オフの間、`POST /auth/login` は `AYUMI_RECOVERY_OWNER_EMAIL` 以外のすべてのメールアドレスを、知らないアドレスと同じに扱う — 同じ数え方、ダミーの検証、`401 unauthenticated` — ので、`SEC-08` のオーナーの復旧は動き続け、発行者が止まっても誰も締め出されない。パスワードは、招待・リセット・復旧で設定し、再認証(`SEC-06`)にも使い続ける。再認証に発行者は要らない。
 
 ### 16.3 メッセージの内容
 
@@ -2236,7 +2252,7 @@ interface ObjectStore {
 - `SEC-41` モジュールが設定するすべての待ち受けで TLS 1.2 以降。HTTP は HTTPS にリダイレクトする。API 自身が `Strict-Transport-Security` を送る(§12.1)。プロバイダーの既定のホスト名が TLS のポリシーを決める場合、モジュールは `warnings` の出力でそう伝える。AWS の `production` の環境には独自ドメインが必要である。
 - `SEC-42` オブジェクトストレージは非公開で、エッジか API の実行時の ID だけが読め、誰でも読める状態にも、書ける状態にも、一覧できる状態にも決してしない。静的な資源はシークレットを含まない。
 - `SEC-43` 実行時の ID は、必要な操作と資源だけを持つ: 1 つのデータベースの読み書き、自分のシークレットの読み取り、自分のログへの書き込み、そしてアップロードした画像の 1 つのストアについて、API が使うオブジェクトの操作(書き込みと削除。読み取りは API が画像を配信する場合だけ)を、そのストアの範囲で持つ。クラウドがこれらの操作を既定のロールの一部としてしか提供しない場合(GCP)は、そのロールをその 1 つのストアの範囲で与え、ほかに何を含むかを §19.3 に書く。ワイルドカードの資源も管理者のロールもない。
-- `SEC-44` **シークレット**(マスター・トークン・本人証明用のシークレット、初期設定と復旧のためのパスワードのハッシュ)は、デプロイのときに作るか渡し、プロバイダーのシークレットストアに置き、実行時に読む。コミットしたファイルにも、`.tfvars` にも、Terraform の状態にも決して現れない: モジュールは一時的な値と書き込み専用の引数を使う。エッジのシークレットは唯一の例外で — エッジの設定の一部でなければならない — そのため状態ファイルはシークレットとして扱う(§19.1)。
+- `SEC-44` **シークレット**(マスター・トークン・本人証明用のシークレット、初期設定と復旧のためのパスワードのハッシュ、シングルサインオンのクライアントシークレット)は、デプロイのときに作るか渡し、プロバイダーのシークレットストアに置き、実行時に読む。コミットしたファイルにも、`.tfvars` にも、Terraform の状態にも決して現れない: モジュールは一時的な値と書き込み専用の引数を使う。エッジのシークレットは唯一の例外で — エッジの設定の一部でなければならない — そのため状態ファイルはシークレットとして扱う(§19.1)。
 - `SEC-45` データは、プロバイダーが管理する鍵で保存時に暗号化する。
 - `SEC-46` データベースは、既定でポイントインタイムリカバリーを有効にし、削除の保護をかける。
 - `SEC-47` ログは、リクエスト ID、ルートのテンプレート、状態コード、所要時間を持つ構造化した JSON である。リクエストボディ、クエリ文字列、訪問者やユーザーの識別子、クライアントのアドレス、資格情報、トークンは決して含まない。クライアントのアドレスを記録してしまうプラットフォームのリクエストログは、モジュールが無効にするか対象から外す。保持期間は設定できる(既定 30 日)。
@@ -2245,7 +2261,7 @@ interface ObjectStore {
 
 ### 16.7 鍵
 
-用途ごとの鍵は、マスターシークレットから HKDF-SHA-256 で導出する。`salt` = 環境の名前、`info` = `ayumi/<purpose>/v1`、32 バイトで、`<purpose>` は鍵の名前から `K_` を除き、`_` を `-` と書いたものである(`user`、`property`、`assign`、`field`、`csrf`、`throttle`、`audit`、`audit-target`、`handle`、`meta`、そして `K_token` には `token`。これはトークンのシークレットから同じ方法で導出する)。1 つの鍵を 2 つの用途に使うことは決してない。
+用途ごとの鍵は、マスターシークレットから HKDF-SHA-256 で導出する。`salt` = 環境の名前、`info` = `ayumi/<purpose>/v1`、32 バイトで、`<purpose>` は鍵の名前から `K_` を除き、`_` を `-` と書いたものである(`user`、`property`、`assign`、`field`、`csrf`、`throttle`、`audit`、`audit-target`、`handle`、`meta`、`sso`、そして `K_token` には `token`。これはトークンのシークレットから同じ方法で導出する)。1 つの鍵を 2 つの用途に使うことは決してない。
 
 | 鍵 | 用途 | 導出元 |
 |---|---|---|
@@ -2258,6 +2274,7 @@ interface ObjectStore {
 | `K_audit_target` | 監査ログの項目のプロフィールの対象(`SEC-71`) | マスターシークレット |
 | `K_handle` | プロフィールのハンドル、そのセッションへの結び付き、プロフィールの履歴・書き出し・消去のカーソル(§12.4) | マスターシークレット |
 | `K_meta` | 環境の目印の確認用の値と復旧のフィンガープリント | マスターシークレット |
+| `K_sso` | シングルサインオンの流れの cookie、`state`、`nonce`、PKCE の verifier(`SEC-27`) | マスターシークレット |
 | `K_token` | 決定トークン(§9.4) | トークンのシークレット |
 | — | 本人証明(§5.4) | 本人証明用シークレット。HMAC の鍵として使う |
 | — | エッジのヘッダー(`SEC-40`) | エッジのシークレット。そのまま比較する |
@@ -2290,7 +2307,7 @@ interface ObjectStore {
 
 ### 16.10 監査ログ
 
-- `SEC-70` **記録するもの:** 最後まで終えたサインイン。`full` のセッションのサインアウト。既存の運用者に関わる、始まった制限(`SEC-02`) — 運用者・カウンター・15 分ごとに多くても 1 項目で、その運用者を `target`、操作した主体を `system` とし、送られたメールアドレスの文字列も、アドレスやアドレスのハッシュも項目に含めない。パスワード・二要素認証・リカバリーコードの変更。再認証。初期設定と復旧。お知らせとセグメントのすべての作成・更新・状態の変更。新しい画像を置いたアップロードと、画像の削除。プレビューの結び付け。インポートとエクスポート。運用者・招待・API キーの変更。プロフィールの検索と `explain`(どちらもプロフィールを読む。履歴の読み取りは監査済みの検索のハンドルを使う)、書き出しと消去。サインインした運用者のリクエストのうち、権限がないために拒否したもの(運用者・ルート・分ごとに多くても 1 項目、操作 `access.denied`、詳細 `{ route, permission }`。項目を書けなくてもリクエストは拒否する)。個々のサインインの失敗、知らないメールアドレスについての制限、アドレスだけの制限はチェーンに入れない — インターネット上の誰でも起こせるからである — が、数えて(`SEC-02`)、件数としてログに書く。
+- `SEC-70` **記録するもの:** 最後まで終えたサインイン(二要素認証で終えたときは詳細 `method` に `totp` か `recovery`、シングルサインオンだけで終えたときは `sso`、パスワードだけのときは付けない)。`full` のセッションのサインアウト。既存の運用者に関わる、始まった制限(`SEC-02`) — 運用者・カウンター・15 分ごとに多くても 1 項目で、その運用者を `target`、操作した主体を `system` とし、送られたメールアドレスの文字列も、アドレスやアドレスのハッシュも項目に含めない。パスワード・二要素認証・リカバリーコードの変更。再認証。初期設定と復旧。お知らせとセグメントのすべての作成・更新・状態の変更。新しい画像を置いたアップロードと、画像の削除。プレビューの結び付け。インポートとエクスポート。運用者・招待・API キーの変更。プロフィールの検索と `explain`(どちらもプロフィールを読む。履歴の読み取りは監査済みの検索のハンドルを使う)、書き出しと消去。サインインした運用者のリクエストのうち、権限がないために拒否したもの(運用者・ルート・分ごとに多くても 1 項目、操作 `access.denied`、詳細 `{ route, permission }`。項目を書けなくてもリクエストは拒否する)。個々のサインインの失敗、知らないメールアドレスについての制限、アドレスだけの制限はチェーンに入れない — インターネット上の誰でも起こせるからである — が、数えて(`SEC-02`)、件数としてログに書く。
 - `SEC-71` 項目:
 
 ```ts
@@ -2325,7 +2342,7 @@ interface AuditVerification { valid: boolean; checked: number; headSeq: number; 
 
 | ID | 要件 |
 |---|---|
-| `PRIV-01` | 外部送信ゼロ(P1)。どのコンポーネントも、外に向けて接続する先は運用者自身のデータベース、オブジェクトストア、シークレットストア、ログの保存先だけである。 |
+| `PRIV-01` | 外部送信ゼロ(P1)。どのコンポーネントも、外に向けて接続する先は運用者自身のデータベース、オブジェクトストア、シークレットストア、ログの保存先だけである。ただし運用者がシングルサインオンを設定している間だけは、API から `AYUMI_OIDC_ISSUER` で指定した 1 つの発行者の 3 つのアドレス(`SEC-27`)にも接続する。そのリクエストが運ぶのは、クライアントの資格情報、認可コード、PKCE の verifier だけで、訪問者のデータもほかの運用者のデータも運ばない。 |
 | `PRIV-02` | IP アドレスと加工前のユーザーエージェント文字列は、決して保存もログへの記録もしない。派生物は 2 つだけある: プロセスごとのランダムな鍵の下でメモリ上に持つ制限のキーと、24 時間以内に期限切れになる、サインインの試行回数の制限のための鍵付きのハッシュである。エッジとプラットフォームのアクセスログは無効にするか対象から外す。 |
 | `PRIV-03` | アプリケーションのユーザー ID は仮名化し、決して保存しない(§5.2)。 |
 | `PRIV-04` | 直接の識別子であるプロフィール属性は仮名化する(§5.5)。 |
@@ -2378,6 +2395,11 @@ API は環境変数だけで設定する。未知の `AYUMI_*` 変数は起動�
 | `AYUMI_CLIENT_ADDRESS_HEADER` | — | エッジが設定するヘッダー(`SEC-36`)。 |
 | `AYUMI_TRUSTED_PROXY_HOPS` | `0` | 0–5。エッジがないときに使う(`SEC-36`)。 |
 | `AYUMI_ADMIN_ALLOWED_ADDRESSES` | 空 | 管理 API を使ってよい接続元の、カンマ区切りの CIDR 表記のアドレスの範囲(`SEC-26`)。空なら制限しない。種別 `production` では必須で、`0.0.0.0/0,::/0` がすべてのアドレスを許す。 |
+| `AYUMI_OIDC_ISSUER` | — | シングルサインオンの発行者(`SEC-27`): 255 文字以内で、ユーザー情報・クエリ・フラグメントのない絶対の `https:` URL。書いたとおりに使う。未設定ならシングルサインオンはない。 |
+| `AYUMI_OIDC_CLIENT_ID` | — | 発行者が発行したクライアント ID: 1〜255 文字の表示可能な ASCII。 |
+| `AYUMI_OIDC_CLIENT_SECRET` | — | 発行者が発行したクライアントシークレット: 1〜512 文字の表示可能な ASCII。シークレットである(`SEC-44`)。 |
+| `AYUMI_OIDC_ALLOWED_DOMAINS` | 空 | シングルサインオンが受け付けるメールのドメインのカンマ区切りの一覧(小文字、多くても 50)。空なら、既存の運用者のどのドメインも受け付ける。 |
+| `AYUMI_PASSWORD_SIGN_IN` | `on` | `on` または `off`(`SEC-28`)。 |
 | `AYUMI_SECRETS_PROVIDER` | `env` | `env`、または `aws-ssm`: シークレットを開始時に一度だけ `AYUMI_SECRETS_PREFIX` の下のパラメーターから読む。 |
 | `AYUMI_SECRETS_PREFIX` | — | パラメーターのパス。例: `/ayumi/prod`。 |
 | `AYUMI_BOOTSTRAP_ADMIN_EMAIL`、`AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH` | — | 最初のオーナー(`SEC-08`)。 |
@@ -2399,7 +2421,7 @@ API は環境変数だけで設定する。未知の `AYUMI_*` 変数は起動�
 | `AYUMI_WEB_MANIFEST` | `<AYUMI_STATIC_DIR>/ayumi-manifest.json` | Web クライアントのリリースのマニフェスト(§14.3)。`/settings` が使い、マニフェストを読めない間は `503 unavailable` で答える。 |
 | `AYUMI_LOG_LEVEL` | `info` | `debug`、`info`、`warn`、`error`。 |
 
-`aws-ssm` では、パラメーターは接頭辞の下の `master-secret`、`token-secret`、`identity-secret`、`edge-secret`、`bootstrap-admin-password-hash`、`recovery-password-hash` である。任意のパラメーターがなければ未設定として扱う。
+`aws-ssm` では、パラメーターは接頭辞の下の `master-secret`、`token-secret`、`identity-secret`、`edge-secret`、`bootstrap-admin-password-hash`、`recovery-password-hash`、`oidc-client-secret` である。任意のパラメーターがなければ未設定として扱う。
 
 ### 18.2 起動時の確認(`SEC-58`)
 
@@ -2414,8 +2436,12 @@ API は次の場合に起動を拒否する。
 - `AYUMI_OBJECT_STORAGE` が、そのドライバーの場所の変数なしで設定されている、または `AYUMI_BLOB_ENDPOINT` が、パス、クエリ、フラグメントのない `https:` の URL でない。
 - `AYUMI_SECRETS_PREFIX` なしで `AYUMI_SECRETS_PROVIDER=aws-ssm` である、またはシークレットの変数が環境にも設定されている。
 - `AYUMI_BOOTSTRAP_ADMIN_EMAIL` または `AYUMI_RECOVERY_OWNER_EMAIL` が、そのパスワードのハッシュなしで設定されている。
+- `AYUMI_OIDC_ISSUER`、`AYUMI_OIDC_CLIENT_ID`、`AYUMI_OIDC_CLIENT_SECRET` のどれかが、ほかの 2 つなしで設定されている。または `AYUMI_OIDC_ALLOWED_DOMAINS` がそれらなしで設定されている。
+- シングルサインオンなしで `AYUMI_PASSWORD_SIGN_IN=off` である。
 
-**ローカルでの緩和** は、`AYUMI_CLOUD=local` で **かつ** 公開の URL のホストが `localhost`、`127.0.0.1`、`[::1]` のどれかの場合にだけ適用する。それ以外のすべての場合、公開の URL、許可したオリジン、画像のオリジンが `https:` でないとき、`AYUMI_ALLOW_HTTP_LINKS` が真のとき、保存が `memory`(クラウドでは `sqlite` も)のとき、またはオブジェクトストレージが `memory`(クラウドでは `directory` も)のときにも、API は起動を拒否する。
+API は起動のときに発行者へ接続しない。発行者につながらないときは、シングルサインオンのリクエストだけが `503` を答える(`SEC-27`)。
+
+**ローカルでの緩和** は、`AYUMI_CLOUD=local` で **かつ** 公開の URL のホストが `localhost`、`127.0.0.1`、`[::1]` のどれかの場合にだけ適用する。それ以外のすべての場合、公開の URL、許可したオリジン、画像のオリジン、シングルサインオンの発行者が `https:` でないとき、`AYUMI_ALLOW_HTTP_LINKS` が真のとき、保存が `memory`(クラウドでは `sqlite` も)のとき、またはオブジェクトストレージが `memory`(クラウドでは `directory` も)のときにも、API は起動を拒否する。
 
 ### 18.3 各設定の出どころ
 
@@ -2433,6 +2459,8 @@ API は次の場合に起動を拒否する。
 | 二要素認証、承認 | `AYUMI_MFA`、`AYUMI_PUBLISH_APPROVAL` | `mfa`、`publish_approval` | `--mfa`、`--approval` |
 | 最初のオーナー | `AYUMI_BOOTSTRAP_ADMIN_*` | `admin_email`、`admin_password_hash` | `--admin-email`、`--admin-password-stdin` |
 | オーナーの復旧 | `AYUMI_RECOVERY_*` | `recovery_owner_email`、`recovery_password_hash` | `--reset-admin` |
+| シングルサインオン | `AYUMI_OIDC_ISSUER`、`AYUMI_OIDC_CLIENT_ID`、`AYUMI_OIDC_CLIENT_SECRET`、`AYUMI_OIDC_ALLOWED_DOMAINS` | `oidc_issuer`、`oidc_client_id`、`oidc_client_secret`、`oidc_allowed_domains` | `--oidc-issuer`、`--oidc-client-id`、`--oidc-client-secret-stdin`、`--oidc-allowed-domains` |
+| パスワードでのサインイン | `AYUMI_PASSWORD_SIGN_IN` | `password_sign_in` | `--password-sign-in` |
 | タイムゾーン | `AYUMI_TIMEZONE` | `timezone` | `--timezone` |
 | 保持期間 | `AYUMI_EVENT_RETENTION_DAYS`、`AYUMI_PROFILE_RETENTION_DAYS` | `event_retention_days`、`profile_retention_days` | `ayumi.json` を編集する |
 | 内容ポリシー | `AYUMI_ASSET_ORIGINS`、`AYUMI_LINK_SCHEMES` | `asset_origins`、`link_schemes` | `--asset-origins`、`--link-schemes` |
@@ -2455,22 +2483,22 @@ API は次の場合に起動を拒否する。
 
   | 型 | 変数 |
   |---|---|
-  | `string` | `env`、`env_kind`、`project`、`region`、`admin_email`、`recovery_owner_email`、`timezone`、`custom_domain`、`waf_policy_id`(既定は空)、`static_dir`(既定 `../../build/static`)、そして — 対応する `AYUMI_*` 変数の値をそのまま持つ — `mfa`、`publish_approval`、`identity_verification`、`live_feed` |
-  | `list(string)`。カンマでつないで渡し、空の一覧は空の値にする | `allowed_origins`、`admin_allowed_addresses`、`asset_origins`、`link_schemes`、`pii_keys`、`pii_plain_keys`、`url_query_allowlist`、`url_path_redact` |
+  | `string` | `env`、`env_kind`、`project`、`region`、`admin_email`、`recovery_owner_email`、`timezone`、`custom_domain`、`waf_policy_id`(既定は空)、`static_dir`(既定 `../../build/static`)、そして — 対応する `AYUMI_*` 変数の値をそのまま持つ — `mfa`、`publish_approval`、`identity_verification`、`live_feed`、`oidc_issuer`、`oidc_client_id`(どちらも既定は空)、`password_sign_in` |
+  | `list(string)`。カンマでつないで渡し、空の一覧は空の値にする | `allowed_origins`、`admin_allowed_addresses`、`asset_origins`、`link_schemes`、`pii_keys`、`pii_plain_keys`、`url_query_allowlist`、`url_path_redact`、`oidc_allowed_domains` |
   | `number` | `event_retention_days`、`profile_retention_days`、`counter_shards`、`uploaded_image_total_mb`(既定 100、0 から 1000)、`memory_mb`(既定 1024、最小 512)、`max_instances`、`log_retention_days`(既定 30)、`waf_requests_per_minute`(既定 240) |
   | `bool` | `deletion_protection`(既定 true)、`enable_waf`(既定は未設定: エッジのある種類 `production` では有効、それ以外では無効) |
   | `map(string)` | `client_keys`(キー `web`、`ios`、`android`)、`labels` |
-  | `map(number)` | `secret_versions`(キー `token`、`identity`、`edge`、`admin_password`、`recovery_password`。既定はそれぞれ 1) |
-  | `string`、一時的で機密 | `admin_password_hash`、`recovery_password_hash` |
+  | `map(number)` | `secret_versions`(キー `token`、`identity`、`edge`、`admin_password`、`recovery_password`、`oidc_client_secret`。既定はそれぞれ 1) |
+  | `string`、一時的で機密 | `admin_password_hash`、`recovery_password_hash`、`oidc_client_secret` |
 
-  `AYUMI_*` 変数の値を持つ変数の既定値は、§18.1 にあるその変数の既定値である。`recovery_owner_email` の既定は空である。復旧の値はそれが設定されているときだけ書き、`recovery_password_hash` なしでそれが設定されていればモジュールは拒否する。同じように、どのクラウドでも `admin_email` と `admin_password_hash` は両方とも空にしておいてよく、その場合は初期設定の値を書かない。片方だけの場合、モジュールは拒否する。
+  `AYUMI_*` 変数の値を持つ変数の既定値は、§18.1 にあるその変数の既定値である。`recovery_owner_email` の既定は空である。復旧の値はそれが設定されているときだけ書き、`recovery_password_hash` なしでそれが設定されていればモジュールは拒否する。同じように、どのクラウドでも `admin_email` と `admin_password_hash` は両方とも空にしておいてよく、その場合は初期設定の値を書かない。片方だけの場合、モジュールは拒否する。`oidc_issuer`、`oidc_client_id`、`oidc_client_secret` は 3 つとも設定するか、どれも設定しない。クライアントシークレットはパスワードのハッシュと同じようにシークレットストアに書き、`.tfvars` にも状態にも決して入れない。`oidc_allowed_domains` にはそれらが必要で、それらなしの `password_sign_in = "off"` をモジュールは拒否する。シングルサインオンのためにモジュールがネットワークのリソースを足すことはない。API はプラットフォームの既定の外向きの通信で発行者に届く。
 
 - **共通の出力:** `public_url`、`admin_url`、`snippet_url` と `snippet_integrity`(現在のバージョン付きのクライアントのファイル。`static_dir` の `ayumi-manifest.json` から読む)、`client_keys`、`database_name`、`uploaded_image_store`(アップロードした画像を置くストアの名前)、`identity_secret_ref`(アプリケーションのバックエンドが本人証明用シークレットを読む場所)、`dns_records`(`custom_domain` を設定したときに作る `{ name, type, value }` の一覧)、`always_billed`(この環境の資源のうち、使っていなくても課金されるもの)、`warnings`。
 - **振り分け:** `/v1/*` → API、決してキャッシュせず、すべてのメソッド。`/admin/*` とクライアントのファイル → 静的ファイル。ハッシュ付きやバージョン付きのファイルは長くキャッシュし、`index.html` はキャッシュしない。`/images/*` → アップロードした画像(§8.8)、`GET` と `HEAD` だけ、応答の `Cache-Control` のとおりに保持する。`/` と `/admin` は `/admin/` に恒久的にリダイレクトし(301 または 308)、`/admin/` は `/admin/index.html` を返す。コンソールはルートを URL のフラグメントに持つので、それ以外のパスに `index.html` への代替は要らない。
 - **画像のストア。** どのモジュールも、アップロードした画像のための非公開のオブジェクトストアを、静的ファイルとは別に 1 つ作り、API の実行時の ID に、そのストアへの `SEC-43` のアクセスだけを与える。画像のために、常時動く資源は足さない。ストアは `deletion_protection` に従う。true のとき、`terraform destroy` は保存した画像を削除せずに失敗する: AWS と GCP では、ストアにオブジェクトが残っている間。Azure では常に。データ用のリソースグループの削除のロックが、ストレージアカウントの削除を、空であってもなくても拒否するためである。false のとき、ストアは中身ごと削除される。保存した画像は環境を使っていない間も課金されるので、ストアは `always_billed` に挙げる。変数と出力の名前は「アップロードした画像」と書く(`uploaded_image_total_mb`、`uploaded_image_store`)。GCP と Azure のモジュールでは、image だけの名前は、すでに API のコンテナのイメージを指しているためである。
 - **公開の URL。** 各モジュールは API ができる前に公開の URL を知っていて、それを API に渡す。そのため最初の `apply` で、もう動く環境ができる: 独自ドメインがあればそれ。なければエッジのホスト名。エッジを使わない場合は、サービスの既定のホスト — GCP では `https://<service>-<project number>.<region>.run.app`、Azure では `https://<app name>.<default domain of the Container Apps environment>`。
 - **エッジの切り替え。** エッジが任意の場合(GCP、Azure)、`custom_domain`、`enable_waf = true`、`waf_policy_id` には `enable_edge = true` が必要である。それなしにいずれかがあれば、モジュールは拒否する。エッジがないとき、未設定の `enable_waf` は無効を意味する。
-- **シークレット** は `SEC-44` のとおり。`secret_versions` の数を上げると、そのシークレットをもう一度書き、API のインスタンスを再起動する。モジュールが、すべての数を記録する普通の環境変数 `SECRETS_REVISION` も変えるからである: `admin_password` と `recovery_password` では渡されたハッシュを、それ以外では新しく作った値を書く。`edge` では、API は `new,previous` を受け取り、エッジより先に更新されるので、通信は途切れない。API をエッジより先に更新できない場合(AWS。関数がディストリビューションのホスト名を必要とする)、API の設定は代わりに、エッジが送るシークレットと、次に数を上げた後にエッジが送るシークレットを持つ。数を上げるとエッジは 2 つ目(API はすでに受け付ける)に切り替わり、その後で初めて 1 つ目を置き換える。どのクラウドでも、`edge` は 1 回の `apply` で 1 ずつ上げる: それより大きく上げると、途切れない保証がなくなる。漏れたエッジのシークレットや状態は、2 回数を上げれば使えなくなる。`token` と `identity` では、新しい値がすぐに古い値を置き換える — 発行済みの決定トークンと本人証明は検証できなくなる。これは漏えいの後に運用者が望むことである。それらを途切れなく計画的にローテーションするのは、クラウド自身のツールを使う運用者の手順で、3 段階からなり、各段階の後に README が説明する API のインスタンスの再起動を行う: `old,new` を保存し、次に `new,old`、次に `new` を保存する(§16.7)。アプリケーションのバックエンドは、読んだ最初の値で本人証明に署名する。この手順の間は `secret_versions` で `token` と `identity` を上げない。上げると作った値を書いてしまうからである。マスターシークレットはローテーションできないので項目がない。
+- **シークレット** は `SEC-44` のとおり。`secret_versions` の数を上げると、そのシークレットをもう一度書き、API のインスタンスを再起動する。モジュールが、すべての数を記録する普通の環境変数 `SECRETS_REVISION` も変えるからである: `admin_password` と `recovery_password` では渡されたハッシュを、`oidc_client_secret` では渡されたクライアントシークレットを、それ以外では新しく作った値を書く。`edge` では、API は `new,previous` を受け取り、エッジより先に更新されるので、通信は途切れない。API をエッジより先に更新できない場合(AWS。関数がディストリビューションのホスト名を必要とする)、API の設定は代わりに、エッジが送るシークレットと、次に数を上げた後にエッジが送るシークレットを持つ。数を上げるとエッジは 2 つ目(API はすでに受け付ける)に切り替わり、その後で初めて 1 つ目を置き換える。どのクラウドでも、`edge` は 1 回の `apply` で 1 ずつ上げる: それより大きく上げると、途切れない保証がなくなる。漏れたエッジのシークレットや状態は、2 回数を上げれば使えなくなる。`token` と `identity` では、新しい値がすぐに古い値を置き換える — 発行済みの決定トークンと本人証明は検証できなくなる。これは漏えいの後に運用者が望むことである。それらを途切れなく計画的にローテーションするのは、クラウド自身のツールを使う運用者の手順で、3 段階からなり、各段階の後に README が説明する API のインスタンスの再起動を行う: `old,new` を保存し、次に `new,old`、次に `new` を保存する(§16.7)。アプリケーションのバックエンドは、読んだ最初の値で本人証明に署名する。この手順の間は `secret_versions` で `token` と `identity` を上げない。上げると作った値を書いてしまうからである。マスターシークレットはローテーションできないので項目がない。
 - **費用の上限**(`SEC-37`): 下でクラウドごとに挙げる最大値。
 - **レートのルール**(`SEC-49`): `enable_waf` では、エッジは 1 分あたり `waf_requests_per_minute` を超えるリクエストを送るクライアントのアドレスを止める。レートに基づくルールが 5 分単位で数える AWS では、モジュールはそのルールをこの値の 5 倍に設定する。
 - **管理用の接続元のアドレス**(`SEC-26`): `admin_allowed_addresses`(既定は空)は、`AYUMI_ADMIN_ALLOWED_ADDRESSES` の範囲を同じ決まりで、50 個まで受け取る。種別 `production` で空の一覧なら、モジュールは拒否する。ほかの種別で空の一覧なら、管理 API がすべてのアドレスからのリクエストを受け付けることを `warnings` の出力で伝える。
@@ -2569,6 +2597,8 @@ CLI が書くパスはすべて、先に解決し、出力ディレクトリの�
 | 管理用の接続元のアドレス | `--admin-allowed-addresses <一覧>` | コンソールと管理 API を使ってよい接続元の、CIDR 表記のアドレスの範囲(`SEC-26`)。種別が `production` なら必須である(`0.0.0.0/0,::/0` ですべてのアドレスを許す)。それがないか空の一覧の非対話の実行は、コード 2 で終わる。ほかの種別では任意で、無ければ空のまま。 |
 | エッジ | `--edge on\|off` | GCP と Azure。既定は種別 `production` なら `on`、それ以外は `off`。質問は、エッジに固定の料金がかかることを伝える。 |
 | 既存のエッジのポリシー | `--waf-policy-id <ID>` | 任意で、質問はしない。`waf_policy_id` に書く(§19.2、`SEC-49`)。AWS ではスコープ `CLOUDFRONT` の Web ACL の ARN(`arn:aws:wafv2:us-east-1:<アカウント>:global/webacl/<名前>/<ID>`)、GCP では `projects/<プロジェクト>/global/securityPolicies/<名前>`、Azure では Front Door のファイアウォールポリシーのリソース ID。`local`、`--edge on` のない GCP と Azure、ほかの形の値は、コード 2 で拒否する。空の値は記録された値を消す。 |
+| シングルサインオン | `--oidc-issuer <url>`、`--oidc-client-id <id>`、`--oidc-allowed-domains <list>` | 任意で、聞かない。§18.1 の規則に従う(`http:` は `local` のループバックのホストだけ)。発行者とクライアント ID は一緒に渡す。空の `--oidc-issuer` は、シングルサインオンを、そのクライアント ID、クライアントシークレット、ドメインと一緒に取り除く。発行者があってクライアントシークレットが保存されていないときは、クライアントシークレットを、入力を隠して聞くか、`--oidc-client-secret-stdin` で標準入力から読む。`--oidc-client-secret-stdin` には `--non-interactive` が必要で、`--admin-password-stdin` と一緒には使えない。それのない非対話の実行は、コード 2 で終わる。`--oidc-client-secret-stdin` をもう一度渡すと、保存したクライアントシークレットを置き換える。引用符(`'`)や逆スラッシュを含むクライアントシークレットは `.env.<env>` に書けないので、コード 2 で断る。クライアントシークレットは、フラグの値や環境変数では決して受け取らない。 |
+| パスワードでのサインイン | `--password-sign-in on\|off` | 任意で、聞かない。既定は `on`。`off` にはシングルサインオンが必要で(`SEC-28`)、なければ終了コード 2。 |
 | クラウド固有の設定 | `--gcp-project`、`--azure-subscription`、`--domain`、`--certificate-arn` | 選んだクラウドについてだけ聞く。選んだクラウドに当てはまらないフラグ(これらのどれか、GCP と Azure 以外での `--edge`、`local` での `--region` や `--project`)は、コード 2 で終わる。`--domain` は、種別が `production` の AWS と、エッジを使う GCP では必須である。AWS ではさらに `--certificate-arn`(`us-east-1` の ACM の証明書)が必要で、Azure では `--edge on` が必要である(§19.4)。それらのない非対話の実行は、コード 2 で終わる。 |
 | 公開の URL | `--public-url <url>` | 任意。最初のデプロイの後でわかる。`--domain` があれば `https://<domain>` で、それ以外の値はコード 2 で終わる。`local` では `http://localhost:8787`。 |
 
@@ -2579,7 +2609,7 @@ CLI が書くパスはすべて、先に解決し、出力ディレクトリの�
 | ファイル | 中身 |
 |---|---|
 | `ayumi.json` | シークレットを除くすべての答えと、`init` が書いたシークレットでないすべてのファイルの SHA-256。そのため、その後に変更されたファイルは、置き換える前に知らせる。`init` をもう一度実行するときの既定値の出どころであり、フラグのない設定を編集する場所である(§18.3)。 |
-| `.env.<env>`(モード `0600`) | `local` では: API が必要とするものすべて。作ったシークレット(本人確認が `unverified` の間も本人証明用シークレットを含む)、公開の URL から得た `PORT`、そして起動コマンドを実行するリポジトリのルートからの相対パスで `AYUMI_STATIC_DIR=build/static`、`AYUMI_SQLITE_PATH=environments/<env>/ayumi.sqlite`、`AYUMI_OBJECT_STORAGE=directory`、`AYUMI_OBJECT_DIR=environments/<env>/objects`。クラウドでは: `TF_VAR_admin_password_hash` と、`--reset-admin` の後は `TF_VAR_recovery_password_hash` だけ。1 行に 1 つの `NAME='value'` で、シングルクォートで囲み、変数の展開はしない。`'`、`\`、制御文字を含む値は書けないので、`init` はそのような値を拒否する(終了コード 2)。 |
+| `.env.<env>`(モード `0600`) | `local` では: API が必要とするものすべて。作ったシークレット(本人確認が `unverified` の間も本人証明用シークレットを含む)、公開の URL から得た `PORT`、そして起動コマンドを実行するリポジトリのルートからの相対パスで `AYUMI_STATIC_DIR=build/static`、`AYUMI_SQLITE_PATH=environments/<env>/ayumi.sqlite`、`AYUMI_OBJECT_STORAGE=directory`、`AYUMI_OBJECT_DIR=environments/<env>/objects`。クラウドでは: `TF_VAR_admin_password_hash`、`--reset-admin` の後は `TF_VAR_recovery_password_hash`、シングルサインオンがあれば `TF_VAR_oidc_client_secret` だけ。シングルサインオンがあれば、`local` のファイルにも `AYUMI_OIDC_CLIENT_SECRET` を入れる。1 行に 1 つの `NAME='value'` で、シングルクォートで囲み、変数の展開はしない。`'`、`\`、制御文字を含む値は書けないので、`init` はそのような値を拒否する(終了コード 2)。 |
 | `<cloud>.tfvars` | §19 の変数の値。シークレットは決して含めない。`local` では書かない。 |
 | `clients/web/snippet.html`、`ayumi.mjs`、`ayumi.d.mts` · `clients/ios/Ayumi.swift`、`AyumiSetup.swift` · `clients/android/Ayumi.kt`、`AyumiSetup.kt` · `clients/flutter/ayumi.dart`、`ayumi_setup.dart` | 選んだクライアントごとに、1 ファイルのクライアントと、エンドポイントとクライアントキーを入れた `installationSnippet` の結果(§14.9)。Web のコード片は、バージョン付きのファイル名とその integrity の値を持つ。1 ファイルのクライアントは常に書く。`installationSnippet` のファイルは、公開の URL がわかってから(`--public-url`、`--domain` からの `https://<domain>`、または `local` の既定値)だけ書き、実行の中でそう伝える。CLI のパッケージは、ビルドのときにクライアントのファイルとリリースのマニフェストを埋め込む。`init` はそれらのためにリポジトリもネットワークも読まない。 |
 | `initial-password.txt`(モード `0600`) | パスワードを作ったときだけ: 作ったパスワードごとに 1 行の `<e-mail> <password>`。 |
@@ -2590,7 +2620,7 @@ CLI が書くパスはすべて、先に解決し、出力ディレクトリの�
 - 既存の環境についてもう一度 `init` を実行するのは更新である: 答えの既定値は `ayumi.json` から取る。クライアントキー、ローカルのシークレット、パスワードのハッシュは、`--rotate-client-keys` や `--reset-admin` がなければそのまま残す。そのため、導入済みのコード片は有効なままである。対話モードでは、何かを書く前に変更点を挙げて確認する。
 - 既存の環境のクラウド、プロジェクトの接頭辞、リージョン、GCP のプロジェクト、Azure のサブスクリプション、レポート用タイムゾーンは変えられない。違う値はコード 2 で終わる。同じ状態の下で、別の資源やデータを指すことになるからである。
 - パスワードは `SEC-01` の形式でローカルでハッシュにする。作った最初のパスワードを除き、その平文は決して書かない。
-- クラウドでは、`ayumi.json` が `secretVersions` を持ち、`init` はそれを `<cloud>.tfvars` に `secret_versions` として書く(§19.1)。そこにすでにある数より下げることは決してない。最初の管理者のハッシュが変わったら `admin_password` を上げ、`--reset-admin` のたびに `recovery_password` を上げる。新しいハッシュがシークレットストアに届くようにするためである。
+- クラウドでは、`ayumi.json` が `secretVersions` を持ち、`init` はそれを `<cloud>.tfvars` に `secret_versions` として書く(§19.1)。そこにすでにある数より下げることは決してない。最初の管理者のハッシュが変わったら `admin_password` を上げ、`--reset-admin` のたびに `recovery_password` を上げ、クライアントシークレットが変わったら `oidc_client_secret` を上げる。新しい値がシークレットストアに届くようにするためである。
 - `ayumi.json` と `.tfvars` はシークレットを含まず、コミットしてよい。`environments/` の下のそれ以外はすべて Git で無視する。
 - コマンドは最後に、§19.6 の次に実行する正確なコマンドを表示する。`local` では、リポジトリのルートからサーバーを起動するコマンド `node --env-file=environments/<env>/.env.<env> packages/api/dist/server/index.mjs` を表示する。
 
@@ -2764,7 +2794,7 @@ environments/  generated by `ayumi-cx init`
 | **取り決め** | `canonicalJson(value)`、`fnv1a32(text)`、`formatTimestamp(epochMs)`、`parseTimestamp(text)`、`dayKey(epochMs, timezone)`、`ulid(nowMs, randomBytes)`、`truncateUnits(text, max)`、`constantTimeEqual(a, b)` |
 | **検証** | `validateEventName(name)`、`validateProperties(input, kind)`、`validateUserId(userId)`、`validateScreenName(name)`、`truncateTitle(title)` — 適合性ベクトルでテストする |
 | **プライバシー** | `cleanUrl(input, { queryAllowlist })`、`cleanReferrer(input)`、`redactPath(path, patterns)`、`redactText(text)`、`isPiiKey(key, config)`、`userKey(keys, userId)`、`hashedValue(keys, key, value)` |
-| **鍵・トークン・証明** | `deriveKeys(masterSecret, environment)`(§16.7 のマスターシークレットの行ごとに 1 つの鍵を、フィールド `user`、`property`、`assign`、`field`、`csrf`、`throttle`、`audit`、`auditTarget`、`handle`、`meta` に持つ)、`deriveTokenKey(tokenSecret, environment)`、`signDecisionToken(key, payload)`、`verifyDecisionToken(keys, token, { visitorId, now })`、`createIdentityProof(secret, input)`、`verifyIdentityProof(secrets, proof, input)`、`sealHandle(key, profileId, now, nonce?)`、`openHandle(key, handle, now)`、`auditHash(key, prevHash, entry)` |
+| **鍵・トークン・証明** | `deriveKeys(masterSecret, environment)`(§16.7 のマスターシークレットの行ごとに 1 つの鍵を、フィールド `user`、`property`、`assign`、`field`、`csrf`、`throttle`、`audit`、`auditTarget`、`handle`、`meta`、`sso` に持つ)、`deriveTokenKey(tokenSecret, environment)`、`signDecisionToken(key, payload)`、`verifyDecisionToken(keys, token, { visitorId, now })`、`createIdentityProof(secret, input)`、`verifyIdentityProof(secrets, proof, input)`、`sealHandle(key, profileId, now, nonce?)`、`openHandle(key, handle, now)`、`auditHash(key, prevHash, entry)` |
 | **ルール** | `evaluateRule(rule, profile, ctx)`、`globMatch(pattern, input)`、`matchTargeting(targeting, segmentRules, profile, request, ctx)`、`inSchedule(schedule, now)`、`evaluateTriggerConditions(conditions, properties)`、`referencedEventKeys(definition, segmentRules)` |
 | **お知らせ** | `assignArm(key, campaignId, revision, profileId, variants)`、`checkFrequency(frequency, state, ctx)`、`experimentSignature(definition)`、`definitionHash(definition, segmentRules)`、`validateDefinition(definition, policy)`、`campaignTransition(campaign, action, ctx)` — §7.9 の表と決まりを 1 つの副作用のない関数にしたもの |
 | **プロフィール** | `prepareEvents(input)`、`applyEvents(profile, events, ctx)`、`mergeProfiles(identified, anonymous, ctx)` — §4.4、§5.3、§7.11 で、形は下のとおり。`ringKey(eventId)` — §5.1 |

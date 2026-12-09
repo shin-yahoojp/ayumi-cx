@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   OTHER_OPERATOR_ID,
   apiError,
@@ -409,5 +409,132 @@ describe('Sign-in in Japanese', () => {
     await waitFor(() => {
       expect(screen.getByText(/コードが正しくありません/)).toBeInTheDocument()
     })
+  })
+})
+
+describe('Sign-in: single sign-on (SEC-27, SEC-28)', () => {
+  const STATE = 's'.repeat(43)
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('offers the company account only while single sign-on is on', async () => {
+    renderWithApp('/account', { session: null })
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Sign in with your company account' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('moves the browser to the authorization address that the API returns', async () => {
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
+    const { api, user, container } = renderWithApp('/account', {
+      session: null,
+      meta: { singleSignOn: 'on' },
+    })
+    const authorizationUrl = 'https://id.example.com/authorize?state=abc'
+    api.on('POST', '/auth/sso/start', json({ authorizationUrl }))
+    expectAllControlsLabelled(container)
+    expect(
+      screen.getByText('Your browser goes to your company’s sign-in page and comes back here afterwards.'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText(/E-mail address/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Sign in with your company account' }))
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith(authorizationUrl)
+    })
+    expect(api.requestsTo('POST', '/auth/sso/start')).toHaveLength(1)
+  })
+
+  it('refuses an authorization address that is not a web address', async () => {
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
+    const { api, user } = renderWithApp('/account', { session: null, meta: { singleSignOn: 'on' } })
+    api.on('POST', '/auth/sso/start', json({ authorizationUrl: 'data:text/html,<p>sign in</p>' }))
+    await user.click(await screen.findByRole('button', { name: 'Sign in with your company account' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('explains that the company sign-in service could not be reached', async () => {
+    const { api, user } = renderWithApp('/account', { session: null, meta: { singleSignOn: 'on' } })
+    api.on('POST', '/auth/sso/start', apiError(503, 'unavailable'))
+    await user.click(await screen.findByRole('button', { name: 'Sign in with your company account' }))
+    expect(
+      await screen.findByText('Your company’s sign-in service could not be reached. Try again in a moment.'),
+    ).toBeInTheDocument()
+  })
+
+  it('removes the code from the address, sends it and continues with the returned state', async () => {
+    window.history.replaceState(null, '', `/admin/?code=the-code&state=${STATE}`)
+    const { api } = renderWithApp('/account', { session: null, meta: { singleSignOn: 'on' } })
+    api.on('POST', '/auth/sso/callback', () => {
+      expect(window.location.search).toBe('')
+      api.session = makeSession()
+      return json({ state: 'full' })
+    })
+    api.on('GET', '/auth/sessions', emptySessions)
+    expect(await screen.findByRole('heading', { name: 'Account', level: 1 })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/admin/')
+    expect(window.location.search).toBe('')
+    expect(api.requestsTo('POST', '/auth/sso/callback')[0]?.body).toEqual({ code: 'the-code', state: STATE })
+  })
+
+  it('explains a refused callback without saying why', async () => {
+    window.history.replaceState(null, '', `/admin/?code=the-code&state=${STATE}`)
+    const { api } = renderWithApp('/account', { session: null, meta: { singleSignOn: 'on' } })
+    api.on('POST', '/auth/sso/callback', apiError(401, 'unauthenticated'))
+    expect(
+      await screen.findByText(
+        'The sign-in with your company account did not finish, or this e-mail address has no operator account that can be used in this environment. An administrator can check the account.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign in with your company account' })).toBeInTheDocument()
+  })
+
+  it('explains a cancelled company sign-in without sending anything', async () => {
+    window.history.replaceState(null, '', `/admin/?error=access_denied&state=${STATE}`)
+    const { api } = renderWithApp('/account', { session: null, meta: { singleSignOn: 'on' } })
+    expect(
+      await screen.findByText(
+        'The sign-in with your company account was cancelled or did not finish. Try again.',
+      ),
+    ).toBeInTheDocument()
+    expect(window.location.search).toBe('')
+    expect(api.requestsTo('POST', '/auth/sso/callback')).toHaveLength(0)
+  })
+
+  it('hides the password behind a button for the owner being recovered while password sign-in is off', async () => {
+    const { api, user } = renderWithApp('/account', {
+      session: null,
+      meta: { singleSignOn: 'on', passwordSignIn: 'off' },
+    })
+    expect(
+      await screen.findByText('Signing in with a password is turned off in this environment.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText(/E-mail address/)).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Sign in with a password (only for the owner being recovered)' }),
+    )
+    api.on('POST', '/auth/login', () => {
+      api.session = makeSession()
+      return json({ state: 'full' })
+    })
+    api.on('GET', '/auth/sessions', emptySessions)
+    await signInWithPassword(user)
+    expect(await screen.findByRole('heading', { name: 'Account', level: 1 })).toBeInTheDocument()
+  })
+
+  it('shows the single sign-on screen in Japanese with plain words', async () => {
+    renderWithApp('/account', {
+      session: null,
+      language: 'ja',
+      meta: { singleSignOn: 'on', passwordSignIn: 'off' },
+    })
+    expect(await screen.findByRole('button', { name: '会社のアカウントでログイン' })).toBeInTheDocument()
+    expect(screen.getByText('この環境では、パスワードでのログインを止めています。')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'パスワードでログイン(復旧するオーナーだけ)' }),
+    ).toBeInTheDocument()
   })
 })

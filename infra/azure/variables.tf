@@ -491,20 +491,83 @@ variable "labels" {
   }
 }
 
-variable "secret_versions" {
-  description = "Raising a number rewrites that secret and restarts the API. Keys: token, identity, edge, admin_password, recovery_password. Raise the edge number by exactly one at a time."
-  type        = map(number)
-  default = {
-    token             = 1
-    identity          = 1
-    edge              = 1
-    admin_password    = 1
-    recovery_password = 1
+variable "oidc_issuer" {
+  type        = string
+  default     = ""
+  description = "Issuer of single sign-on for the console (AYUMI_OIDC_ISSUER), exactly as the identity provider publishes it. Empty means no single sign-on."
+
+  validation {
+    condition     = var.oidc_issuer == "" || (length(var.oidc_issuer) <= 255 && can(regex("^https://[^/?#@\\s]+(/[^?#\\s]*)?$", var.oidc_issuer)))
+    error_message = "oidc_issuer must be empty or an https: URL of at most 255 characters without user information, query or fragment."
+  }
+}
+
+variable "oidc_client_id" {
+  type        = string
+  default     = ""
+  description = "Client id that the identity provider issued for the console (AYUMI_OIDC_CLIENT_ID). Set exactly when oidc_issuer is set."
+
+  validation {
+    condition     = (var.oidc_client_id == "") == (var.oidc_issuer == "") && (var.oidc_client_id == "" || can(regex("^[!-~]{1,255}$", var.oidc_client_id)))
+    error_message = "oidc_client_id must be 1 to 255 printable ASCII characters without spaces, and is needed exactly when oidc_issuer is set."
+  }
+}
+
+variable "oidc_allowed_domains" {
+  type        = list(string)
+  default     = []
+  description = "E-mail domains that may sign in through single sign-on (AYUMI_OIDC_ALLOWED_DOMAINS). Empty allows every domain."
+
+  validation {
+    condition     = length(var.oidc_allowed_domains) <= 50 && alltrue([for domain in var.oidc_allowed_domains : length(domain) <= 253 && can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$", domain))])
+    error_message = "oidc_allowed_domains lists at most 50 lower-case domain names."
   }
 
   validation {
-    condition     = alltrue([for name in keys(var.secret_versions) : contains(["token", "identity", "edge", "admin_password", "recovery_password"], name)])
-    error_message = "secret_versions accepts only the keys token, identity, edge, admin_password and recovery_password."
+    condition     = length(var.oidc_allowed_domains) == 0 || var.oidc_issuer != ""
+    error_message = "oidc_allowed_domains needs single sign-on (oidc_issuer)."
+  }
+}
+
+variable "password_sign_in" {
+  type        = string
+  default     = "on"
+  description = "Whether operators may sign in with a password (AYUMI_PASSWORD_SIGN_IN). off keeps it only for the recovery owner and needs single sign-on."
+
+  validation {
+    condition     = contains(["on", "off"], var.password_sign_in) && (var.password_sign_in == "on" || var.oidc_issuer != "")
+    error_message = "password_sign_in must be on or off, and off needs single sign-on (oidc_issuer)."
+  }
+}
+
+variable "oidc_client_secret" {
+  type        = string
+  default     = ""
+  ephemeral   = true
+  sensitive   = true
+  description = "Client secret of single sign-on. Supplied through TF_VAR_oidc_client_secret; never stored in the state."
+
+  validation {
+    condition     = var.oidc_client_secret == "" ? var.oidc_issuer == "" : (var.oidc_issuer != "" && can(regex("^[!-~]{1,512}$", var.oidc_client_secret)))
+    error_message = "oidc_client_secret must be 1 to 512 printable ASCII characters without spaces, and is needed exactly when oidc_issuer is set."
+  }
+}
+
+variable "secret_versions" {
+  description = "Raising a number rewrites that secret and restarts the API. Keys: token, identity, edge, admin_password, recovery_password, oidc_client_secret. Raise the edge number by exactly one at a time."
+  type        = map(number)
+  default = {
+    token              = 1
+    identity           = 1
+    edge               = 1
+    admin_password     = 1
+    recovery_password  = 1
+    oidc_client_secret = 1
+  }
+
+  validation {
+    condition     = alltrue([for name in keys(var.secret_versions) : contains(["token", "identity", "edge", "admin_password", "recovery_password", "oidc_client_secret"], name)])
+    error_message = "secret_versions accepts only the keys token, identity, edge, admin_password, recovery_password and oidc_client_secret."
   }
 
   validation {

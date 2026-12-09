@@ -5,12 +5,16 @@ import {
   reauthRequestSchema,
   reauthResponseSchema,
   sessionResponseSchema,
+  ssoCallbackRequestSchema,
+  ssoStartResponseSchema,
   type LoginRequest,
   type LoginResponse,
   type MetaResponse,
   type ReauthRequest,
   type ReauthResponse,
   type SessionResponse,
+  type SsoCallbackRequest,
+  type SsoStartResponse,
 } from '@ayumi-cx/core'
 import type { ApiClient } from './client.js'
 import { isApiError } from './errors.js'
@@ -40,6 +44,17 @@ export function login(client: ApiClient, body: LoginRequest): Promise<LoginRespo
   return client.post('/auth/login', body, loginResponseSchema, {
     access: 'public',
     bodySchema: loginRequestSchema,
+  })
+}
+
+export function startSingleSignOn(client: ApiClient): Promise<SsoStartResponse> {
+  return client.post('/auth/sso/start', undefined, ssoStartResponseSchema, { access: 'public' })
+}
+
+export function finishSingleSignOn(client: ApiClient, body: SsoCallbackRequest): Promise<LoginResponse> {
+  return client.post('/auth/sso/callback', body, loginResponseSchema, {
+    access: 'public',
+    bodySchema: ssoCallbackRequestSchema,
   })
 }
 

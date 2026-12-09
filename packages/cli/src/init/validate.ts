@@ -266,6 +266,40 @@ export function checkPublicUrl(text: string, cloud: Cloud): Checked<string> {
   return ok(url.origin)
 }
 
+const MAX_ISSUER_UNITS = 255
+const MAX_ALLOWED_DOMAINS = 50
+const OIDC_CLIENT_ID_PATTERN = /^[\x21-\x7e]{1,255}$/
+const OIDC_CLIENT_SECRET_PATTERN = /^[\x21-\x26\x28-\x5b\x5d-\x7e]{1,512}$/
+
+// SEC-27: the issuer is used exactly as written, so it must survive the URL parser unchanged.
+export function checkOidcIssuer(text: string, cloud: Cloud): Checked<string> {
+  if (text.length > MAX_ISSUER_UNITS || text.includes('?') || text.includes('#')) return fail('oidc_issuer')
+  if (!URL.canParse(text)) return fail('oidc_issuer')
+  const url = new URL(text)
+  if (url.username !== '' || url.password !== '') return fail('oidc_issuer')
+  if (url.href !== text && url.href !== `${text}/`) return fail('oidc_issuer')
+  if (url.protocol === 'https:') return ok(text)
+  const relaxed = cloud === 'local' && url.protocol === 'http:' && isLoopbackHost(url.hostname)
+  return relaxed ? ok(text) : fail('oidc_issuer_https')
+}
+
+export function checkOidcClientId(text: string): Checked<string> {
+  return OIDC_CLIENT_ID_PATTERN.test(text) ? ok(text) : fail('oidc_client_id')
+}
+
+export function checkOidcClientSecret(text: string): Checked<string> {
+  return OIDC_CLIENT_SECRET_PATTERN.test(text) ? ok(text) : fail('oidc_client_secret')
+}
+
+export function checkDomainList(text: string): Checked<string[]> {
+  const entries = splitList(text)
+  if (entries === null || entries.length > MAX_ALLOWED_DOMAINS) return fail('list_too_long')
+  for (const entry of entries) {
+    if (!isPlainHostName(entry) || !entry.includes('.')) return fail('domain')
+  }
+  return ok(unique(entries))
+}
+
 export function checkPassword(password: string, email: string): Checked<string> {
   const result = validatePassword(password, email)
   return result.valid ? ok(password) : fail(`password_${result.reason}`)

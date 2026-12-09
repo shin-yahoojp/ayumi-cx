@@ -120,3 +120,14 @@ resource "azurerm_key_vault_secret" "recovery_password" {
     }
   }
 }
+
+resource "azurerm_key_vault_secret" "oidc_client_secret" {
+  count            = local.has_single_sign_on ? 1 : 0
+  name             = "oidc-client-secret"
+  key_vault_id     = azurerm_key_vault.main.id
+  value_wo         = var.oidc_client_secret
+  value_wo_version = local.secret_versions["oidc_client_secret"]
+  content_type     = "ayumi single sign-on client secret"
+  tags             = local.tags
+  depends_on       = [time_sleep.deployer_secrets_ready]
+}

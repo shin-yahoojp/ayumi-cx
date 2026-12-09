@@ -16,6 +16,7 @@ export interface ApiVariables {
   clientAddress: ClientAddress
   principal: Principal
   body: unknown
+  answerCookies: readonly string[]
 }
 
 export interface ApiEnv {
@@ -31,6 +32,16 @@ export function getRequestId(c: ApiContext): string {
 
 export function getClientAddress(c: ApiContext): ClientAddress {
   return c.get('clientAddress')
+}
+
+// A cookie that the response carries also when the request ends in an error answer.
+export function setAnswerCookie(c: ApiContext, cookie: string): void {
+  c.set('answerCookies', [...c.get('answerCookies'), cookie])
+}
+
+export function withAnswerCookies(c: ApiContext, response: Response): Response {
+  for (const cookie of c.get('answerCookies')) response.headers.append('Set-Cookie', cookie)
+  return response
 }
 
 export function getPrincipal(c: ApiContext): Principal {

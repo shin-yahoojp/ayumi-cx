@@ -70,6 +70,8 @@ export const SPEC_ROUTES: readonly SpecRoute[] = [
 
   open('GET', '/v1/admin/meta', 'none'),
   open('POST', '/v1/admin/auth/login', 'none'),
+  open('POST', '/v1/admin/auth/sso/start', 'none'),
+  open('POST', '/v1/admin/auth/sso/callback', 'none'),
   admin('GET', '/auth/session', [], { states: EVERY_STATE }),
   admin('POST', '/auth/mfa/verify', [], { states: ['pending_mfa'] }),
   admin('POST', '/auth/mfa/enroll', [], { states: ['pending_enrollment', 'full'], reauth: true }),

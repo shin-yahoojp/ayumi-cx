@@ -14,6 +14,7 @@ import { operatorRoutes } from './operators.js'
 import { authServices } from './services.js'
 import type { AuthRuntime } from './services.js'
 import { signInRoutes } from './sign-in.js'
+import { ssoRoutes } from './sso.js'
 
 export { AUDIT_ACTIONS } from './audit.js'
 export { corePasswordHasher, createHashingQueue } from './hashing.js'
@@ -34,6 +35,7 @@ export function createAuthModule(deps: ModuleDeps, options: AuthModuleOptions = 
     routes: Object.freeze([
       ...metaRoutes(runtime),
       ...signInRoutes(runtime),
+      ...ssoRoutes(runtime),
       ...mfaRoutes(runtime),
       ...accountRoutes(runtime),
       ...credentialTokenRoutes(runtime),

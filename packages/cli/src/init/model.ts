@@ -56,6 +56,10 @@ export interface Answers {
   readonly wafPolicyId: string | null
   readonly publicUrl: string | null
   readonly recoveryOwnerEmail: string | null
+  readonly oidcIssuer: string | null
+  readonly oidcClientId: string | null
+  readonly oidcAllowedDomains: readonly string[]
+  readonly passwordSignIn: OnOff
 }
 
 export interface Tuning {
@@ -90,6 +94,7 @@ export const SECRET_VERSION_NAMES = [
   'edge',
   'admin_password',
   'recovery_password',
+  'oidc_client_secret',
 ] as const
 export type SecretVersionName = (typeof SECRET_VERSION_NAMES)[number]
 export type SecretVersions = Readonly<Record<SecretVersionName, number>>
@@ -100,6 +105,7 @@ export const DEFAULT_SECRET_VERSIONS: SecretVersions = {
   edge: 1,
   admin_password: 1,
   recovery_password: 1,
+  oidc_client_secret: 1,
 }
 
 export interface EnvironmentRecord {
@@ -119,6 +125,7 @@ export interface LocalSecrets {
 export interface StoredSecrets {
   readonly adminPasswordHash: string | null
   readonly recoveryPasswordHash: string | null
+  readonly oidcClientSecret: string | null
   readonly local: Partial<LocalSecrets>
   readonly names: readonly string[]
   readonly invalid: readonly string[]

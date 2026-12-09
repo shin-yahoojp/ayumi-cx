@@ -33,7 +33,7 @@ locals {
   })
 
   secret_versions = merge(
-    { token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1 },
+    { token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1, oidc_client_secret = 1 },
     var.secret_versions
   )
 
@@ -46,10 +46,12 @@ locals {
     edge            = "edge-secret"
     bootstrap_admin = "bootstrap-admin-password-hash"
     recovery        = "recovery-password-hash"
+    oidc_client     = "oidc-client-secret"
   }
 
   has_bootstrap_admin = var.admin_email != ""
   has_recovery_owner  = var.recovery_owner_email != ""
+  has_single_sign_on  = var.oidc_issuer != ""
   has_custom_domain   = var.custom_domain != ""
   waf_enabled         = var.waf_policy_id != "" || (var.enable_waf != null ? var.enable_waf : var.env_kind == "production")
   waf_owned           = local.waf_enabled && var.waf_policy_id == ""
@@ -121,11 +123,17 @@ locals {
       AYUMI_OBJECT_STORAGE          = "s3"
       AYUMI_S3_BUCKET               = aws_s3_bucket.uploads.id
       AYUMI_IMAGE_TOTAL_MB          = tostring(var.uploaded_image_total_mb)
+      AYUMI_PASSWORD_SIGN_IN        = var.password_sign_in
       SECRETS_REVISION              = local.secrets_revision
     },
     local.client_key_variables,
     local.has_bootstrap_admin ? { AYUMI_BOOTSTRAP_ADMIN_EMAIL = var.admin_email } : {},
     local.has_recovery_owner ? { AYUMI_RECOVERY_OWNER_EMAIL = var.recovery_owner_email } : {},
+    local.has_single_sign_on ? {
+      AYUMI_OIDC_ISSUER          = var.oidc_issuer
+      AYUMI_OIDC_CLIENT_ID       = var.oidc_client_id
+      AYUMI_OIDC_ALLOWED_DOMAINS = join(",", var.oidc_allowed_domains)
+    } : {},
   )
 
   manifest          = jsondecode(file("${var.static_dir}/ayumi-manifest.json"))

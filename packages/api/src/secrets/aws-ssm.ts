@@ -13,6 +13,7 @@ export const SSM_PARAMETER_NAMES: Readonly<Record<SecretName, string>> = Object.
   edge: 'edge-secret',
   bootstrapPasswordHash: 'bootstrap-admin-password-hash',
   recoveryPasswordHash: 'recovery-password-hash',
+  oidcClientSecret: 'oidc-client-secret',
 })
 
 export interface ParameterRequest {

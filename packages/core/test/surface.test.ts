@@ -165,6 +165,7 @@ const SPEC_TYPES = [
   'SessionState',
   'EnvKind',
   'MetaResponse',
+  'SsoCallbackRequest',
   'SessionResponse',
   'OperatorSession',
   'CampaignInput',
@@ -449,6 +450,7 @@ describe('Appendix A: one schema per type of the specification', () => {
     expectTypeOf<z.output<typeof core.sessionStateSchema>>().toEqualTypeOf<core.SessionState>()
     expectTypeOf<z.output<typeof core.envKindSchema>>().toEqualTypeOf<core.EnvKind>()
     expectTypeOf<z.output<typeof core.metaResponseSchema>>().toEqualTypeOf<core.MetaResponse>()
+    expectTypeOf<z.output<typeof core.ssoCallbackRequestSchema>>().toEqualTypeOf<core.SsoCallbackRequest>()
     expectTypeOf<z.output<typeof core.sessionResponseSchema>>().toEqualTypeOf<core.SessionResponse>()
     expectTypeOf<z.output<typeof core.operatorSessionSchema>>().toEqualTypeOf<core.OperatorSession>()
     expectTypeOf<z.output<typeof core.campaignInputSchema>>().toEqualTypeOf<core.CampaignInput>()

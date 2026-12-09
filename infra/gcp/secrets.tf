@@ -22,7 +22,7 @@ resource "google_secret_manager_secret" "this" {
   project             = var.gcp_project_id
   secret_id           = each.value
   labels              = local.labels
-  deletion_protection = var.deletion_protection && !contains(["edge", "admin_password", "recovery_password"], each.key)
+  deletion_protection = var.deletion_protection && !contains(["edge", "admin_password", "recovery_password", "oidc_client"], each.key)
 
   replication {
     user_managed {
@@ -105,6 +105,18 @@ resource "google_secret_manager_secret_version" "recovery_password" {
   secret                 = google_secret_manager_secret.this["recovery_password"].id
   secret_data_wo         = var.recovery_password_hash
   secret_data_wo_version = local.secret_versions.recovery_password
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "google_secret_manager_secret_version" "oidc_client_secret" {
+  count = local.single_sign_on ? 1 : 0
+
+  secret                 = google_secret_manager_secret.this["oidc_client"].id
+  secret_data_wo         = var.oidc_client_secret
+  secret_data_wo_version = local.secret_versions.oidc_client_secret
 
   lifecycle {
     create_before_destroy = true

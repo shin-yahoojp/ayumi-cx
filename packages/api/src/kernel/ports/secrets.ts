@@ -5,6 +5,7 @@ export const SECRET_NAMES = [
   'edge',
   'bootstrapPasswordHash',
   'recoveryPasswordHash',
+  'oidcClientSecret',
 ] as const
 
 export type SecretName = (typeof SECRET_NAMES)[number]

@@ -25,6 +25,8 @@ export function makeMeta(overrides: Partial<MetaResponse> = {}): MetaResponse {
     timezone: 'Asia/Tokyo',
     mfa: 'required',
     approval: 'required',
+    singleSignOn: 'off',
+    passwordSignIn: 'on',
     ...overrides,
   })
 }

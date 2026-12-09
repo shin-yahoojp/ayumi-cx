@@ -46,7 +46,7 @@ import {
   renderEnvFile,
   renderRecord,
 } from './store.js'
-import { checkEmail, checkPassword } from './validate.js'
+import { checkEmail, checkOidcClientSecret, checkPassword } from './validate.js'
 import type { Checked } from './validate.js'
 
 const SECRET_MODE = 0o600
@@ -143,6 +143,38 @@ function checkModes(session: Session): void {
   if (session.interactive && session.switches.has('--admin-password-stdin')) {
     throw new InputError(m.stdinNeedsNonInteractive)
   }
+  if (!session.switches.has('--oidc-client-secret-stdin')) return
+  if (session.switches.has('--admin-password-stdin')) throw new InputError(m.secretStdinConflict)
+  if (session.interactive) throw new InputError(m.clientSecretStdinNeedsNonInteractive)
+}
+
+// SEC-44: the client secret comes from standard input or a hidden prompt, never from a flag value.
+async function obtainClientSecret(
+  session: Session,
+  answers: Answers,
+  storedSecret: string | null,
+): Promise<string | null> {
+  const m = session.messages
+  const fromStdin = session.switches.has('--oidc-client-secret-stdin')
+  if (answers.oidcIssuer === null) {
+    if (fromStdin) throw new InputError(m.clientSecretStdinNeedsIssuer)
+    return null
+  }
+  if (fromStdin) {
+    const text = stripNewline(await session.io.readStdin(MAX_STDIN_BYTES))
+    if (text === '') throw new InputError(m.clientSecretMissing)
+    return requireValid(session, '--oidc-client-secret-stdin', checkOidcClientSecret(text))
+  }
+  if (storedSecret !== null) return storedSecret
+  if (!session.interactive) throw new InputError(m.clientSecretMissing)
+  const answer = await session.io.prompts.password({
+    message: m.promptClientSecret,
+    validate: (value) => {
+      const checked = checkOidcClientSecret(value)
+      return checked.ok ? undefined : problemText(session.lang, checked.problem)
+    },
+  })
+  return requireValid(session, m.promptClientSecret, checkOidcClientSecret(answer))
 }
 
 async function readRecord(io: CliIo, root: string, env: string): Promise<EnvironmentRecord | null> {
@@ -166,7 +198,14 @@ async function readSecrets(
     throw new InputError(session.messages.envFileUnreadable(path))
   }
   if (content === null)
-    return { adminPasswordHash: null, recoveryPasswordHash: null, local: {}, names: [], invalid: [] }
+    return {
+      adminPasswordHash: null,
+      recoveryPasswordHash: null,
+      oidcClientSecret: null,
+      local: {},
+      names: [],
+      invalid: [],
+    }
   const unreadable = firstUnreadableLine(content)
   if (unreadable !== null) throw new InputError(session.messages.envLineUnreadable(path, unreadable))
   const stored = readStoredSecrets(parseEnvFile(content), local, isPasswordHash)
@@ -292,10 +331,12 @@ async function resolveSecrets(
     if (stored !== null && resolved.generated.length > 0)
       session.notices.push(m.secretsGenerated(resolved.generated.join(', ')))
   }
+  const oidcClientSecret = await obtainClientSecret(session, answers, storedSecrets.oidcClientSecret)
   return {
     env: {
       adminPasswordHash,
       recoveryPasswordHash: recoveryOwnerEmail === null ? null : recoveryPasswordHash,
+      oidcClientSecret,
       local,
     },
     generatedPasswords,
@@ -337,6 +378,10 @@ function raiseSecretVersions(
     [
       'recovery_password',
       next.recoveryPasswordHash !== null && next.recoveryPasswordHash !== storedSecrets.recoveryPasswordHash,
+    ],
+    [
+      'oidc_client_secret',
+      next.oidcClientSecret !== null && next.oidcClientSecret !== storedSecrets.oidcClientSecret,
     ],
   ]
   for (const [name, isChanged] of changed) {

@@ -95,6 +95,10 @@ export function tfvarsEntries(
     ['profile_retention_days', tuning.profileRetentionDays],
     ['counter_shards', tuning.counterShards],
     ['uploaded_image_total_mb', tuning.uploadedImageTotalMb],
+    ['oidc_issuer', answers.oidcIssuer ?? ''],
+    ['oidc_client_id', answers.oidcClientId ?? ''],
+    ['oidc_allowed_domains', answers.oidcAllowedDomains],
+    ['password_sign_in', answers.passwordSignIn],
   ]
   const specific: (readonly [string, HclValue])[] =
     answers.cloud === 'aws'
@@ -144,6 +148,7 @@ function portOf(publicUrl: string): string {
 export interface EnvSecrets {
   readonly adminPasswordHash: string
   readonly recoveryPasswordHash: string | null
+  readonly oidcClientSecret: string | null
   readonly local: LocalSecrets | null
 }
 
@@ -164,6 +169,15 @@ export function localEnvEntries(
       ? ([
           ['AYUMI_RECOVERY_OWNER_EMAIL', answers.recoveryOwnerEmail],
           ['AYUMI_RECOVERY_PASSWORD_HASH', secrets.recoveryPasswordHash],
+        ] as const)
+      : []
+  const singleSignOn =
+    answers.oidcIssuer !== null && answers.oidcClientId !== null && secrets.oidcClientSecret !== null
+      ? ([
+          ['AYUMI_OIDC_ISSUER', answers.oidcIssuer],
+          ['AYUMI_OIDC_CLIENT_ID', answers.oidcClientId],
+          ['AYUMI_OIDC_CLIENT_SECRET', secrets.oidcClientSecret],
+          ['AYUMI_OIDC_ALLOWED_DOMAINS', listValue(answers.oidcAllowedDomains)],
         ] as const)
       : []
   return [
@@ -189,6 +203,8 @@ export function localEnvEntries(
     ['AYUMI_BOOTSTRAP_ADMIN_EMAIL', answers.adminEmail],
     ['AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH', secrets.adminPasswordHash],
     ...recovery,
+    ...singleSignOn,
+    ['AYUMI_PASSWORD_SIGN_IN', answers.passwordSignIn],
     ['AYUMI_MFA', answers.mfa],
     ['AYUMI_PUBLISH_APPROVAL', answers.approval],
     ['AYUMI_TIMEZONE', answers.timezone],
@@ -213,6 +229,7 @@ export function cloudEnvEntries(
   if (recoveryOwnerEmail !== null && secrets.recoveryPasswordHash !== null) {
     entries.push(['TF_VAR_recovery_password_hash', secrets.recoveryPasswordHash])
   }
+  if (secrets.oidcClientSecret !== null) entries.push(['TF_VAR_oidc_client_secret', secrets.oidcClientSecret])
   return entries
 }
 

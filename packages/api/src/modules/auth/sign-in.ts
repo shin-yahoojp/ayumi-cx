@@ -113,7 +113,9 @@ export function signInRoutes(runtime: AuthRuntime): RouteDefinition[] {
     const address = addressSubject(c)
     const basisMs = clock.now()
     const before = await throttle.loginCounters(email, address)
-    const stored = await findOperatorUniformly(operators, email)
+    const found = await findOperatorUniformly(operators, email)
+    // SEC-28: with password sign-in off, every address but the recovery owner's is answered as unknown.
+    const stored = config.passwordSignIn || email === config.recoveryOwnerEmail ? found : null
     const trusted = isTrustedDevice(runtime, stored, await deviceHash(runtime, c))
     // An unknown address is treated like an account with stored cookies, so the account-wide block does
     // not tell existing accounts from unknown ones.

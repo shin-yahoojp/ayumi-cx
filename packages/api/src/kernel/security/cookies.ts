@@ -2,15 +2,22 @@ import type { Config } from '../config/config.js'
 
 export const SESSION_COOKIE = 'ayumi_session'
 export const DEVICE_COOKIE = 'ayumi_device'
+export const SSO_COOKIE = 'ayumi_sso'
 export const DEVICE_COOKIE_MAX_AGE_SECONDS = 7_776_000
 const HOST_PREFIX = '__Host-'
 const MAX_COOKIE_HEADER_UNITS = 8192
 const COOKIE_VALUE_PATTERN = /^[A-Za-z0-9_-]{1,256}$/
 
-export type CookieKind = 'session' | 'device'
+export type CookieKind = 'session' | 'device' | 'sso'
+
+const COOKIE_NAMES: Readonly<Record<CookieKind, string>> = Object.freeze({
+  session: SESSION_COOKIE,
+  device: DEVICE_COOKIE,
+  sso: SSO_COOKIE,
+})
 
 export function cookieName(config: Config, kind: CookieKind): string {
-  const base = kind === 'session' ? SESSION_COOKIE : DEVICE_COOKIE
+  const base = COOKIE_NAMES[kind]
   return config.loopback ? base : `${HOST_PREFIX}${base}`
 }
 

@@ -40,6 +40,7 @@ resource "aws_lambda_function" "api" {
     aws_ssm_parameter.edge_secret,
     aws_ssm_parameter.bootstrap_admin_password_hash,
     aws_ssm_parameter.recovery_password_hash,
+    aws_ssm_parameter.oidc_client_secret,
   ]
 }
 

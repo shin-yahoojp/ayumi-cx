@@ -16,10 +16,29 @@ export interface Operator {
   readonly password: string
 }
 
+export interface SingleSignOn {
+  readonly issuer: string
+  readonly clientId: string
+  readonly clientSecret: string
+  readonly passwordSignIn: 'on' | 'off'
+}
+
 export interface ApiOptions {
   readonly mfa: 'optional' | 'required'
   readonly approval: 'off' | 'required'
   readonly allowedOrigin: string
+  readonly port?: number
+  readonly singleSignOn?: SingleSignOn
+}
+
+function singleSignOnEnvironment(settings: SingleSignOn | undefined): Record<string, string> {
+  if (settings === undefined) return {}
+  return {
+    AYUMI_OIDC_ISSUER: settings.issuer,
+    AYUMI_OIDC_CLIENT_ID: settings.clientId,
+    AYUMI_OIDC_CLIENT_SECRET: settings.clientSecret,
+    AYUMI_PASSWORD_SIGN_IN: settings.passwordSignIn,
+  }
 }
 
 export interface ApiProcess {
@@ -98,7 +117,7 @@ function stopChild(child: ChildProcess): Promise<void> {
 
 export async function startApi(options: ApiOptions): Promise<ApiProcess> {
   assertBuilt()
-  const port = await freePort()
+  const port = options.port ?? (await freePort())
   const origin = `http://127.0.0.1:${String(port)}`
   const owner: Operator = { email: 'owner@example.com', password: randomPassword() }
   const clientKey = `ck_web_${randomBytes(16).toString('hex')}`
@@ -123,6 +142,7 @@ export async function startApi(options: ApiOptions): Promise<ApiProcess> {
     AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH: await hashPassword(owner.password),
     AYUMI_MFA: options.mfa,
     AYUMI_PUBLISH_APPROVAL: options.approval,
+    ...singleSignOnEnvironment(options.singleSignOn),
   }
   const logs: string[] = []
   const child = spawn(process.execPath, ['--no-warnings', SERVER_BUNDLE], {

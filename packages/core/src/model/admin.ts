@@ -106,6 +106,9 @@ const CODE_PATTERN = /^[0-9A-Za-z -]{6,40}$/
 const CREDENTIAL_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/
 const TOTP_SECRET_PATTERN = /^[A-Z2-7]{32}$/
 const SEGMENT_KEY_PATTERN = prefixedIdPattern(ID_PREFIXES.segment)
+const SSO_CODE_PATTERN = /^[\x21-\x7e]{1,2048}$/
+const SSO_STATE_PATTERN = /^[A-Za-z0-9_-]{43}$/
+const MAX_AUTHORIZATION_URL_UNITS = 8192
 
 export const MAX_SESSIONS_LISTED = 20
 export const MAX_SEGMENTS = 200
@@ -127,6 +130,7 @@ export const environmentNameSchema = z.string().regex(ENVIRONMENT_PATTERN)
 export const mfaModeSchema = z.enum(['required', 'optional'])
 export const approvalSettingSchema = z.enum(['required', 'off'])
 export const identityVerificationSchema = z.enum(['required', 'unverified'])
+export const onOffSchema = z.enum(['on', 'off'])
 export const approvalModeSchema = z.enum(['two_person', 'solo', 'off'])
 export type ApprovalMode = z.infer<typeof approvalModeSchema>
 
@@ -144,6 +148,8 @@ export const metaResponseSchema = z.strictObject({
   timezone: timezoneSchema,
   mfa: mfaModeSchema,
   approval: approvalSettingSchema,
+  singleSignOn: onOffSchema,
+  passwordSignIn: onOffSchema,
 })
 export type MetaResponse = z.infer<typeof metaResponseSchema>
 
@@ -152,6 +158,17 @@ export type LoginRequest = z.infer<typeof loginRequestSchema>
 
 export const loginResponseSchema = z.strictObject({ state: sessionStateSchema })
 export type LoginResponse = z.infer<typeof loginResponseSchema>
+
+export const ssoStartResponseSchema = z.strictObject({
+  authorizationUrl: z.string().min(1).max(MAX_AUTHORIZATION_URL_UNITS),
+})
+export type SsoStartResponse = z.infer<typeof ssoStartResponseSchema>
+
+export const ssoCallbackRequestSchema = z.strictObject({
+  code: z.string().regex(SSO_CODE_PATTERN),
+  state: z.string().regex(SSO_STATE_PATTERN),
+})
+export type SsoCallbackRequest = z.infer<typeof ssoCallbackRequestSchema>
 
 export const sessionOperatorSchema = operatorSchema
   .pick({

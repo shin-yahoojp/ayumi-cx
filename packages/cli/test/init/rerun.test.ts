@@ -335,8 +335,9 @@ describe('running init again', () => {
       edge: 1,
       admin_password: 1,
       recovery_password: 1,
+      oidc_client_secret: 1,
     })
-    expect(tfvarsOf(io)).toMatch(/^secret_versions\s+= \{\n {2}token {13}= 1\n/m)
+    expect(tfvarsOf(io)).toMatch(/^secret_versions\s+= \{\n {2}token {14}= 1\n/m)
     const reset = [
       'init',
       '--non-interactive',
@@ -353,7 +354,7 @@ describe('running init again', () => {
     const second = again(first)
     expect(await run(reset, second), second.output()).toBe(0)
     expect(versionsOf(second).recovery_password).toBe(3)
-    expect(tfvarsOf(second)).toMatch(/recovery_password = 3/)
+    expect(tfvarsOf(second)).toMatch(/recovery_password {2}= 3/)
     const edited = again(second)
     edited.fs.addFile(envPath('stg', 'aws.tfvars'), tfvarsOf(second).replace(/edge( +)= 1/, 'edge$1= 4'))
     expect(await run(['init', '--non-interactive', '--env', 'stg'], edited), edited.output()).toBe(0)
@@ -363,8 +364,9 @@ describe('running init again', () => {
       edge: 4,
       admin_password: 1,
       recovery_password: 3,
+      oidc_client_secret: 1,
     })
-    expect(tfvarsOf(edited)).toMatch(/edge {14}= 4/)
+    expect(tfvarsOf(edited)).toMatch(/edge {15}= 4/)
     const newAdmin = again(edited, STRONG_PASSWORD)
     expect(
       await run(['init', '--non-interactive', '--env', 'stg', '--admin-password-stdin'], newAdmin),

@@ -93,3 +93,15 @@ resource "aws_ssm_parameter" "recovery_password_hash" {
   description      = "Password hash of the recovery owner."
   tags             = local.tags
 }
+
+resource "aws_ssm_parameter" "oidc_client_secret" {
+  count = local.has_single_sign_on ? 1 : 0
+
+  name             = "${local.secrets_prefix}/${local.secret_names.oidc_client}"
+  type             = "SecureString"
+  tier             = "Standard"
+  value_wo         = var.oidc_client_secret
+  value_wo_version = local.secret_versions["oidc_client_secret"]
+  description      = "Client secret of single sign-on."
+  tags             = local.tags
+}

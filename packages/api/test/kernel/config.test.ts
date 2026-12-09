@@ -99,6 +99,8 @@ describe('parseConfig', () => {
       staticDir: null,
       webManifestPath: null,
       logLevel: 'info',
+      oidc: null,
+      passwordSignIn: true,
     } satisfies Config)
   })
 
@@ -192,8 +194,8 @@ describe('parseConfig', () => {
     })
   })
 
-  it('knows 57 variables besides PORT', () => {
-    expect(KNOWN_VARIABLES.size).toBe(57)
+  it('knows 62 variables besides PORT', () => {
+    expect(KNOWN_VARIABLES.size).toBe(62)
     expect([...KNOWN_VARIABLES].every((name) => name.startsWith('AYUMI_'))).toBe(true)
   })
 
@@ -471,6 +473,61 @@ describe('parseConfig', () => {
     expect(config.urlQueryAllowlist).toEqual([])
     expect(config.allowedOrigins).toEqual([])
     expect(config.linkSchemes).toEqual([])
+  })
+
+  it('reads single sign-on and the password sign-in switch', () => {
+    const config = createTestConfig({
+      AYUMI_OIDC_ISSUER: 'https://id.example.com/tenant/',
+      AYUMI_OIDC_CLIENT_ID: 'ayumi-console',
+      AYUMI_OIDC_ALLOWED_DOMAINS: 'example.com, corp.example.org,example.com',
+      AYUMI_PASSWORD_SIGN_IN: 'off',
+    })
+    expect(config.oidc).toEqual({
+      issuer: 'https://id.example.com/tenant/',
+      clientId: 'ayumi-console',
+      allowedDomains: ['example.com', 'corp.example.org'],
+    })
+    expect(config.passwordSignIn).toBe(false)
+    expect(describeConfig(config)).toMatchObject({ singleSignOn: true, passwordSignIn: false })
+    expect(JSON.stringify(describeConfig(config))).not.toContain('id.example.com')
+  })
+
+  it.each([
+    'https://ID.example.com',
+    'https://id.example.com?tenant=1',
+    'https://id.example.com#top',
+    'https://user@id.example.com',
+    'ftp://id.example.com',
+    'https://id.example.com/a/../b',
+    'id.example.com',
+    `https://id.example.com/${'a'.repeat(240)}`,
+  ])('refuses the issuer %s', (issuer) => {
+    expect(violationsOf({ AYUMI_OIDC_ISSUER: issuer, AYUMI_OIDC_CLIENT_ID: 'ayumi' })).toEqual([
+      expect.objectContaining({ variable: 'AYUMI_OIDC_ISSUER', problem: 'malformed' }),
+    ])
+  })
+
+  it('refuses a malformed client id, domain list or switch and single sign-on settings that come alone', () => {
+    const sso = { AYUMI_OIDC_ISSUER: 'https://id.example.com', AYUMI_OIDC_CLIENT_ID: 'ayumi' }
+    expect(violationsOf({ ...sso, AYUMI_OIDC_CLIENT_ID: 'with space' })[0]).toMatchObject({
+      variable: 'AYUMI_OIDC_CLIENT_ID',
+      problem: 'malformed',
+    })
+    expect(violationsOf({ ...sso, AYUMI_OIDC_ALLOWED_DOMAINS: 'Example.com' })[0]).toMatchObject({
+      variable: 'AYUMI_OIDC_ALLOWED_DOMAINS',
+      problem: 'malformed',
+    })
+    const domains = Array.from({ length: 51 }, (_, index) => `d${String(index)}.example.com`).join(',')
+    expect(violationsOf({ ...sso, AYUMI_OIDC_ALLOWED_DOMAINS: domains })).toHaveLength(1)
+    expect(violationsOf({ AYUMI_PASSWORD_SIGN_IN: 'no' })[0]).toMatchObject({ problem: 'malformed' })
+    expect(violationsOf({ AYUMI_OIDC_ISSUER: sso.AYUMI_OIDC_ISSUER })[0]).toMatchObject({
+      variable: 'AYUMI_OIDC_ISSUER',
+      problem: 'conflict',
+    })
+    expect(violationsOf({ AYUMI_OIDC_CLIENT_ID: 'ayumi' })[0]).toMatchObject({ problem: 'conflict' })
+    expect(violationsOf({ AYUMI_OIDC_ALLOWED_DOMAINS: 'example.com' })[0]).toMatchObject({
+      problem: 'conflict',
+    })
   })
 
   it('treats empty optional scalars as unset', () => {
@@ -816,6 +873,38 @@ describe('startupViolations', () => {
       'AYUMI_ALLOW_HTTP_LINKS',
       'AYUMI_STORAGE',
     ])
+  })
+
+  it('requires the issuer, the client id and the client secret of single sign-on together', () => {
+    const sso = { AYUMI_OIDC_ISSUER: 'https://id.example.com', AYUMI_OIDC_CLIENT_ID: 'ayumi-console' }
+    const withSecret = { ...secrets, oidcClientSecret: 'client-secret-0123' }
+    expect(check(sso, withSecret)).toEqual([])
+    expect(check(sso)).toEqual([['AYUMI_OIDC_CLIENT_SECRET', 'missing']])
+    expect(check({}, withSecret)).toEqual([['AYUMI_OIDC_CLIENT_SECRET', 'conflict']])
+    expect(check(sso, { ...secrets, oidcClientSecret: 'with space' })).toEqual([
+      ['AYUMI_OIDC_CLIENT_SECRET', 'malformed'],
+    ])
+    expect(check(sso, { ...secrets, oidcClientSecret: 'x'.repeat(513) })).toEqual([
+      ['AYUMI_OIDC_CLIENT_SECRET', 'malformed'],
+    ])
+    expect(check({ ...sso, AYUMI_PASSWORD_SIGN_IN: 'off' }, withSecret)).toEqual([])
+    expect(check({ AYUMI_PASSWORD_SIGN_IN: 'off' })).toEqual([['AYUMI_PASSWORD_SIGN_IN', 'conflict']])
+  })
+
+  it('accepts an http issuer only on a loopback host under the local relaxations', () => {
+    const withSecret = { ...secrets, oidcClientSecret: 'client-secret-0123' }
+    const local = { AYUMI_OIDC_ISSUER: 'http://127.0.0.1:9100', AYUMI_OIDC_CLIENT_ID: 'ayumi' }
+    expect(check(local, withSecret)).toEqual([])
+    expect(check({ ...local, AYUMI_OIDC_ISSUER: 'http://id.example.com' }, withSecret)).toEqual([
+      ['AYUMI_OIDC_ISSUER', 'insecure'],
+    ])
+    expect(check({ ...CLOUD_ENVIRONMENT, ...local }, withSecret)).toEqual([['AYUMI_OIDC_ISSUER', 'insecure']])
+    expect(
+      check(
+        { ...CLOUD_ENVIRONMENT, ...local, AYUMI_OIDC_ISSUER: 'https://id.example.com/tenant/v2.0' },
+        withSecret,
+      ),
+    ).toEqual([])
   })
 
   it('allows sqlite in a local environment that is not on a loopback address', () => {

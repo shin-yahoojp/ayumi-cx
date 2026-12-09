@@ -7,6 +7,7 @@ import type { Application } from '../../src/kernel/http/application.js'
 import type { ApiBindings } from '../../src/kernel/http/context.js'
 import type { ApiModule } from '../../src/kernel/http/routes.js'
 import type { DocumentStore } from '../../src/kernel/ports/document-store.js'
+import type { IdentityIssuer } from '../../src/kernel/ports/identity-issuer.js'
 import { createLogger } from '../../src/kernel/ports/logger.js'
 import type { ObjectStore } from '../../src/kernel/ports/object-store.js'
 import type { LogLevel, LogValue } from '../../src/kernel/ports/logger.js'
@@ -42,6 +43,7 @@ export interface TestApplicationOverrides {
   objectStore?: ObjectStore | null
   clock?: FakeClock
   webManifest?: WebClientManifest | null
+  identityIssuer?: IdentityIssuer | null
   startMs?: number
   seed?: number
   logLevel?: LogLevel
@@ -144,6 +146,7 @@ export async function createTestApplication(
     store,
     objectStore,
     webManifest: overrides.webManifest ?? null,
+    identityIssuer: overrides.identityIssuer ?? null,
   })
   const fakes = createFakeAuthenticators()
   const authenticators =

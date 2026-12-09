@@ -15,6 +15,7 @@ import { ANONYMOUS } from '../security/principal.js'
 import type { Principal } from '../security/principal.js'
 import { ClientAddress, resolveClientAddress } from './address.js'
 import { parseJsonBytes, readLimitedBody } from './body.js'
+import { withAnswerCookies } from './context.js'
 import type { ApiContext, ApiEnv } from './context.js'
 import { ApiError, errorBody, toApiError } from './errors.js'
 import { hasContentEncoding, isJsonMedia, isPublicBodyMedia } from './media.js'
@@ -229,7 +230,7 @@ export function createApplication(options: ApplicationOptions): Application {
     )
     c.set('principal', principal)
     if (!bodyFirst && route.body !== 'none') c.set('body', await readBody(c, route))
-    const response = await route.handler(c)
+    const response = withAnswerCookies(c, await route.handler(c))
     await recordApiKeyUse(c, principal, response)
     return response
   }
@@ -252,6 +253,7 @@ export function createApplication(options: ApplicationOptions): Application {
     c.set('routeClass', null)
     c.set('principal', ANONYMOUS)
     c.set('body', undefined)
+    c.set('answerCookies', [])
     c.set('clientAddress', new ClientAddress(null, processKey))
     try {
       const edgeVerified = assertEdge(c)
@@ -264,7 +266,7 @@ export function createApplication(options: ApplicationOptions): Application {
       if (isAdminPath(c.req.path) || isAdminPath(new URL(c.req.url).pathname)) assertAdminAddress(c)
       await next()
     } catch (error) {
-      c.res = respond(c, error)
+      c.res = withAnswerCookies(c, respond(c, error))
     }
     try {
       finalize(c)
@@ -288,7 +290,7 @@ export function createApplication(options: ApplicationOptions): Application {
   for (const route of routes) app.on(route.method, route.path, (c) => handle(c, route))
 
   app.notFound((c) => respond(c, new ApiError('not_found')))
-  app.onError((error, c) => respond(c, error))
+  app.onError((error, c) => withAnswerCookies(c, respond(c, error)))
 
   return app
 }

@@ -33,6 +33,9 @@ variables {
   admin_password_hash     = "scrypt.17.8.1.c2FsdHNhbHRzYWx0c2FsdA.aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
   recovery_owner_email    = "recover@example.com"
   recovery_password_hash  = "scrypt.17.8.1.c2FsdHNhbHRzYWx0c2FsdA.aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
+  oidc_issuer             = "https://id.example.com"
+  oidc_client_id          = "ayumi-console"
+  oidc_client_secret      = "client-secret-0123456789"
   client_keys             = { web = "ck_web_0123456789abcdef0123456789abcdef" }
   allowed_origins         = ["https://www.example.com"]
   api_image_tag           = "r1"
