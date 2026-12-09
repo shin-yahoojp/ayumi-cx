@@ -49,7 +49,7 @@ const EXPECTED: Readonly<Record<string, RouteExpectation>> = {
     endpoints: ['GET /campaigns/:id'],
     reachedBy: 'link',
   },
-  account: { sample: '/account', endpoints: ['GET /auth/sessions'], reachedBy: 'link' },
+  account: { sample: '/account', endpoints: ['GET /auth/sessions', 'GET /auth/passkeys'], reachedBy: 'link' },
   redeem: { sample: '/redeem', endpoints: [], reachedBy: 'link' },
   team: { sample: '/team', endpoints: ['GET /operators'], reachedBy: 'navigation' },
   'api-keys': { sample: '/api-keys', endpoints: ['GET /api-keys'], reachedBy: 'navigation' },

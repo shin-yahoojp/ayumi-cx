@@ -18,9 +18,17 @@ export const sessionRecordSchema = z.strictObject({
   absoluteExpiresAt: z.int().min(0),
   authenticatedAt: z.int().min(0).nullable(),
   failures: z.int().min(0),
+  challenge: z
+    .strictObject({
+      hash: z.string().regex(SHA256_HEX_PATTERN),
+      purpose: z.enum(['registration', 'authentication']),
+      expiresAt: z.int().min(0),
+    })
+    .optional(),
 })
 
 export type SessionRecord = z.infer<typeof sessionRecordSchema>
+export type SessionChallenge = NonNullable<SessionRecord['challenge']>
 
 const sessionIndexSchema = z.strictObject({
   tokenHash: z.string().regex(SHA256_HEX_PATTERN),

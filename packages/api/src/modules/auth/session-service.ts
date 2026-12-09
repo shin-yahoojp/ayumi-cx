@@ -5,9 +5,9 @@ import { createId, createSecretToken } from '../../kernel/ports/random.js'
 import type { AuthenticatedSession, SessionAuthenticator } from '../../kernel/security/authenticators.js'
 import { isConflict } from '../../storage/documents.js'
 import type { StoredOperator } from '../../storage/operators.js'
-import type { SessionIndexEntry, SessionRecord } from '../../storage/sessions.js'
+import type { SessionChallenge, SessionIndexEntry, SessionRecord } from '../../storage/sessions.js'
 import type { ModuleDeps } from '../deps.js'
-import { isIssuedAfterCutoff, issuedAfterCutoff } from './operator-state.js'
+import { hasSecondFactor, isIssuedAfterCutoff, issuedAfterCutoff } from './operator-state.js'
 import { SESSION_FAILURE_LIMIT } from './throttle.js'
 
 export const PENDING_SESSION_MS = 600_000
@@ -37,6 +37,10 @@ export interface ReissueOptions {
   readonly exact?: boolean
 }
 
+export interface ReservedAttempt extends CurrentSession {
+  readonly challenge: SessionChallenge | null
+}
+
 export interface OpenOptions {
   readonly recentlyAuthenticated?: boolean
 }
@@ -51,7 +55,9 @@ export interface SessionService {
     options?: OpenOptions,
   ): Promise<IssuedSession>
   reissue(current: CurrentSession, stored: StoredOperator, options: ReissueOptions): Promise<IssuedSession>
-  reserveAttempt(current: CurrentSession): Promise<CurrentSession | null>
+  reserveAttempt(current: CurrentSession): Promise<ReservedAttempt | null>
+  takeChallenge(current: CurrentSession): Promise<ReservedAttempt | null>
+  storeChallenge(current: CurrentSession, challenge: SessionChallenge): Promise<void>
   live(operatorId: string): Promise<SessionIndexEntry[]>
   revoke(operatorId: string, sessionId: string): Promise<boolean>
   revokeAll(operatorId: string, exceptSessionId?: string): Promise<number>
@@ -62,12 +68,17 @@ export function sessionExpiry(record: SessionRecord): number {
   return Math.min(record.lastSeenAt + IDLE_TIMEOUT_MS, record.absoluteExpiresAt)
 }
 
+function withoutChallenge(record: SessionRecord): SessionRecord {
+  const { challenge: _challenge, ...rest } = record
+  return rest
+}
+
 function isPending(state: SessionState): boolean {
   return state !== 'full'
 }
 
 function stateMatchesOperator(state: SessionState, stored: StoredOperator, mfaRequired: boolean): boolean {
-  const enrolled = stored.operator.mfaEnrolled && stored.credentials.totp !== undefined
+  const enrolled = stored.operator.mfaEnrolled && hasSecondFactor(stored.credentials)
   if (state === 'pending_mfa') return enrolled
   if (state === 'pending_enrollment') return !enrolled
   return enrolled || !mfaRequired
@@ -147,6 +158,18 @@ export function createSessionService(
     return { tokenHash: current.tokenHash, record: found.value, version: found.version }
   }
 
+  async function writeAttempt(base: CurrentSession, record: SessionRecord): Promise<ReservedAttempt | null> {
+    try {
+      const version = await sessions.touch(base.tokenHash, record, sessionExpiry(record), {
+        ifVersion: base.version,
+      })
+      return { tokenHash: base.tokenHash, record, version, challenge: base.record.challenge ?? null }
+    } catch (error) {
+      if (!isConflict(error)) throw error
+      return null
+    }
+  }
+
   async function rotateFrom(
     current: CurrentSession,
     stored: StoredOperator,
@@ -158,7 +181,7 @@ export function createSessionService(
     const promoted = state === 'full' && previous.state !== 'full'
     if (promoted) await makeRoom(previous.operatorId, 'full', previous.sessionId)
     const record: SessionRecord = {
-      ...previous,
+      ...withoutChallenge(previous),
       state,
       tokenIssuedAt: issuedAfterCutoff(stored.credentials, options.basisMs),
       lastSeenAt: now,
@@ -221,27 +244,43 @@ export function createSessionService(
       throw new ApiError('unauthenticated')
     },
 
-    // SEC-02: the attempt is counted before the secret is checked, so parallel guesses on one session
-    // are serialised by the version of the session document and never exceed the limit.
-    async reserveAttempt(current): Promise<CurrentSession | null> {
+    // SEC-02, SEC-29: the attempt is counted and the challenge removed before the secret is checked, so
+    // parallel guesses on one session are serialised by the version of the session document, never exceed
+    // the limit, and use a challenge at most once.
+    async reserveAttempt(current): Promise<ReservedAttempt | null> {
       let base: CurrentSession | null = current
       for (let attempt = 0; attempt < WRITE_ATTEMPTS && base !== null; attempt += 1) {
         if (base.record.failures >= SESSION_FAILURE_LIMIT) {
           await sessions.revoke(base.record.operatorId, base.record.sessionId)
           return null
         }
-        const record = { ...base.record, failures: base.record.failures + 1 }
-        try {
-          const version = await sessions.touch(base.tokenHash, record, sessionExpiry(record), {
-            ifVersion: base.version,
-          })
-          return { tokenHash: base.tokenHash, record, version }
-        } catch (error) {
-          if (!isConflict(error)) throw error
-        }
+        const reserved = await writeAttempt(base, {
+          ...withoutChallenge(base.record),
+          failures: base.record.failures + 1,
+        })
+        if (reserved !== null) return reserved
         base = await reread(base)
       }
       return null
+    },
+
+    async takeChallenge(current): Promise<ReservedAttempt | null> {
+      let base: CurrentSession | null = current
+      for (let attempt = 0; attempt < WRITE_ATTEMPTS && base !== null; attempt += 1) {
+        const taken = await writeAttempt(base, withoutChallenge(base.record))
+        if (taken !== null) return taken
+        base = await reread(base)
+      }
+      return null
+    },
+
+    async storeChallenge(current, challenge): Promise<void> {
+      let base: CurrentSession | null = current
+      for (let attempt = 0; attempt < WRITE_ATTEMPTS && base !== null; attempt += 1) {
+        if ((await writeAttempt(base, { ...base.record, challenge })) !== null) return
+        base = await reread(base)
+      }
+      throw new ApiError('unauthenticated')
     },
 
     revoke: (operatorId, sessionId) => sessions.revoke(operatorId, sessionId),

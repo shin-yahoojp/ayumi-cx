@@ -44,6 +44,15 @@ export {
   reauthenticate,
   startSingleSignOn,
 } from './auth.js'
+export {
+  PasskeyPromptError,
+  deletePasskey,
+  listPasskeys,
+  passkeyProof,
+  passkeysAvailable,
+  registerPasskey,
+  type PasskeyPromptReason,
+} from './passkeys.js'
 export { ApiClientContext, useApiClient } from './context.js'
 export {
   fetchStaticFile,

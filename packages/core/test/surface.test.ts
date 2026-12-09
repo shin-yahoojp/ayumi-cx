@@ -168,6 +168,10 @@ const SPEC_TYPES = [
   'SsoCallbackRequest',
   'SessionResponse',
   'OperatorSession',
+  'Passkey',
+  'PasskeyRegistrationRequest',
+  'PasskeyCreationOptions',
+  'PasskeyRequestOptions',
   'CampaignInput',
   'VariantInput',
   'ActionInput',
@@ -453,6 +457,16 @@ describe('Appendix A: one schema per type of the specification', () => {
     expectTypeOf<z.output<typeof core.ssoCallbackRequestSchema>>().toEqualTypeOf<core.SsoCallbackRequest>()
     expectTypeOf<z.output<typeof core.sessionResponseSchema>>().toEqualTypeOf<core.SessionResponse>()
     expectTypeOf<z.output<typeof core.operatorSessionSchema>>().toEqualTypeOf<core.OperatorSession>()
+    expectTypeOf<z.output<typeof core.passkeySchema>>().toEqualTypeOf<core.Passkey>()
+    expectTypeOf<
+      z.output<typeof core.passkeyRegistrationRequestSchema>
+    >().toEqualTypeOf<core.PasskeyRegistrationRequest>()
+    expectTypeOf<
+      z.output<typeof core.passkeyCreationOptionsSchema>
+    >().toEqualTypeOf<core.PasskeyCreationOptions>()
+    expectTypeOf<
+      z.output<typeof core.passkeyRequestOptionsSchema>
+    >().toEqualTypeOf<core.PasskeyRequestOptions>()
     expectTypeOf<z.output<typeof core.campaignInputSchema>>().toEqualTypeOf<core.CampaignInput>()
     expectTypeOf<z.output<typeof core.variantInputSchema>>().toEqualTypeOf<core.VariantInput>()
     expectTypeOf<z.output<typeof core.actionInputSchema>>().toEqualTypeOf<core.ActionInput>()

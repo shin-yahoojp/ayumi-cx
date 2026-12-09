@@ -11,11 +11,13 @@ import { AUDIT_ACTIONS, operatorActor } from './audit.js'
 import {
   editOperator,
   findOperatorUniformly,
+  hasSecondFactor,
   isIssuedAfterCutoff,
   touched,
   withTrustedDevice,
 } from './operator-state.js'
-import { checkSecondFactor } from './second-factor.js'
+import { checkProof } from './second-factor.js'
+import type { SecondFactorProof } from './second-factor.js'
 import {
   addressSubject,
   clearSessionCookie,
@@ -29,7 +31,7 @@ import {
   setSessionCookie,
 } from './services.js'
 import type { AuthRuntime, NewDevice } from './services.js'
-import type { CurrentSession } from './session-service.js'
+import type { CurrentSession, ReservedAttempt } from './session-service.js'
 import {
   MFA_ACCOUNT_LIMIT,
   SESSION_FAILURE_LIMIT,
@@ -71,7 +73,7 @@ export async function completeSignIn(
 }
 
 export function stateAfterPassword(stored: StoredOperator, mfaRequired: boolean): SessionState {
-  if (stored.credentials.totp !== undefined) return 'pending_mfa'
+  if (hasSecondFactor(stored.credentials)) return 'pending_mfa'
   return mfaRequired ? 'pending_enrollment' : 'full'
 }
 
@@ -175,7 +177,7 @@ export function signInRoutes(runtime: AuthRuntime): RouteDefinition[] {
     stored: StoredOperator,
     trusted: boolean,
   ): Promise<{
-    readonly session: CurrentSession
+    readonly session: ReservedAttempt
     readonly accountCount: number
     readonly accountWide: boolean
   }> {
@@ -197,14 +199,18 @@ export function signInRoutes(runtime: AuthRuntime): RouteDefinition[] {
   }
 
   async function verifySecondFactor(c: ApiContext): Promise<Response> {
-    const { code } = parseBody(c, mfaVerifyRequestSchema)
+    const body = parseBody(c, mfaVerifyRequestSchema)
     const current = await requireCurrentSession(runtime, c)
     const basisMs = clock.now()
     const stored = await requireActingOperator(runtime, c)
     const operatorId = stored.operator.id
     const trusted = isTrustedDevice(runtime, stored, await deviceHash(runtime, c))
     const reserved = await reserveSecondFactor(current, stored, trusted)
-    const check = await checkSecondFactor(deps, stored, code)
+    const proof: SecondFactorProof =
+      'code' in body
+        ? { kind: 'code', code: body.code }
+        : { kind: 'passkey', credential: body.passkey, challenge: reserved.session.challenge }
+    const check = await checkProof(deps, stored, proof)
     if (!check.ok) {
       return refuseSecondFactor(c, reserved.session, stored, {
         accountWide: reserved.accountWide,
@@ -222,7 +228,7 @@ export function signInRoutes(runtime: AuthRuntime): RouteDefinition[] {
       async () => {
         const completed = await completeSignIn(runtime, c, operatorId, async (fresh) => {
           if (!isIssuedAfterCutoff(fresh.credentials, current.record.tokenIssuedAt)) return null
-          const again = await checkSecondFactor(deps, fresh, code)
+          const again = await checkProof(deps, fresh, proof)
           return again.ok ? again.credentials : null
         })
         if (completed === null) throw new ApiError('unauthenticated')

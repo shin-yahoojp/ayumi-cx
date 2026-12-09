@@ -11,6 +11,7 @@ import type { HashingLimits, PasswordHasher } from './hashing.js'
 import { metaRoutes } from './meta.js'
 import { mfaRoutes } from './mfa.js'
 import { operatorRoutes } from './operators.js'
+import { passkeyRoutes } from './passkeys.js'
 import { authServices } from './services.js'
 import type { AuthRuntime } from './services.js'
 import { signInRoutes } from './sign-in.js'
@@ -37,6 +38,7 @@ export function createAuthModule(deps: ModuleDeps, options: AuthModuleOptions = 
       ...signInRoutes(runtime),
       ...ssoRoutes(runtime),
       ...mfaRoutes(runtime),
+      ...passkeyRoutes(runtime),
       ...accountRoutes(runtime),
       ...credentialTokenRoutes(runtime),
       ...operatorRoutes(runtime),

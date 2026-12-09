@@ -1,6 +1,16 @@
+import type { AuthenticationResponseJSON } from '@ayumi-cx/core'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
-import { fetchSession, isApiError, queryKeys, reauthenticate, useApiClient } from '../api/index.js'
+import {
+  PasskeyPromptError,
+  fetchSession,
+  isApiError,
+  passkeyProof,
+  passkeysAvailable,
+  queryKeys,
+  reauthenticate,
+  useApiClient,
+} from '../api/index.js'
 import { useMessages } from '../i18n/index.js'
 import { Button, Dialog, TextField, describeError, uiMessages } from '../ui/index.js'
 import { shellMessages } from './messages.js'
@@ -21,8 +31,15 @@ function ReauthForm({ onDone }: { onDone: Outcome }) {
   const [error, setError] = useState<string | null>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
   const needsCode = session?.operator.mfaEnrolled === true
+  const passkeyOffered = needsCode && session.operator.secondFactors.passkeys > 0 && passkeysAvailable()
+  const [useCode, setUseCode] = useState(!passkeyOffered)
+  const withPasskey = passkeyOffered && !useCode
 
   async function handleFailure(caught: unknown) {
+    if (caught instanceof PasskeyPromptError) {
+      setError(messages.reauthPasskeyCancelled)
+      return
+    }
     if (isApiError(caught) && caught.status === 401) {
       const current = await fetchSession(client).catch(() => null)
       if (current === null) {
@@ -30,10 +47,15 @@ function ReauthForm({ onDone }: { onDone: Outcome }) {
         onDone(false)
         return
       }
-      setError(messages.reauthFailed)
+      setError(withPasskey ? messages.reauthPasskeyFailed : messages.reauthFailed)
       return
     }
     setError(describeError(caught, ui))
+  }
+
+  async function secondFactor(): Promise<{ code?: string; passkey?: AuthenticationResponseJSON }> {
+    if (withPasskey) return { passkey: await passkeyProof(client, { access: 'public', reauth: false }) }
+    return needsCode && code.trim() ? { code: code.trim() } : {}
   }
 
   async function submit(event: SyntheticEvent) {
@@ -42,7 +64,7 @@ function ReauthForm({ onDone }: { onDone: Outcome }) {
     setBusy(true)
     setError(null)
     try {
-      await reauthenticate(client, { password, ...(needsCode && code.trim() ? { code: code.trim() } : {}) })
+      await reauthenticate(client, { password, ...(await secondFactor()) })
       await queryClient.invalidateQueries({ queryKey: queryKeys.session })
       onDone(true)
     } catch (caught) {
@@ -81,7 +103,7 @@ function ReauthForm({ onDone }: { onDone: Outcome }) {
             setPassword(event.target.value)
           }}
         />
-        {needsCode ? (
+        {needsCode && !withPasskey ? (
           <TextField
             label={messages.reauthCode}
             autoComplete="one-time-code"
@@ -93,6 +115,21 @@ function ReauthForm({ onDone }: { onDone: Outcome }) {
               setCode(event.target.value)
             }}
           />
+        ) : null}
+        {passkeyOffered ? (
+          <div>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setUseCode((current) => !current)
+                setCode('')
+                setError(null)
+              }}
+            >
+              {withPasskey ? messages.reauthUseCode : messages.reauthUsePasskey}
+            </Button>
+          </div>
         ) : null}
         {error ? (
           <p role="alert" className="text-sm font-semibold text-danger">
@@ -109,7 +146,7 @@ function ReauthForm({ onDone }: { onDone: Outcome }) {
             {ui.cancel}
           </Button>
           <Button type="submit" variant="primary" loading={busy} disabled={password.length === 0}>
-            {messages.reauthSubmit}
+            {withPasskey ? messages.reauthPasskey : messages.reauthSubmit}
           </Button>
         </div>
       </form>

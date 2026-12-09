@@ -50,6 +50,8 @@ describe('request forgery protection on every state-changing admin route (SEC-05
     const writes = module.routes.filter((route) => route.method !== 'GET')
     expect(writes.map((route) => `${route.method} ${route.path}`).sort()).toEqual([
       'DELETE /v1/admin/api-keys/:id',
+      'DELETE /v1/admin/auth/mfa/totp',
+      'DELETE /v1/admin/auth/passkeys/:id',
       'DELETE /v1/admin/auth/sessions/:id',
       'DELETE /v1/admin/operators/:id/invitation',
       'PATCH /v1/admin/operators/:id',
@@ -61,6 +63,9 @@ describe('request forgery protection on every state-changing admin route (SEC-05
       'POST /v1/admin/auth/mfa/enroll',
       'POST /v1/admin/auth/mfa/recovery-codes',
       'POST /v1/admin/auth/mfa/verify',
+      'POST /v1/admin/auth/passkeys',
+      'POST /v1/admin/auth/passkeys/authentication-options',
+      'POST /v1/admin/auth/passkeys/registration-options',
       'POST /v1/admin/auth/password',
       'POST /v1/admin/auth/reauth',
       'POST /v1/admin/auth/sso/callback',
@@ -118,7 +123,7 @@ describe('request forgery protection on every state-changing admin route (SEC-05
     const test = await createAuthTestApplication()
     const module = createAuthModule(test.deps, { hasher: createFakePasswordHasher() })
     const guarded = module.routes.filter((route) => route.access.kind === 'operator')
-    expect(guarded).toHaveLength(21)
+    expect(guarded).toHaveLength(27)
     for (const route of guarded) {
       const response = await send(test, null, route.method, route.path, {})
       expect([route.path, response.status, await errorCode(response)]).toEqual([

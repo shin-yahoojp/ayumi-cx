@@ -77,6 +77,10 @@ describe('16.2 second factor and recent authentication', () => {
         'POST /v1/admin/auth/mfa/confirm',
         'POST /v1/admin/auth/mfa/recovery-codes',
         'POST /v1/admin/auth/mfa/disable',
+        'DELETE /v1/admin/auth/mfa/totp',
+        'POST /v1/admin/auth/passkeys/registration-options',
+        'POST /v1/admin/auth/passkeys',
+        'DELETE /v1/admin/auth/passkeys/:id',
       ].sort(),
     )
   })

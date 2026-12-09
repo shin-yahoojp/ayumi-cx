@@ -17,6 +17,7 @@ export const ID_PREFIXES = {
   apiKey: 'key',
   operatorSession: 'ses',
   auditEntry: 'aud',
+  passkey: 'pk',
 } as const
 export type IdPrefix = (typeof ID_PREFIXES)[keyof typeof ID_PREFIXES]
 
@@ -41,6 +42,7 @@ export const segmentIdSchema = prefixedIdSchema(ID_PREFIXES.segment)
 export const operatorIdSchema = prefixedIdSchema(ID_PREFIXES.operator)
 export const apiKeyIdSchema = prefixedIdSchema(ID_PREFIXES.apiKey)
 export const operatorSessionIdSchema = prefixedIdSchema(ID_PREFIXES.operatorSession)
+export const passkeyIdSchema = prefixedIdSchema(ID_PREFIXES.passkey)
 export const auditEntryIdSchema = prefixedIdSchema(ID_PREFIXES.auditEntry)
 
 export const userKeySchema = z.string().regex(PSEUDONYM_PATTERN)

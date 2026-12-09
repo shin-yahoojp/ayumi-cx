@@ -15,16 +15,18 @@ import { ApiError, validationFailed } from '../../kernel/http/errors.js'
 import { json, noContent, parseBody } from '../../kernel/http/responses.js'
 import type { RouteDefinition } from '../../kernel/http/routes.js'
 import { requireOperator } from '../../kernel/security/access.js'
-import type { StoredOperator } from '../../storage/operators.js'
+import type { OperatorCredentials, StoredOperator } from '../../storage/operators.js'
 import { AUDIT_ACTIONS, operatorActor } from './audit.js'
 import {
   editOperator,
+  hasSecondFactor,
   isIssuedAfterCutoff,
   nextCutoff,
   touched,
   withTrustedDevice,
   withoutSecondFactor,
 } from './operator-state.js'
+import { changeSecondFactor, requireLeftoverFactor } from './passkeys.js'
 import { verifyCandidate } from './second-factor.js'
 import {
   deviceHash,
@@ -157,7 +159,7 @@ export function mfaRoutes(runtime: AuthRuntime): RouteDefinition[] {
 
   async function regenerateRecoveryCodes(c: ApiContext): Promise<Response> {
     const stored = await requireActingOperator(runtime, c)
-    if (stored.credentials.totp === undefined) throw new ApiError('invalid_state')
+    if (!hasSecondFactor(stored.credentials)) throw new ApiError('invalid_state')
     const recovery = await newRecoveryCodes()
     await auditor.around(
       {
@@ -167,7 +169,7 @@ export function mfaRoutes(runtime: AuthRuntime): RouteDefinition[] {
       },
       async () => {
         const updated = await editOperator(operators, stored.operator.id, (fresh) => {
-          if (fresh.credentials.totp === undefined) return null
+          if (!hasSecondFactor(fresh.credentials)) return null
           return {
             operator: touched(fresh.operator, clock.now()),
             credentials: { ...fresh.credentials, recoveryCodeHashes: recovery.hashes },
@@ -182,7 +184,7 @@ export function mfaRoutes(runtime: AuthRuntime): RouteDefinition[] {
   async function disable(c: ApiContext): Promise<Response> {
     const current = await requireCurrentSession(runtime, c)
     const stored = await requireActingOperator(runtime, c)
-    if (config.mfa === 'required' || stored.credentials.totp === undefined) {
+    if (config.mfa === 'required' || !hasSecondFactor(stored.credentials)) {
       throw new ApiError('invalid_state')
     }
     const operatorId = stored.operator.id
@@ -210,6 +212,25 @@ export function mfaRoutes(runtime: AuthRuntime): RouteDefinition[] {
     return noContent(c)
   }
 
+  async function removeTotp(c: ApiContext): Promise<Response> {
+    const stored = await requireActingOperator(runtime, c)
+    const mfaRequired = config.mfa === 'required'
+    const without = (credentials: OperatorCredentials): OperatorCredentials => {
+      if (credentials.totp === undefined) throw new ApiError('invalid_state')
+      const { totp: _totp, totpCandidate: _candidate, ...rest } = credentials
+      requireLeftoverFactor(rest, mfaRequired)
+      return rest
+    }
+    without(stored.credentials)
+    await changeSecondFactor(
+      runtime,
+      c,
+      { actor: operatorActor(stored.operator), action: AUDIT_ACTIONS.totpRemove, requestId: getRequestId(c) },
+      without,
+    )
+    return noContent(c)
+  }
+
   return [
     { method: 'POST', path: '/v1/admin/auth/mfa/enroll', access: enrolling, handler: enroll },
     { method: 'POST', path: '/v1/admin/auth/mfa/confirm', access: enrolling, body: 'json', handler: confirm },
@@ -224,6 +245,12 @@ export function mfaRoutes(runtime: AuthRuntime): RouteDefinition[] {
       path: '/v1/admin/auth/mfa/disable',
       access: requireOperator('any', { reauth: true }),
       handler: disable,
+    },
+    {
+      method: 'DELETE',
+      path: '/v1/admin/auth/mfa/totp',
+      access: requireOperator('any', { reauth: true }),
+      handler: removeTotp,
     },
   ]
 }

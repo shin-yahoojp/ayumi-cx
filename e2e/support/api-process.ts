@@ -28,6 +28,7 @@ export interface ApiOptions {
   readonly approval: 'off' | 'required'
   readonly allowedOrigin: string
   readonly port?: number
+  readonly publicHost?: '127.0.0.1' | 'localhost'
   readonly singleSignOn?: SingleSignOn
 }
 
@@ -118,7 +119,7 @@ function stopChild(child: ChildProcess): Promise<void> {
 export async function startApi(options: ApiOptions): Promise<ApiProcess> {
   assertBuilt()
   const port = options.port ?? (await freePort())
-  const origin = `http://127.0.0.1:${String(port)}`
+  const origin = `http://${options.publicHost ?? '127.0.0.1'}:${String(port)}`
   const owner: Operator = { email: 'owner@example.com', password: randomPassword() }
   const clientKey = `ck_web_${randomBytes(16).toString('hex')}`
   const environment: Record<string, string> = {

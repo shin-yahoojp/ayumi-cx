@@ -11,6 +11,7 @@ import {
   loginRequestSchema,
   mfaConfirmRequestSchema,
   mfaVerifyRequestSchema,
+  passkeyRegistrationRequestSchema,
   operatorPatchRequestSchema,
   passwordChangeRequestSchema,
   previewRequestSchema,
@@ -70,6 +71,11 @@ const REQUEST_SCHEMAS: readonly (readonly [FakeMethod, string, RequestSchema | t
   ['POST', '/auth/mfa/confirm', mfaConfirmRequestSchema],
   ['POST', '/auth/mfa/recovery-codes', NO_BODY],
   ['POST', '/auth/mfa/disable', NO_BODY],
+  ['DELETE', '/auth/mfa/totp', NO_BODY],
+  ['POST', '/auth/passkeys/registration-options', NO_BODY],
+  ['POST', '/auth/passkeys/authentication-options', NO_BODY],
+  ['POST', '/auth/passkeys', passkeyRegistrationRequestSchema],
+  ['DELETE', '/auth/passkeys/:id', NO_BODY],
   ['POST', '/auth/reauth', reauthRequestSchema],
   ['POST', '/auth/password', passwordChangeRequestSchema],
   ['DELETE', '/auth/sessions/:id', NO_BODY],
@@ -248,6 +254,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
 
   api.on('GET', '/meta', () => json(api.meta))
   api.on('GET', '/auth/session', () => (api.session ? json(api.session) : apiError(401, 'unauthenticated')))
+  api.on('GET', '/auth/passkeys', json({ items: [] }))
   api.on('POST', '/auth/logout', () => {
     api.session = null
     return noContent()

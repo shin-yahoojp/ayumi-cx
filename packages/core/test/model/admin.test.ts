@@ -36,6 +36,13 @@ import {
 } from './helpers.js'
 
 const PASSWORD = 'correct horse battery'
+const B64_32 = 'A'.repeat(43)
+const ASSERTION = {
+  id: B64_32,
+  rawId: B64_32,
+  type: 'public-key',
+  response: { clientDataJSON: 'eyJ9', authenticatorData: 'A'.repeat(50), signature: 'MEUCIQ' },
+}
 const CREDENTIAL_TOKEN = 'T'.repeat(43)
 const RECOVERY_CODES = Array.from({ length: 10 }, (_, index) => `ABCDEFGH2345672${index}`)
 const policy = {
@@ -150,6 +157,7 @@ describe('meta and authentication', () => {
         mfaEnrolled: true,
         credentialsIssuedBy: OPERATOR_ID,
         credentialsIssuedAt: TIME,
+        secondFactors: { totp: true, passkeys: 2 },
       },
       permissions: ['campaign:read', 'campaign:approve'],
       reauthUntil: LATER,
@@ -244,6 +252,8 @@ describe('meta and authentication', () => {
 
   it('accepts re-authentication and a change of password', () => {
     rejectsUnknownKey(admin.reauthRequestSchema, { password: PASSWORD, code: '123456' })
+    rejectsUnknownKey(admin.reauthRequestSchema, { password: PASSWORD, passkey: ASSERTION })
+    rejects(admin.reauthRequestSchema, { password: PASSWORD, code: '123456', passkey: ASSERTION })
     accepts(admin.reauthRequestSchema, { password: PASSWORD })
     rejects(admin.reauthRequestSchema, { code: '123456' })
     rejects(admin.reauthRequestSchema, { password: 'p'.repeat(129) })
@@ -254,6 +264,157 @@ describe('meta and authentication', () => {
     rejects(admin.passwordChangeRequestSchema, { newPassword: 'p'.repeat(11) })
     accepts(admin.passwordChangeRequestSchema, { newPassword: 'p'.repeat(128) })
     rejects(admin.passwordChangeRequestSchema, { newPassword: 'p'.repeat(129) })
+  })
+
+  it('accepts a passkey instead of a code, never both', () => {
+    rejectsUnknownKey(admin.mfaVerifyRequestSchema, { passkey: ASSERTION })
+    rejects(admin.mfaVerifyRequestSchema, { code: '123456', passkey: ASSERTION })
+    rejects(admin.mfaVerifyRequestSchema, { passkey: { ...ASSERTION, extra: 1 } })
+  })
+
+  it('checks the JSON form of an authentication', () => {
+    const response = ASSERTION.response
+    rejectsUnknownKey(admin.authenticationResponseJsonSchema, ASSERTION)
+    accepts(admin.authenticationResponseJsonSchema, {
+      ...ASSERTION,
+      authenticatorAttachment: 'platform',
+      clientExtensionResults: {},
+      response: { ...response, userHandle: B64_32 },
+    })
+    rejects(admin.authenticationResponseJsonSchema, { ...ASSERTION, rawId: 'B'.repeat(43) })
+    rejects(admin.authenticationResponseJsonSchema, { ...ASSERTION, type: 'password' })
+    rejects(admin.authenticationResponseJsonSchema, { ...ASSERTION, authenticatorAttachment: 'other' })
+    rejects(admin.authenticationResponseJsonSchema, { ...ASSERTION, response: { ...response, extra: 'AA' } })
+    rejects(admin.authenticationResponseJsonSchema, {
+      ...ASSERTION,
+      response: { ...response, signature: 'a+b' },
+    })
+    rejects(admin.authenticationResponseJsonSchema, {
+      ...ASSERTION,
+      response: { ...response, signature: 'A' },
+    })
+    rejects(admin.authenticationResponseJsonSchema, {
+      ...ASSERTION,
+      response: { ...response, signature: 'A'.repeat(1367) },
+    })
+    rejects(admin.authenticationResponseJsonSchema, {
+      ...ASSERTION,
+      response: { ...response, authenticatorData: 'A'.repeat(48) },
+    })
+    rejects(admin.authenticationResponseJsonSchema, {
+      ...ASSERTION,
+      response: { ...response, userHandle: 'A'.repeat(87) },
+    })
+    rejects(admin.authenticationResponseJsonSchema, {
+      ...ASSERTION,
+      id: 'A'.repeat(21),
+      rawId: 'A'.repeat(21),
+    })
+    rejects(admin.authenticationResponseJsonSchema, {
+      ...ASSERTION,
+      id: 'A'.repeat(1365),
+      rawId: 'A'.repeat(1365),
+    })
+    const tooManyResults = Object.fromEntries(
+      Array.from({ length: 17 }, (_, index) => [`e${String(index)}`, 1]),
+    )
+    rejects(admin.authenticationResponseJsonSchema, { ...ASSERTION, clientExtensionResults: tooManyResults })
+    rejects(admin.authenticationResponseJsonSchema, {
+      ...ASSERTION,
+      clientExtensionResults: JSON.parse('{"__proto__":{"polluted":true}}') as unknown,
+    })
+  })
+
+  it('checks a passkey registration', () => {
+    const credential = {
+      id: B64_32,
+      rawId: B64_32,
+      type: 'public-key',
+      response: { clientDataJSON: 'eyJ9', attestationObject: 'oA', transports: ['internal', 'hybrid'] },
+      clientExtensionResults: { credProps: { rk: true } },
+    }
+    const request = { name: 'Laptop', credential }
+    rejectsUnknownKey(admin.passkeyRegistrationRequestSchema, request)
+    expect(accepts(admin.passkeyRegistrationRequestSchema, { ...request, name: '  Laptop  ' }).name).toBe(
+      'Laptop',
+    )
+    accepts(admin.passkeyRegistrationRequestSchema, {
+      ...request,
+      credential: {
+        ...credential,
+        response: {
+          ...credential.response,
+          authenticatorData: 'AA',
+          publicKey: 'AA',
+          publicKeyAlgorithm: -7,
+        },
+      },
+    })
+    rejects(admin.passkeyRegistrationRequestSchema, { ...request, name: '   ' })
+    rejects(admin.passkeyRegistrationRequestSchema, { ...request, name: 'n'.repeat(65) })
+    rejects(admin.passkeyRegistrationRequestSchema, { ...request, name: 'a\u0007b' })
+    rejects(admin.passkeyRegistrationRequestSchema, {
+      ...request,
+      credential: { ...credential, response: { ...credential.response, transports: Array(9).fill('usb') } },
+    })
+    rejects(admin.passkeyRegistrationRequestSchema, {
+      ...request,
+      credential: { ...credential, response: { ...credential.response, transports: ['USB'] } },
+    })
+    rejects(admin.passkeyRegistrationRequestSchema, {
+      ...request,
+      credential: {
+        ...credential,
+        response: { ...credential.response, attestationObject: 'A'.repeat(21_847) },
+      },
+    })
+    rejects(admin.passkeyRegistrationRequestSchema, {
+      ...request,
+      credential: { ...credential, response: { ...credential.response, clientDataJSON: 'A'.repeat(5463) } },
+    })
+  })
+
+  it('accepts the passkey list, options and registration response', () => {
+    const passkey = { id: `pk_${ULID}`, name: 'Laptop', createdAt: TIME, lastUsedAt: LATER, backedUp: false }
+    rejectsUnknownKey(admin.passkeySchema, passkey)
+    rejects(admin.passkeySchema, { ...passkey, id: `key_${ULID}` })
+    accepts(admin.passkeysResponseSchema, { items: Array(10).fill(passkey) })
+    rejects(admin.passkeysResponseSchema, { items: Array(11).fill(passkey) })
+    const registered = { state: 'full', passkey, recoveryCodes: RECOVERY_CODES }
+    rejectsUnknownKey(admin.passkeyRegistrationResponseSchema, registered)
+    accepts(admin.passkeyRegistrationResponseSchema, { state: 'full', passkey })
+    const creation = {
+      rp: { id: 'console.example.com', name: 'Ayumi prod' },
+      user: { id: B64_32, name: 'ada@example.com', displayName: 'Ada' },
+      challenge: B64_32,
+      pubKeyCredParams: [
+        { type: 'public-key', alg: -7 },
+        { type: 'public-key', alg: -8 },
+        { type: 'public-key', alg: -257 },
+      ],
+      timeout: 300_000,
+      excludeCredentials: [{ type: 'public-key', id: B64_32, transports: ['usb'] }],
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+      attestation: 'none',
+    }
+    rejectsUnknownKey(admin.passkeyCreationOptionsSchema, creation)
+    rejects(admin.passkeyCreationOptionsSchema, { ...creation, attestation: 'direct' })
+    rejects(admin.passkeyCreationOptionsSchema, {
+      ...creation,
+      pubKeyCredParams: [{ type: 'public-key', alg: -35 }],
+    })
+    rejects(admin.passkeyCreationOptionsSchema, { ...creation, challenge: 'A'.repeat(42) })
+    const request = {
+      challenge: B64_32,
+      timeout: 300_000,
+      rpId: 'console.example.com',
+      userVerification: 'preferred',
+      allowCredentials: [{ type: 'public-key', id: B64_32 }],
+    }
+    rejectsUnknownKey(admin.passkeyRequestOptionsSchema, request)
+    rejects(admin.passkeyRequestOptionsSchema, { ...request, allowCredentials: [] })
+    accepts(admin.passkeyCreationOptionsResponseSchema, { publicKey: creation })
+    accepts(admin.passkeyRequestOptionsResponseSchema, { publicKey: request })
   })
 
   it('accepts the list of sessions', () => {

@@ -3,12 +3,20 @@ import {
   mfaConfirmResponseSchema,
   mfaEnrollResponseSchema,
   type MfaEnrollResponse,
+  type PasskeyRegistrationResponse,
 } from '@ayumi-cx/core'
 import { useCallback, useId, useState, type SyntheticEvent } from 'react'
-import { fetchSession, isApiError, useApiClient, type ApiClient } from '../../api/index.js'
+import {
+  PasskeyPromptError,
+  fetchSession,
+  isApiError,
+  registerPasskey,
+  useApiClient,
+  type ApiClient,
+} from '../../api/index.js'
 import { useSession } from '../../app/session-provider.js'
-import { useMessages } from '../../i18n/index.js'
-import { Button, Checkbox, CopyField, Field, Notice, Steps, TextInput } from '../../ui/index.js'
+import { interpolate, useMessages } from '../../i18n/index.js'
+import { Button, Checkbox, CopyField, Field, Notice, Steps, TextField, TextInput } from '../../ui/index.js'
 import { operationsMessages } from './messages.js'
 import { QrCode } from './qr/qr-code.js'
 import { ActionError, useAction } from './shared.js'
@@ -261,6 +269,117 @@ export function EnrollmentPanel({
             {m.cancel}
           </Button>
         ) : null}
+      </div>
+    </form>
+  )
+}
+
+export function PasskeyError({ error }: { error: unknown }) {
+  const m = useMessages(operationsMessages)
+  let problem: string | null = null
+  if (error instanceof PasskeyPromptError) {
+    const byReason = {
+      cancelled: m.passkeyCancelled,
+      already_registered: m.passkeyAlreadyRegistered,
+      unsupported: m.passkeyUnsupported,
+      failed: m.passkeyFailed,
+    } as const
+    problem = byReason[error.reason]
+  } else if (error instanceof WrongCodeError) {
+    problem = m.passkeyRejected
+  } else if (isApiError(error) && error.code === 'already_exists') {
+    problem = m.passkeyAlreadyRegistered
+  } else if (isApiError(error) && error.code === 'limit_exceeded') {
+    problem = m.passkeyLimit
+  }
+  if (problem === null) return <CodeError error={error} />
+  return (
+    <Notice tone="danger" urgent>
+      {problem}
+    </Notice>
+  )
+}
+
+export function PasskeyRegistration({
+  pending,
+  number,
+  onRegistered,
+  onCancel,
+}: {
+  pending: boolean
+  number: number
+  onRegistered: (result: PasskeyRegistrationResponse) => void
+  onCancel?: () => void
+}) {
+  const m = useMessages(operationsMessages)
+  const client = useApiClient()
+  const { endSession } = useSession()
+  const [name, setName] = useState(() => interpolate(m.passkeyDefaultName, { number }))
+  const [missing, setMissing] = useState(false)
+  const register = useAction(
+    useCallback(
+      (value: string) =>
+        submitCode(client, () =>
+          registerPasskey(client, value, pending ? { access: 'public' } : { endSessionOn401: false }),
+        ),
+      [client, pending],
+    ),
+  )
+
+  async function submit(event: SyntheticEvent) {
+    event.preventDefault()
+    if (register.busy) return
+    const value = name.trim()
+    if (value === '') {
+      setMissing(true)
+      return
+    }
+    const result = await register.run(value)
+    if (result) onRegistered(result)
+  }
+
+  if (register.error instanceof SessionGoneError) {
+    return (
+      <div className="flex flex-col gap-3">
+        <CodeError error={register.error} />
+        <Button
+          onClick={() => {
+            endSession('expired')
+          }}
+        >
+          {m.signInAgain}
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        void submit(event)
+      }}
+    >
+      <p className="text-sm text-muted">{m.passkeyRegisterIntro}</p>
+      <TextField
+        label={m.passkeyName}
+        hint={m.passkeyNameHint}
+        error={missing ? m.passkeyNameRequired : null}
+        required
+        maxLength={64}
+        value={name}
+        onChange={(event) => {
+          setName(event.target.value)
+          setMissing(false)
+        }}
+      />
+      <PasskeyError error={register.error} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" loading={register.busy}>
+          {m.enrollWithPasskey}
+        </Button>
+        {onCancel ? <Button onClick={onCancel}>{m.cancel}</Button> : null}
       </div>
     </form>
   )

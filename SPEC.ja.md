@@ -158,7 +158,7 @@ Ayumi は、サービスを使う人々に対して同じ姿勢をとる。訪�
 - ペイロードはすべて UTF-8 の JSON である。タイムスタンプはミリ秒精度の UTC の ISO-8601 で、グレゴリオ暦・ASCII の数字を使い、正確に `yyyy-MM-ddTHH:mm:ss.SSSZ` の形に書く。例: `2026-12-01T09:30:00.000Z`。
 - *暦日* は常に環境のレポート用タイムゾーン(`AYUMI_TIMEZONE`、IANA の名前)で判定し、`yyyymmdd` の形で書く。
 - クライアントが作る識別子(`visitorId`、`sessionId`、イベントの `id`)は、クライアントが小文字のランダムな UUID バージョン 4 の文字列として作る。API は `^[a-z0-9-]{16,64}$` に一致する値はどれでも受け付け、それ以外の値はすべて拒否しなければならない(**MUST**)。
-- サーバーが作る識別子は `<prefix>_<ulid>` の形で、`<ulid>` は 26 文字の小文字の Crockford base32 の ULID である。接頭辞: `cmp` お知らせ、`var` バリアント、`seg` セグメント、`opr` 運用者、`key` API キー、`ses` 運用者のセッション、`aud` 監査ログの項目。
+- サーバーが作る識別子は `<prefix>_<ulid>` の形で、`<ulid>` は 26 文字の小文字の Crockford base32 の ULID である。接頭辞: `cmp` お知らせ、`var` バリアント、`seg` セグメント、`opr` 運用者、`key` API キー、`ses` 運用者のセッション、`aud` 監査ログの項目、`pk` パスキー。
 - **プロフィール ID** は、匿名のプロフィールなら `v:<visitorId>`、識別済みのプロフィールなら `u:<userKey>` である。`userKey` はアプリケーションのユーザー ID の仮名である(§5.2)。
 - ハッシュは、特に断りがなければ小文字の 16 進数である。`base64url` はパディングなしである。
 - **正規化 JSON** は RFC 8785(JCS)を指す。**FNV-1a** は UTF-8 のバイト列に対する 32 ビット版を指す。
@@ -1136,7 +1136,7 @@ interface Operator {
   displayName: string               // 1–80 chars
   role: Role
   status: 'invited' | 'active' | 'disabled'
-  mfaEnrolled: boolean
+  mfaEnrolled: boolean              // an authenticator app or at least one passkey (SEC-03, SEC-29)
   invitedBy?: string                // operator id; absent for an owner created at deploy time
   credentialsIssuedBy?: string      // who issued the invitation or reset behind the current credentials
   credentialsIssuedAt?: string
@@ -1357,8 +1357,8 @@ type ServerEvent = { id: string; timestamp: string } & (
 
 | 状態 | いつ | 届くエンドポイント |
 |---|---|---|
-| `pending_enrollment` | パスワードまたはシングルサインオンでサインインし、二要素認証が必要だが未登録 | `GET /auth/session`、`POST /auth/mfa/enroll`、`POST /auth/mfa/confirm`、`POST /auth/logout` |
-| `pending_mfa` | パスワードまたはシングルサインオンでサインインし、二要素認証は登録済み | `GET /auth/session`、`POST /auth/mfa/verify`、`POST /auth/logout` |
+| `pending_enrollment` | パスワードまたはシングルサインオンでサインインし、二要素認証が必要だが未登録 | `GET /auth/session`、`POST /auth/mfa/enroll`、`POST /auth/mfa/confirm`、`POST /auth/passkeys/registration-options`、`POST /auth/passkeys`、`POST /auth/logout` |
+| `pending_mfa` | パスワードまたはシングルサインオンでサインインし、二要素認証は登録済み | `GET /auth/session`、`POST /auth/passkeys/authentication-options`、`POST /auth/mfa/verify`、`POST /auth/logout` |
 | `full` | 完全にサインイン済み | 運用者の権限が許すすべて |
 
 **メタ情報と認証**
@@ -1370,12 +1370,18 @@ type ServerEvent = { id: string; timestamp: string } & (
 | `POST` | `/auth/sso/start` | public | → `{ authorizationUrl: string }` と流れの cookie(`SEC-27`)。シングルサインオンを設定していない間は `404 not_found`、発行者を読めない間は `503 unavailable` |
 | `POST` | `/auth/sso/callback` | public | `{ code, state }` → `{ state: SessionState }` とセッションの cookie(`SEC-27`)。断るときはどれも `401 unauthenticated`、シングルサインオンを設定していない間は `404 not_found`、発行者を読めない間は `503 unavailable` |
 | `GET` | `/auth/session` | どの状態でも | → `SessionResponse` |
-| `POST` | `/auth/mfa/verify` | `pending_mfa` | `{ code }`(TOTP またはリカバリーコード) → `{ state: "full" }` |
+| `POST` | `/auth/mfa/verify` | `pending_mfa` | `{ code }`(TOTP またはリカバリーコード)または `{ passkey }`(`AuthenticationResponseJSON`、`SEC-29`)のどちらか一方 → `{ state: "full" }` |
 | `POST` | `/auth/mfa/enroll` | `pending_enrollment`、または any (reauth) | → `{ secret: string; otpauthUri: string }`。候補のシークレットを保存する |
 | `POST` | `/auth/mfa/confirm` | `pending_enrollment`、または any (reauth) | `{ code }` → `{ state: "full"; recoveryCodes: string[] }`(一度だけ表示) |
-| `POST` | `/auth/mfa/recovery-codes` | any (reauth) | → `{ recoveryCodes: string[] }`。以前のコードを無効にし、セッションはそのままにする |
-| `POST` | `/auth/mfa/disable` | any (reauth) | → `204`。二要素認証が必須なら `409 invalid_state` |
-| `POST` | `/auth/reauth` | any | `{ password, code? }` → `{ reauthUntil: string }`。`code`(TOTP またはリカバリーコード。リカバリーコードは使い切りになる)は、二要素認証を登録済みなら必須で、そうでなければ無視する |
+| `POST` | `/auth/mfa/recovery-codes` | any (reauth) | → `{ recoveryCodes: string[] }`。以前のコードを無効にし、セッションはそのままにする。二要素認証を登録していなければ `409 invalid_state` |
+| `POST` | `/auth/mfa/disable` | any (reauth) | → `204`。認証アプリ、すべてのパスキー、リカバリーコードを取り除く。二要素認証が必須のとき、または何も登録していないときは `409 invalid_state` |
+| `DELETE` | `/auth/mfa/totp` | any (reauth) | → `204`。認証アプリだけを取り除く。登録していないとき、または二要素認証が必須で、これが最後の二要素認証であるときは `409 invalid_state` |
+| `POST` | `/auth/passkeys/registration-options` | `pending_enrollment`、または any (reauth) | → `{ publicKey: PasskeyCreationOptions }`。登録のチャレンジを保存する(`SEC-29`)。パスキーが 10 個あれば `409 limit_exceeded` |
+| `POST` | `/auth/passkeys` | `pending_enrollment`、または any (reauth) | `PasskeyRegistrationRequest` → `{ state: "full"; passkey: Passkey; recoveryCodes?: string[] }`。`recoveryCodes`(一度だけ表示する)は、その運用者がそれまで二要素認証を持っていなかったときだけ返す |
+| `GET` | `/auth/passkeys` | any | → `{ items: Passkey[] }` |
+| `DELETE` | `/auth/passkeys/:id` | any (reauth) | → `204`。二要素認証が必須で、これが最後の二要素認証であるときは `409 invalid_state` |
+| `POST` | `/auth/passkeys/authentication-options` | `pending_mfa`、または any | → `{ publicKey: PasskeyRequestOptions }`。認証のチャレンジを保存する(`SEC-29`)。パスキーがなければ `409 invalid_state` |
+| `POST` | `/auth/reauth` | any | `{ password, code?, passkey? }` → `{ reauthUntil: string }`。二要素認証を登録している間は、`code`(TOTP またはリカバリーコード。リカバリーコードは使い切りになる)と `passkey`(このセッションの認証のチャレンジに対する `AuthenticationResponseJSON`)のちょうど一方が必須で、そうでなければどちらも無視する |
 | `POST` | `/auth/password` | any (reauth) | `{ newPassword }` → `204` と発行し直したセッションの cookie。その運用者の他のセッションを終える |
 | `GET` | `/auth/sessions` | any | → `{ items: OperatorSession[] }` |
 | `DELETE` | `/auth/sessions/:id` | any | → `204`(自分のセッションだけ) |
@@ -1398,7 +1404,8 @@ interface SessionResponse {
   csrfToken: string
   expiresAt: string                               // when the session ends if nothing else happens
   operator: Pick<Operator, 'id' | 'email' | 'displayName' | 'role' | 'mfaEnrolled' | 'credentialsIssuedBy' | 'credentialsIssuedAt'>
-    & { credentialsIssuedByName?: string }        // present with credentialsIssuedBy: that operator's display name, else e-mail address
+    & { credentialsIssuedByName?: string          // present with credentialsIssuedBy: that operator's display name, else e-mail address
+        secondFactors: { totp: boolean; passkeys: number } }
   permissions: Permission[]                       // empty unless state is 'full'
   reauthUntil?: string
   approvalMode: 'two_person' | 'solo' | 'off'     // 'solo' while the single-approver rule of §7.9 applies
@@ -1407,11 +1414,31 @@ interface SessionResponse {
   sanitizerPolicyVersion: number
 }
 interface OperatorSession { id: string; createdAt: string; lastSeenAt: string; expiresAt: string; current: boolean }
+interface Passkey { id: string; name: string; createdAt: string; lastUsedAt?: string; backedUp: boolean }
+interface PasskeyRegistrationRequest { name: string; credential: RegistrationResponseJSON }   // name: SEC-29
+interface PasskeyCreationOptions {
+  rp: { id: string; name: string }
+  user: { id: string; name: string; displayName: string }               // base64url user handle
+  challenge: string                                                      // base64url, 32 bytes
+  pubKeyCredParams: { type: 'public-key'; alg: -7 | -8 | -257 }[]
+  timeout: number
+  excludeCredentials: { type: 'public-key'; id: string; transports?: string[] }[]
+  authenticatorSelection: { residentKey: 'preferred'; userVerification: 'preferred' }
+  attestation: 'none'
+}
+interface PasskeyRequestOptions {
+  challenge: string; timeout: number; rpId: string; userVerification: 'preferred'
+  allowCredentials: { type: 'public-key'; id: string; transports?: string[] }[]
+}
 ```
+
+`RegistrationResponseJSON` と `AuthenticationResponseJSON` は、Web Authentication の資格情報を base64url のフィールドで表した JSON の形で、それぞれ `{ id, rawId, type: "public-key", response: { clientDataJSON, attestationObject, transports?, authenticatorData?, publicKey?, publicKeyAlgorithm? }, authenticatorAttachment?, clientExtensionResults? }` と `{ id, rawId, type: "public-key", response: { clientDataJSON, authenticatorData, signature, userHandle? }, authenticatorAttachment?, clientExtensionResults? }` である。`id` は `rawId` と等しい。デコードしたバイト列には `SEC-29` の上限を当てる。ほかのメンバーは `400 validation_failed` である。登録の `authenticatorData`、`publicKey`、`publicKeyAlgorithm` は、アテステーションオブジェクトが同じものを持つので無視する。
 
 `full` のセッションで二要素認証を変更するときは、候補を使う: `enroll` は新しいシークレットを有効なものの隣に保存し、`confirm` が成功したときだけ、有効なシークレットを置き換え、以前のリカバリーコードを無効にし、操作しているセッションを発行し直し、その運用者の他のセッションを終える(`SEC-04`)。候補のない `confirm` は `409 invalid_state` である。`GET /auth/sessions` は保留のセッションも挙げる。セッションの CSRF トークンは決して変わらない(`SEC-05`)ので、コンソールはサインインの後に `GET /auth/session` から一度だけ読む。
 
-`POST /auth/reauth` でのパスワードやコードの誤りと、`POST /auth/mfa/verify` でのコードの誤りは `401 unauthenticated` で答える。セッションは `SEC-02` の上限で取り消されるまで残るので、クライアントは `GET /auth/session` で 2 つの場合を見分ける。`POST /auth/mfa/confirm` で候補のシークレットに一致しないコードは `400 validation_failed`(パス `code`)で答える。そのシークレットは同じセッションに表示したものなので、これは `SEC-02` の二要素認証の失敗には当たらない。
+パスキーは、認証アプリと並ぶ二要素認証である(`SEC-29`)。`POST /auth/passkeys` は、`pending_enrollment` のセッションのサインインを `confirm` と同じように終える。`full` のセッションでは二要素認証の変更であり、操作しているセッションを発行し直し、その運用者の他のセッションを終える(`SEC-04`)。`DELETE /auth/passkeys/:id` と `DELETE /auth/mfa/totp` も同じである。`POST /auth/passkeys` で `SEC-29` の確認に通らない資格情報は `400 validation_failed`(パス `credential`)で答え、`confirm` での誤ったコードと同じく、`SEC-02` の二要素認証の失敗には当たらない。その運用者がすでに持つ資格情報 ID は `409 already_exists` で答える。二要素認証が任意のときに最後の二要素認証を取り除くと、リカバリーコードとユーザーハンドルも取り除く。
+
+`POST /auth/reauth` でのパスワード・コード・パスキーの誤りと、`POST /auth/mfa/verify` でのコードやパスキーの誤りは `401 unauthenticated` で答える。セッションは `SEC-02` の上限で取り消されるまで残るので、クライアントは `GET /auth/session` で 2 つの場合を見分ける。`POST /auth/mfa/confirm` で候補のシークレットに一致しないコードは `400 validation_failed`(パス `code`)で答える。そのシークレットは同じセッションに表示したものなので、これは `SEC-02` の二要素認証の失敗には当たらない。
 
 `SessionResponse.operator` はどのセッションの状態でも返す。そのためコンソールは、パスワードの段階を通った時点で、招待やリセットを発行した人(`credentialsIssuedByName`、`SEC-07`)を表示できる。
 
@@ -1679,7 +1706,7 @@ API と同じオリジンの `/admin/` の下で配信するシングルペー�
 | 領域 | 要件 |
 |---|---|
 | **外枠** | 上の帯(`banner` の領域)は、サインインを含むすべての画面に **環境のバッジ** を表示する: `/meta` から得た環境の名前とその種別を、テキストで書き、種別で色を付ける(`production` 赤、`staging` 琥珀色、`test` 紫、`development` 青)。ナビゲーションは、運用者が開ける領域だけを表示する。言語、テーマ、ナビゲーションの折りたたみ、サインアウトはアカウントメニューにあり、コンソールは探して実行するダイアログも備える(§13.1)。二人承認が `solo` か `off` の間、本人確認が `unverified` の間、二要素認証が `optional` の間は、常時の通知を表示する。通知は常に文として見え、置き場所と形は §13.1 に従う。操作のないセッションは通知を出してサインアウトする: セッションの `expiresAt` を過ぎたら、コンソールはバックグラウンドのリクエストで `GET /auth/session` を確かめ、`401` ならサインアウトする。タイマーで行うリクエストは `X-Ayumi-Background: 1` を持つ(`SEC-04`)。API が `403 address_not_allowed` で答えたとき(`SEC-26`)、コンソールはサインインやページの代わりに、今のネットワークからは使えないこと、許可するアドレスは環境の設定の一部であることを伝える。 |
-| **サインイン** | メールアドレスとパスワード。`singleSignOn` が `on` の間は、会社のアカウントでサインインするボタン(§13.1)。二要素認証の段階。強制の登録(コンソール自身のエンコーダーで描いた QR コードと、手で入力するためのシークレットを示し、その後リカバリーコードを一度だけ表示する)。招待やリセットのリンクの使用。サインインのボタンはいつでも押せる(§13.1)。リセットや招待の後の最初のサインインでは、資格情報を発行した人を表示する。 |
+| **サインイン** | メールアドレスとパスワード。`singleSignOn` が `on` の間は、会社のアカウントでサインインするボタン(§13.1)。パスキーまたはコードによる二要素認証の段階(§13.1)。パスキーまたは認証アプリによる強制の登録(認証アプリでは、コンソール自身のエンコーダーで描いた QR コードと、手で入力するためのシークレットを示す)と、その後のリカバリーコードの一度だけの表示。招待やリセットのリンクの使用。サインインのボタンはいつでも押せる(§13.1)。リセットや招待の後の最初のサインインでは、資格情報を発行した人を表示する。 |
 | **ダッシュボード** | 日付の範囲(集計のタイムゾーンと合わせて言葉で書く)と、前の期間との比較(任意)。日ごとのイベント、セッション、新しいプロフィールを、測るものを切り替える 1 つのグラフで示し、アクティブなプロフィールは新しいプロフィールと並べて示す。よく使われるカスタムイベント。公開中のお知らせの要約(露出、クリック率、コンバージョン率、ホールドアウトとの差。§13.1)。始め方のチェックリスト(クライアントを導入する → 最初のイベントが届く → お知らせを作る → 公開する)を、最初のお知らせを公開するまで、`settings:read` を持つ運用者に表示し、選んだ範囲にイベントが 1 件もない間は画面の主役にする。これは `GET /installation` から組み立てる: どれかのプラットフォームに最後に受け付けた、または拒否したリクエストがあればクライアントは導入済み、どれかのプラットフォームに最後に受け付けたリクエストがあれば最初のイベントは到着済み、`GET /campaigns` が 1 つ返すか `firstCampaignPublished` が真ならお知らせは作成済み、`firstCampaignPublished` が真なら最後の段階は完了とする。 |
 | **お知らせ** | 状態のタブと名前の絞り込みがあり、行ごとの数字と、1 件の要約を出す横のパネルを備えた一覧(§13.1)。編集画面の区分: 基本(名前、説明、優先度、共存)、対象(プラットフォーム、対象の種類、端末の種類、セグメント、その場で書くルールの編集、ページ / 画面のルール)、トリガーと頻度、スケジュール、バリアント(結果のホールドアウトの割合を常に示す配分の操作。バリアントごとの HTML と CSS の編集画面と **ライブプレビュー**、レイアウトのオプション、アクセシブルな名前、テンプレート、アップロードした画像の挿入)、ゴール。操作は §7.9 に従う: 運用者の権限が許さない操作は表示しない。お知らせの状態や承認の決まりで止められている操作は、説明を付けて無効にする。サニタイズの結果と警告は、その場に表示する。レビュー中のお知らせは読み取り専用で、公開スナップショットと違う区分すべてに印を付ける。公開の前に、公開で何が起きるかを示し、公開できたあとは公開中であることを伝える(§13.1)。ダイアログ: コードを入力してプレビュー用の端末をペアリングする。ある訪問者がお知らせを受け取る、または受け取らない理由を説明する。バンドルをインポート・エクスポートする(インポートは、何かを作る前に試行の結果を表示する)。 |
 | **ライブプレビュー** | Core の `renderPreviewDocument` — クライアントが使うのと同じサニタイザー、フレーム、レイアウトの決まり — を、スクリプトを実行しない `<iframe sandbox>` の中に、デスクトップとモバイルの幅で、テンプレート変数に見本の値を入れて描画する。環境自身のオリジンの画像は、アップロードした画像を含めて表示される。 |
@@ -1692,7 +1719,7 @@ API と同じオリジンの `/admin/` の下で配信するシングルペー�
 | **API キー** | 作成(シークレットは一度だけ表示し、有効期限は必須)、一覧、取り消し。 |
 | **監査ログ** | 絞り込める一覧と、チェーンを検証する操作。成功しなかった記録だけに絞ると、結果が `failure` のものと `denied` のものの両方を出す。 |
 | **設定** | 読み取り専用の、実際に効いている設定。プラットフォームごとのクライアントキーと、`Client` ごとの、そのままコピーできる導入用のコード片(文面は Core の `installationSnippet` から、§14.9。Flutter のコード片は iOS と Android のキーを持つ)。導入状況(§11.5)。イベント名の登録簿。Web のコード片は、`/settings` から得たバージョン付きのファイルと integrity の値を使う。設定を開くたび、および求められたときに、コンソールはそのファイルがコンソール自身のオリジンにあれば(多くても 4 MiB)取得し、ブラウザでその SHA-384 を計算し、違っていれば警告を出す。取得できないファイルは「未確認」と表示し、一致したとは決して表示しない。 |
-| **アカウント** | パスワードの変更、二要素認証とリカバリーコードの管理、自分のセッションの一覧と取り消し。 |
+| **アカウント** | パスワードの変更、二要素認証 — パスキー(一覧・追加・削除)と認証アプリ(設定・置き換え・取り除き) — とリカバリーコードの管理、自分のセッションの一覧と取り消し。再認証では、パスワードと、二要素認証を登録している間はパスキーかコードを求める。 |
 
 コンソールは、他のオリジンから資源を読み込んではならず(**MUST NOT**)、料金や商用サポートの情報を含んではならず(**MUST NOT**)、キーボードだけで操作できなければならない(**MUST**)。
 
@@ -1753,6 +1780,8 @@ API と同じオリジンの `/admin/` の下で配信するシングルペー�
 **サインイン。** サインインのボタンは、最初から押せる。必須の欄が空のまま押すと、何も送らず、その欄の下に誤りを書き、最初のその欄へフォーカスを移す。欄とボタンの名前、二要素認証の流れは §13 のとおりである。
 
 **シングルサインオン。** `MetaResponse.singleSignOn` が `on` の間、サインインの画面は「会社のアカウントでログイン」(英語では *Sign in with your company account*)と書いたボタンを出し、その横に、ブラウザーが会社のサインインのページへ移り、終わったらここへ戻ることを書く。押すと `POST /auth/sso/start` を呼び、返された `authorizationUrl` へブラウザーを移す。クエリ文字列に `code` と `state`(または `error`)を持ってコンソールが読み込まれたときは、まずアドレスをクエリのない `/admin/` に置き換えて、コードが履歴に残らないようにし、それから `POST /auth/sso/callback` を送り、返された状態でパスワードのサインインと同じように続ける。断られたときは普通の言葉で説明する: クエリに `error` があれば、会社のサインインが取り消されたか終わらなかったこと。理由を言わない `401` では、サインインが終わらなかったか、このメールアドレスにこの環境で使える運用者のアカウントがないことと、それは管理者が確かめられること。`503` では、会社のサインインのサービスにつながらなかったこと。`passwordSignIn` が `off` の間は、メールアドレスとパスワードの欄を、復旧するオーナー(`SEC-08`)のためのものだと書いたボタンの後ろに隠し、この環境ではパスワードでのサインインを止めていることを画面に書く。
+
+**パスキー。** `SessionResponse.operator.secondFactors.passkeys` が 0 より大きいとき、二要素認証の段階は「パスキーで確認する」(英語では *Verify with a passkey*)を先に出し、コードの欄 — 認証アプリまたはリカバリーコード — をもう一つの方法として出す。再認証のダイアログも、パスワードの隣で同じようにする。登録では、ブラウザーが Web Authentication に対応している間(`window.PublicKeyCredential` がある間)は「パスキーを登録する」(英語では *Register a passkey*)を先に出し、認証アプリをもう一つの方法として出す。どちらも、最後にリカバリーコードを一度だけ表示する。コンソールは base64url とバイナリーの変換を自分で行い、資格情報についてブラウザーの JSON の補助機能に頼らない。ブラウザーの確認が取り消された、時間切れになった、または失敗したときは、普通の言葉で説明し、もう一度試すかコードを使えるようにする。*アカウント* でパスキーを追加するときは名前を尋ね、「パスキー N」(英語では *Passkey N*。N はパスキーの数に 1 を足したもの)を提案する。
 
 ---
 
@@ -2168,7 +2197,7 @@ interface ObjectStore {
 | 脅威 | 主な対策 |
 |---|---|
 | 悪意のある、または誤ったメッセージの内容が、スクリプトを実行する、箱の外に出る、ホストのアプリケーションになりすます | `SEC-10`–`SEC-19`、`SEC-22` |
-| 運用者のアカウントの乗っ取り | `SEC-01`–`SEC-09`、`SEC-22`、`SEC-25`–`SEC-28`、`SEC-70` |
+| 運用者のアカウントの乗っ取り | `SEC-01`–`SEC-09`、`SEC-22`、`SEC-25`–`SEC-29`、`SEC-70` |
 | 訪問者が他の人のプロフィールを読む、または変える | `SEC-33`、§5.4、§5.5 |
 | 公開のエンドポイントへの偽造・使い回し・濫用の通信。攻撃者が引き起こす費用 | `SEC-30`–`SEC-38` |
 | 管理コンソールに対するクロスサイトリクエストフォージェリやクロスサイトスクリプティング | `SEC-05`、`SEC-19`、`SEC-56` |
@@ -2188,20 +2217,30 @@ interface ObjectStore {
   | アカウント + クライアントのアドレス | 5 | その組を止める |
   | クライアントのアドレス | 20 | そのアドレスを止める |
   | アカウント、信頼済み端末の cookie のない試行 | 30 | 信頼済み端末の cookie のないリクエストについて、そのアカウントへのサインインを止める |
-  | 1 つの保留のセッションでの二要素認証の失敗 | 5 | そのセッションを取り消す |
+  | 1 つの保留のセッションでの二要素認証の失敗(誤ったコード、または `SEC-29` に通らないパスキー) | 5 | そのセッションを取り消す |
   | 1 つのアカウントでの二要素認証の失敗 | 10 | 信頼済み端末の cookie のないリクエストについて、二要素認証の確認を止める |
   | 1 つのセッションでの再認証の失敗 | 5 | そのセッションを取り消す |
+
+  パスキーの確認は、コードとまったく同じように、同じ時点で数える。セッションで試行を数える条件付きの書き込みが、そのセッションのチャレンジも取り除く(`SEC-29`)。
 
   **信頼済み端末の cookie**(`__Host-ayumi_device`: 256 ビットのランダムな値、90 日、`Secure; HttpOnly; SameSite=Strict; Path=/`)は、サインインを最後まで終えた後と、`POST /auth/token/redeem` が成功したときに発行し、運用者にハッシュで保存する(多くても 10 個で、いちばん古いものを捨てる)。cookie が効くのは、そのハッシュが、リクエストが名乗る運用者に 90 日未満前に保存されたものである場合だけである。それ以外の値はないものとして扱う。知らないメールアドレスについては、cookie を保存した運用者と同じようにアカウント全体の制限を適用するので、2 つを見分けることはできない。リセットの使用とオーナーの復旧は、先にその運用者の保存した cookie を消す。cookie はそれ自体では何も与えない。持っている人を 2 つのアカウント全体の制限から外すだけである。これは、アカウントに間違ったパスワードを大量に送る攻撃者が、その持ち主を締め出せないようにするためである。同じ理由で、cookie が一度も保存されたことのない運用者(たとえば初期設定の後の最初のサインイン)にはアカウント全体の制限を適用しない。一度でも保存されたことのある運用者は、保存した cookie がすべて 90 日より古いか消されていても、制限の下にとどまる。アドレスごとの制限は常に適用する。
 
   保存にアクセスする前に、`/auth/login`、`/auth/sso/start`、`/auth/sso/callback`、`/auth/token/inspect`、`/auth/token/redeem` へのリクエストは、クライアントのアドレスごとのメモリ上の制限(瞬間 10、6 秒に 1 回)を通る。`redeem` はパスワードをハッシュにする前にトークンを調べ、ハッシュの計算は `SEC-01` の待ち行列を共有する。
-- `SEC-03` **二要素認証。** RFC 6238 の TOTP(SHA-1、6 桁、30 秒の刻み、前後 1 刻みの余裕)。1 つの時間の刻みは、運用者ごとに 1 回だけ受け付ける。160 ビットのシークレットは、`K_field` の下で、ランダムな 96 ビットのナンスと、関連データとしての運用者 ID を使って AES-256-GCM で暗号化して保存する。1 回限りの 16 文字のリカバリーコード 10 個(ランダムな 80 ビット、大文字の RFC 4648 base32、4 文字ずつ 4 組を `-` でつないで表示)を一度だけ表示し、16 文字の SHA-256 のハッシュとして保存する。入力は大文字でも小文字でも受け付け、空白とハイフンは無視する。置き換えのシークレットは、確認されるまで候補である(§12.4)。`otpauth` の URI は発行者を `Ayumi <environment name>` とする。
+- `SEC-03` **二要素認証。** 認証アプリ、パスキー(`SEC-29`)、またはその両方。どちらでも二つ目の段階を終えられ、どちらかを登録している間、運用者は登録済みとみなす。RFC 6238 の TOTP(SHA-1、6 桁、30 秒の刻み、前後 1 刻みの余裕)。1 つの時間の刻みは、運用者ごとに 1 回だけ受け付ける。160 ビットのシークレットは、`K_field` の下で、ランダムな 96 ビットのナンスと、関連データとしての運用者 ID を使って AES-256-GCM で暗号化して保存する。1 回限りの 16 文字のリカバリーコード 10 個(ランダムな 80 ビット、大文字の RFC 4648 base32、4 文字ずつ 4 組を `-` でつないで表示)を一度だけ表示し、16 文字の SHA-256 のハッシュとして保存する。入力は大文字でも小文字でも受け付け、空白とハイフンは無視する。リカバリーコードは、最初の二要素認証を登録したときに作り(認証アプリの `confirm` と `POST /auth/mfa/recovery-codes` でも作り直す)、どちらの方法とも一緒に使える。置き換えのシークレットは、確認されるまで候補である(§12.4)。`otpauth` の URI は発行者を `Ayumi <environment name>` とする。
 - `SEC-04` **セッション。** セッションのトークンは 256 ビットのランダムな値で、保存するのはその SHA-256 だけである。cookie は `__Host-ayumi_session` で、`Secure; HttpOnly; SameSite=Strict; Path=/` を持つ。セッションは §12.4 の状態のどれかにある。保留のセッションの寿命は多くても 10 分である。`full` のセッションは、操作がないと 30 分で終わる(記録は多くても 60 秒に 1 回なので、セッションが最大 60 秒早く終わることがある)。また、パスワードの段階から数えて 12 時間の絶対的な寿命を持つ。状態が運用者の現在の登録と食い違うセッション — `AYUMI_MFA=required` の間の、二要素認証のない運用者の `full` のセッションを含む — は認証されない。`X-Ayumi-Background: 1` を持つリクエストは認証されるが、無操作の時間を延ばさない。状態が変わるたびと再認証のたびに新しいトークンを発行する。セッション ID(`ses_…`)は変わらない。運用者は多くても 10 個の `full` のセッション(いちばん古いものを取り消す)と、多くても 3 個の保留のセッション(いちばん古い保留のものを取り消す)を持つ。保留のセッションが `full` のセッションを押し出すことはない。サインアウトはセッションを取り消す。ロールや状態の変更と、資格情報のリセットの使用は、運用者に `sessionsValidAfter` を設定する。これは、トークンがその時刻以前に発行されたすべてのセッションを無効にする。新しい区切りは前の区切りより少なくとも 1 ms 後で、トークンの発行時刻は、検証に使った運用者のドキュメントを読んだ時刻である。そのため、古いパスワードを確かめたサインインが、その間に行われた変更より長く生き残ることはない。運用者自身が行ったパスワードや二要素認証の変更もこれを設定し、同じ応答の中で、操作しているセッションのトークンを発行し直す。そのため、終わるのは他のセッションだけである(§12.4)。公開の URL がループバックの場合、cookie の名前は `ayumi_session` と `ayumi_device` で、`Secure` を付けない。
 - `SEC-05` **リクエストの偽造。** メソッドが `GET` でも `HEAD` でもない管理のリクエスト — サインインとトークンの使用を含む — はすべて、`Content-Type: application/json`、公開のオリジンに等しい `Origin`、そしてブラウザが送る場合は `Sec-Fetch-Site: same-origin` を持たなければならない(**MUST**)。cookie で認証する場合は、さらに、セッションの CSRF トークンに等しい `X-Ayumi-Csrf` を持たなければならない(**MUST**)(`base64url(HMAC-SHA-256(K_csrf, sessionId))` で、`ses_…` の ID を使う。これはセッションのトークンを発行し直しても変わらない。一定時間で比較する)。違反は `403 csrf_failed` である。管理 API は CORS のヘッダーを送らない。
-- `SEC-06` **直近の認証。** *reauth* の印の付いたエンドポイントは、パスワード — 登録していれば二要素認証も — が、サーバーの時計でリクエストより 10 分(600,000 ms)未満前に、このセッションで確認されていることを必要とし、そうでなければ `403 reauth_required` である。サーバーの時計より後の認証時刻は数えない。パスワードでのサインインを最後まで終えたことも数える。シングルサインオン(`SEC-27`)によるサインインは、二要素認証で終えたときだけ数える。二要素認証なしにシングルサインオンで `full` になったセッションは、`POST /auth/reauth` が成功するまで、直近に認証したことにならない。
-- `SEC-07` 招待とリセットのための **資格情報のトークン** は、43 文字の base64url で書いた 256 ビットのランダムな値で、デコードした 32 バイトの SHA-256 として保存し、1 回限りで、72 時間有効である。同じ運用者に新しいものを発行すると、前のものは無効になる。運ぶのは URL のフラグメントとリクエストボディの中だけである。**招待** を使うと、パスワードを設定し、状態を `invited` から `active` に変える。**リセット** を使うと、パスワードを置き換え、二要素認証とそのリカバリーコードと保存した信頼済み端末の cookie を取り除き、`sessionsValidAfter` を設定する。二要素認証が必須なら、次のサインインは `pending_enrollment` になる。したがって、リセットはアカウントを乗っ取る手段になりうる。そのため §10.2 は誰が発行できるかを制限し、コンソールは次のサインインで発行した人を表示する。`credentialsIssuedBy` と `credentialsIssuedAt` は、使用のときにトークンの発行者と時刻から書き、オーナーの復旧で消す。運用者自身によるパスワードや二要素認証の変更は、これらに決して触れない。
-- `SEC-08` **最初のオーナーと復旧。** 環境の目印が初期設定済みを示していない間、API は `AYUMI_BOOTSTRAP_ADMIN_EMAIL` と `AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH` から 1 人のオーナーを作り、初期設定を済みにする。その後これらの変数は無視する。`AYUMI_RECOVERY_OWNER_EMAIL` と `AYUMI_RECOVERY_PASSWORD_HASH` が設定されていて、その組がまだ適用されていなければ、API はそのアドレスをそのパスワードの有効なオーナーにし、その二要素認証を取り除き、そのセッションを取り消し、その組を適用済みとして記録し、監査ログの項目を書く。したがって復旧には、クラウドアカウントへのデプロイの権限が必要で、跡が残る。どちらも開始のときに適用する。そのときデータベースに届かなければ、そのインスタンスの最初のサインインと最初のセッションの認証の前に適用する。環境の目印がインスタンスの設定と一致しない間は、何も適用しない。
+- `SEC-06` **直近の認証。** *reauth* の印の付いたエンドポイントは、パスワード — 登録していれば、コードかパスキーによる二要素認証も — が、サーバーの時計でリクエストより 10 分(600,000 ms)未満前に、このセッションで確認されていることを必要とし、そうでなければ `403 reauth_required` である。サーバーの時計より後の認証時刻は数えない。パスワードでのサインインを最後まで終えたことも数える。シングルサインオン(`SEC-27`)によるサインインは、二要素認証で終えたときだけ数える。二要素認証なしにシングルサインオンで `full` になったセッションは、`POST /auth/reauth` が成功するまで、直近に認証したことにならない。
+- `SEC-07` 招待とリセットのための **資格情報のトークン** は、43 文字の base64url で書いた 256 ビットのランダムな値で、デコードした 32 バイトの SHA-256 として保存し、1 回限りで、72 時間有効である。同じ運用者に新しいものを発行すると、前のものは無効になる。運ぶのは URL のフラグメントとリクエストボディの中だけである。**招待** を使うと、パスワードを設定し、状態を `invited` から `active` に変える。**リセット** を使うと、パスワードを置き換え、二要素認証 — 認証アプリ、すべてのパスキー、パスキーのユーザーハンドル — とそのリカバリーコードと保存した信頼済み端末の cookie を取り除き、`sessionsValidAfter` を設定する。二要素認証が必須なら、次のサインインは `pending_enrollment` になる。したがって、リセットはアカウントを乗っ取る手段になりうる。そのため §10.2 は誰が発行できるかを制限し、コンソールは次のサインインで発行した人を表示する。`credentialsIssuedBy` と `credentialsIssuedAt` は、使用のときにトークンの発行者と時刻から書き、オーナーの復旧で消す。運用者自身によるパスワードや二要素認証の変更は、これらに決して触れない。
+- `SEC-08` **最初のオーナーと復旧。** 環境の目印が初期設定済みを示していない間、API は `AYUMI_BOOTSTRAP_ADMIN_EMAIL` と `AYUMI_BOOTSTRAP_ADMIN_PASSWORD_HASH` から 1 人のオーナーを作り、初期設定を済みにする。その後これらの変数は無視する。`AYUMI_RECOVERY_OWNER_EMAIL` と `AYUMI_RECOVERY_PASSWORD_HASH` が設定されていて、その組がまだ適用されていなければ、API はそのアドレスをそのパスワードの有効なオーナーにし、その二要素認証(認証アプリ、パスキー、ユーザーハンドルを含む)を取り除き、そのセッションを取り消し、その組を適用済みとして記録し、監査ログの項目を書く。したがって復旧には、クラウドアカウントへのデプロイの権限が必要で、跡が残る。どちらも開始のときに適用する。そのときデータベースに届かなければ、そのインスタンスの最初のサインインと最初のセッションの認証の前に適用する。環境の目印がインスタンスの設定と一致しない間は、何も適用しない。
 - `SEC-09` **API キー** は `Authorization` ヘッダーでだけ受け付け、SHA-256 のダイジェストを一定時間で比べて検証し、必ず期限を持ち、決してログに書かない。
+- `SEC-29` **パスキー。** 運用者は、`SEC-03` の認証アプリと並べて、またはその代わりに、パスキー(W3C の Web Authentication)を二要素認証として登録できる。どちらでも、二つ目の段階(`POST /auth/mfa/verify`)と再認証(`SEC-06`)を終えられる。パスキーがパスワードやシングルサインオンの段階の代わりになることはない。
+  - **リライングパーティー。** リライングパーティー ID は `AYUMI_PUBLIC_URL` のホスト名、期待するオリジンは公開オリジンで、文字列として完全一致で比べる。リライングパーティー名は `Ayumi <environment name>` である。ほかの設定はない。ブラウザーは IP アドレスをリライングパーティー ID として受け付けないので、パスキーにはホスト名(`localhost` を含む)を持つ公開 URL が必要である。コンソールの `Permissions-Policy`(`SEC-48`)は `publickey-credentials-create` と `publickey-credentials-get` を挙げないので、これらはコンソール自身のオリジンで許されたままである。
+  - **保存するデータ。** 運用者の資格情報に、登録のオプションを最初に求めたときに作り `user.id` として送る 32 バイトのランダムなユーザーハンドルと、多くても 10 個のパスキーを保存する。各パスキーは、ID `pk_…`、名前、資格情報 ID(16–1,023 バイト)、公開の JWK としての公開鍵、アルゴリズム(`-7` ES256、`-8` Ed25519 の EdDSA、`-257` RS256)、署名カウンター、ブラウザーが知らせたトランスポート(`ble`、`hybrid`、`internal`、`nfc`、`smart-card`、`usb` だけを、多くても 8 個残す)、バックアップ可能とバックアップ済みの印、作成と最後の使用の時刻を持つ。ブラウザーから受け取ったほかのものは保存しない。
+  - **チャレンジ。** オプションのリクエストのたびに 32 バイトのランダムな値を作り、その SHA-256 を、目的(`registration` または `authentication`)と 5 分後の期限と一緒にセッションの記録に保存する。1 つのセッションが持つチャレンジは 1 つで、新しいオプションのリクエストはそれを置き換える。確認のたびに、その後成功しても失敗しても、まず条件付きの書き込みでセッションからチャレンジを取り除くので、1 つのチャレンジで試せるのはちょうど 1 回である。チャレンジがない、期限切れ、目的が違う、またはその SHA-256 が保存したものと違う(一定時間で比べる)ときは、確認は失敗する。
+  - **クライアントデータ。** `clientDataJSON` は多くても 4 KiB の UTF-8 の JSON で、登録では `type` が `webauthn.create`、認証では `webauthn.get` であり、`challenge` を base64url で持ち、`origin` が期待するオリジンと等しく、`crossOrigin` がないか `false` で、`topOrigin` を持たない。ほかのメンバーは無視する。
+  - **登録。** オプションは、`attestation: "none"`、ES256・EdDSA・RS256 をこの順に並べた `pubKeyCredParams`、`authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" }`、その運用者のパスキーを並べた `excludeCredentials`、`timeout: 300000`、メールアドレスの `user.name`、表示名(空ならメールアドレス)の `user.displayName` である。確認: アテステーションオブジェクトは多くても 16 KiB で、厳格な CBOR のデコーダーで読む — 長さを先に示す形だけ、タグなし、浮動小数点も `false`・`true`・`null` 以外の単純値もなし、整数は ±(2^53 − 1) の範囲、テキストは正しい UTF-8、マップのキーは整数かテキストで重複しない、深さは 8 段まで、要素は 1,024 個まで、値の後にバイトを残さない。それはちょうど `fmt`(テキスト)、`attStmt`(マップ)、`authData`(バイト列)を持つマップである。認証器データは、リライングパーティー ID の SHA-256 で始まり、ユーザーの存在と資格情報データの印を持ち、バックアップ済みの印はバックアップ可能の印と一緒のときだけ持ち、`rawId` と等しい 16–1,023 バイトの資格情報 ID を持ち、公開鍵と、拡張の印があればデコードして無視する拡張のマップとの直後でちょうど終わる。公開鍵は、その種類に必要なラベルだけを持つ COSE の鍵で、種類・曲線・アルゴリズムがそろっていなければならない: ES256 では 32 バイトの座標を持つ P-256 の EC2、EdDSA では 32 バイトの鍵を持つ Ed25519 の OKP、RS256 では先頭に 0 のバイトを持たない 2,048–4,096 ビットの法と 1–8 バイトの指数を持つ RSA。Web Crypto がそれを取り込めなければならない。`fmt` と `attStmt` は確かめない: アテステーションは信用しないので、パスキーが示すのは同じ認証器がまた使われていることであり、誰が作ったものかではない。ユーザーの検証は求めるが必須にはしない。パスキーはパスワードの後の二要素認証だからである。その運用者がすでに持つ資格情報 ID は断る。
+  - **認証。** オプションは、その運用者のパスキーとそのトランスポートを並べた `allowCredentials`、`userVerification: "preferred"`、リライングパーティー ID、`timeout: 300000` である。確認: 認証器データは多くても 1 KiB、署名は多くても 1 KiB。クライアントデータは上のとおり。認証器データは、リライングパーティー ID の SHA-256 で始まり、ユーザーの存在の印を持ち、資格情報データの印を持たず、保存したバックアップ可能の印を保ち、バックアップ済みの印はそれと一緒のときだけ持ち、拡張の印があれば拡張のマップの直後でちょうど終わる。`rawId` はその運用者のパスキーの 1 つを指す。`userHandle` があれば、その運用者のユーザーハンドルと等しい(一定時間で比べる)。`authenticatorData ‖ SHA-256(clientDataJSON)` に対する署名を、保存した鍵で確かめる — ES256 は厳格な DER の符号化から SHA-256 の P-256 の ECDSA、EdDSA は Ed25519、RS256 は SHA-256 の RSASSA-PKCS1-v1_5。保存した署名カウンターか新しいものが 0 でなければ、新しいものが大きくなければならず、そうでなければ試行は失敗する。増えないカウンターは、認証器が複製されたことを疑わせるからである。新しいカウンター、バックアップ済みの印、使用の時刻は、その段階を終える条件付きの書き込みで、カウンターをもう一度確かめた上で保存する。
+  - **名前と上限。** 名前は前後の空白を除いて 1–64 文字で、制御文字を含まない。リクエストの資格情報は §12.4 のとおりに制限する。`clientExtensionResults`(多くても 16 メンバー)と `authenticatorAttachment` は受け付けて無視する。上の 6 つ以外のトランスポートは捨てる。
 - `SEC-27` **シングルサインオン。** `AYUMI_OIDC_ISSUER` が設定されている間、運用者はその 1 つの OpenID Connect の発行者を通してもサインインできる。認可コードフロー、PKCE(`S256`)、`state` と `nonce` を使い、リダイレクト URI `<AYUMI_PUBLIC_URL>/admin/` を登録したコンフィデンシャルクライアント(クライアントシークレットを持つクライアント)として動く。ほかのプロトコルにも、2 つ目の発行者にも対応しない。
   - **発行者と外向きのリクエスト**(`PRIV-01`)。発行者は文字列としてそのまま比べる。API がリクエストを送る先は 3 つだけである: ディスカバリー文書 `<issuer>/.well-known/openid-configuration`(接尾辞を付ける前に、発行者の最後の `/` を取り除く)と、この文書が示す `token_endpoint` と `jwks_uri`。どのリクエストも `https:`(§18.2 のローカルの緩和の下では、ループバックのホストへの `http:` も)を使い、リダイレクトをたどらず、cookie を送らず、5 秒で打ち切り、答えが JSON のメディアタイプ(`application/json` または `application/<name>+json`)の `200` でないとき、または読む途中で 64 KiB を超えたときは拒否する。ディスカバリー文書は、設定した発行者そのものを示し、`authorization_endpoint`、`token_endpoint`、`jwks_uri` を、ユーザー情報もフラグメントもなく、上のスキームの規則に合う絶対 URL で示し、`response_types_supported` があれば `code` を、`code_challenge_methods_supported` があれば `S256` を含み、`token_endpoint_auth_methods_supported` で `client_secret_basic`(一覧がないときはこれを使う)か、そうでなければ `client_secret_post` を許していなければならない(**MUST**)。ディスカバリー文書と鍵の一覧は、メモリに多くても 1 時間置く。同時のリクエストは 1 回の取得を共有する。置いてある鍵の一覧にない鍵 ID があれば、多くても 1 分に 1 回取り直す。失敗した取得は置かず、`503 unavailable` を答える。
   - **流れ。** `POST /auth/sso/start` は 256 ビットのランダムな値 `f` を取り、`state`、`nonce`、PKCE の `code_verifier` を、名前 `state`、`nonce`、`verifier` で `base64url(HMAC-SHA-256(K_sso, "<name>\n" + base64url(f)))` として導出する。コードチャレンジは `base64url(SHA-256(code_verifier))` である。流れの cookie `__Host-ayumi_sso`(公開 URL がループバックのときは `Secure` のない `ayumi_sso`)を `Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=600` で設定し、値は `base64url(t ‖ f ‖ HMAC-SHA-256(K_sso, "ayumi:sso-flow:v1" ‖ t ‖ f))` で、`t` は発行時刻のミリ秒を 8 バイトのビッグエンディアンで表したものである。答えは、認可エンドポイントのクエリに `response_type=code`、`client_id`、`redirect_uri`、`scope=openid email`、`state`、`nonce`、`code_challenge`、`code_challenge_method=S256` を加えたものである。保存は読まない。`POST /auth/sso/callback` は、流れの cookie がちょうど 1 つあり、その MAC が(一定時間の比較で)正しく、発行から 10 分未満で、発行時刻がサーバーの時計より 60 秒を超えて先でもなく、そこから導いた `state` が送られたものと(一定時間の比較で)等しいときを除き、`401 unauthenticated` を答える。コールバックのどの答えも流れの cookie を期限切れにする。それから API はトークンエンドポイントでコードを引き換え(`grant_type=authorization_code`、`code`、`redirect_uri`、`code_verifier` とクライアントの認証)、ID トークンを検証し、流れを使用済みとして記録する: 種類 `sso_flow` のスロットルの記録を、なければだけ書き、10 分置く。すでに記録された流れは断るので、同じ cookie とコードでもコールバックを繰り返し使えない。
@@ -2307,7 +2346,7 @@ interface ObjectStore {
 
 ### 16.10 監査ログ
 
-- `SEC-70` **記録するもの:** 最後まで終えたサインイン(二要素認証で終えたときは詳細 `method` に `totp` か `recovery`、シングルサインオンだけで終えたときは `sso`、パスワードだけのときは付けない)。`full` のセッションのサインアウト。既存の運用者に関わる、始まった制限(`SEC-02`) — 運用者・カウンター・15 分ごとに多くても 1 項目で、その運用者を `target`、操作した主体を `system` とし、送られたメールアドレスの文字列も、アドレスやアドレスのハッシュも項目に含めない。パスワード・二要素認証・リカバリーコードの変更。再認証。初期設定と復旧。お知らせとセグメントのすべての作成・更新・状態の変更。新しい画像を置いたアップロードと、画像の削除。プレビューの結び付け。インポートとエクスポート。運用者・招待・API キーの変更。プロフィールの検索と `explain`(どちらもプロフィールを読む。履歴の読み取りは監査済みの検索のハンドルを使う)、書き出しと消去。サインインした運用者のリクエストのうち、権限がないために拒否したもの(運用者・ルート・分ごとに多くても 1 項目、操作 `access.denied`、詳細 `{ route, permission }`。項目を書けなくてもリクエストは拒否する)。個々のサインインの失敗、知らないメールアドレスについての制限、アドレスだけの制限はチェーンに入れない — インターネット上の誰でも起こせるからである — が、数えて(`SEC-02`)、件数としてログに書く。
+- `SEC-70` **記録するもの:** 最後まで終えたサインイン(二要素認証で終えたときは詳細 `method` に `totp`、`recovery`、`passkey` のどれか、シングルサインオンだけで終えたときは `sso`、パスワードだけのときは付けない)。`full` のセッションのサインアウト。既存の運用者に関わる、始まった制限(`SEC-02`) — 運用者・カウンター・15 分ごとに多くても 1 項目で、その運用者を `target`、操作した主体を `system` とし、送られたメールアドレスの文字列も、アドレスやアドレスのハッシュも項目に含めない。パスワード・二要素認証・リカバリーコードの変更 — パスキーの登録(`auth.passkey.register`)と削除(`auth.passkey.delete`。どちらもそのパスキーを `target` とし、名前をラベルとする)と、認証アプリの取り除き(`auth.mfa.totp.remove`)を含む。再認証(詳細 `method` に二要素認証の方法)。初期設定と復旧。お知らせとセグメントのすべての作成・更新・状態の変更。新しい画像を置いたアップロードと、画像の削除。プレビューの結び付け。インポートとエクスポート。運用者・招待・API キーの変更。プロフィールの検索と `explain`(どちらもプロフィールを読む。履歴の読み取りは監査済みの検索のハンドルを使う)、書き出しと消去。サインインした運用者のリクエストのうち、権限がないために拒否したもの(運用者・ルート・分ごとに多くても 1 項目、操作 `access.denied`、詳細 `{ route, permission }`。項目を書けなくてもリクエストは拒否する)。個々のサインインの失敗、知らないメールアドレスについての制限、アドレスだけの制限はチェーンに入れない — インターネット上の誰でも起こせるからである — が、数えて(`SEC-02`)、件数としてログに書く。
 - `SEC-71` 項目:
 
 ```ts
@@ -2716,7 +2755,8 @@ SPEC.md  SPEC.ja.md  README.md  README.ja.md  CLAUDE.md  AGENTS.md  LICENSE
 .agents/skills/ayumi-migrate/ guided migration for AI coding agents (§20.3)
 .claude/skills/ayumi-migrate/ the same skill, by reference
 packages/
-  core/        domain model, rules, experiments, sanitizer, surface, privacy, statistics, access control
+  core/        domain model, rules, experiments, sanitizer, surface, privacy, statistics, access control,
+               passkey verification (CBOR, COSE keys, Web Authentication checks)
   api/         HTTP API, use cases, ports, storage drivers, entry points, Dockerfile
   admin/       admin console
   cli/         ayumi-cx

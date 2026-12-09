@@ -9,7 +9,12 @@ import {
   OperatorEmailTakenError,
   liveTrustedDevices,
 } from '../../storage/operators.js'
-import type { OperatorCredentials, OperatorsRepository, StoredOperator } from '../../storage/operators.js'
+import type {
+  OperatorCredentials,
+  OperatorsRepository,
+  StoredOperator,
+  StoredPasskey,
+} from '../../storage/operators.js'
 
 export const PLACEHOLDER_OPERATOR_ID = `opr_${'0'.repeat(26)}`
 
@@ -47,8 +52,22 @@ export function withTrustedDevice(
   }
 }
 
+export function passkeysOf(credentials: OperatorCredentials): StoredPasskey[] {
+  return credentials.passkeys ?? []
+}
+
+export function hasSecondFactor(credentials: OperatorCredentials): boolean {
+  return credentials.totp !== undefined || passkeysOf(credentials).length > 0
+}
+
 export function withoutSecondFactor(credentials: OperatorCredentials): OperatorCredentials {
-  const { totp: _totp, totpCandidate: _candidate, ...rest } = credentials
+  const {
+    totp: _totp,
+    totpCandidate: _candidate,
+    passkeys: _passkeys,
+    passkeyUserHandle: _handle,
+    ...rest
+  } = credentials
   return { ...rest, recoveryCodeHashes: [] }
 }
 

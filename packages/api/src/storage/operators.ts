@@ -1,5 +1,10 @@
 import {
   MAX_OPERATORS,
+  MAX_PASSKEYS,
+  MAX_PASSKEY_TRANSPORTS,
+  PASSKEY_TRANSPORTS,
+  passkeyIdSchema,
+  passkeyNameSchema,
   SHA256_HEX_PATTERN,
   constantTimeEqual,
   hasPermission,
@@ -28,6 +33,33 @@ export const OWNER_GUARD_SETTLE_MS = 30_000
 
 const hashSchema = z.string().regex(SHA256_HEX_PATTERN)
 
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/
+const base64UrlSchema = (minUnits: number, maxUnits: number) =>
+  z.string().min(minUnits).max(maxUnits).regex(BASE64URL_PATTERN)
+const coordinateSchema = base64UrlSchema(43, 43)
+
+export const storedPasskeyKeySchema = z.discriminatedUnion('kty', [
+  z.strictObject({ kty: z.literal('EC'), crv: z.literal('P-256'), x: coordinateSchema, y: coordinateSchema }),
+  z.strictObject({ kty: z.literal('OKP'), crv: z.literal('Ed25519'), x: coordinateSchema }),
+  z.strictObject({ kty: z.literal('RSA'), n: base64UrlSchema(342, 683), e: base64UrlSchema(2, 11) }),
+])
+
+export const storedPasskeySchema = z.strictObject({
+  id: passkeyIdSchema,
+  name: passkeyNameSchema,
+  credentialId: base64UrlSchema(22, 1364),
+  publicKey: storedPasskeyKeySchema,
+  alg: z.union([z.literal(-7), z.literal(-8), z.literal(-257)]),
+  signCount: z.int().min(0).max(0xffff_ffff),
+  transports: z.array(z.enum(PASSKEY_TRANSPORTS)).max(MAX_PASSKEY_TRANSPORTS),
+  backupEligible: z.boolean(),
+  backedUp: z.boolean(),
+  createdAt: z.int().min(0),
+  lastUsedAt: z.int().min(0).optional(),
+})
+
+export type StoredPasskey = z.infer<typeof storedPasskeySchema>
+
 export const operatorCredentialsSchema = z.strictObject({
   passwordHash: z.string().min(1).max(512).optional(),
   totp: z
@@ -41,6 +73,8 @@ export const operatorCredentialsSchema = z.strictObject({
   trustedDeviceStored: z.literal(true).optional(),
   sessionsValidAfter: z.int().min(0).optional(),
   pendingTokenHash: hashSchema.optional(),
+  passkeyUserHandle: base64UrlSchema(43, 43).optional(),
+  passkeys: z.array(storedPasskeySchema).max(MAX_PASSKEYS).optional(),
 })
 
 export type OperatorCredentials = z.infer<typeof operatorCredentialsSchema>

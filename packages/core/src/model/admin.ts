@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { base64UrlDecode } from '../conventions/bytes.js'
 import { permissionSchema, roleSchema } from '../access/catalogue.js'
 import { MAX_EVENT_NAMES, campaignReportRowSchema, eventNameSchema, storedEventSchema } from './analytics.js'
 import { MAX_AUDIT_SEQ, auditActionSchema, auditEntrySchema } from './audit.js'
@@ -45,6 +46,7 @@ import {
   clientKeySchema,
   operatorIdSchema,
   operatorSessionIdSchema,
+  passkeyIdSchema,
   prefixedIdPattern,
   segmentIdSchema,
   variantIdSchema,
@@ -170,6 +172,139 @@ export const ssoCallbackRequestSchema = z.strictObject({
 })
 export type SsoCallbackRequest = z.infer<typeof ssoCallbackRequestSchema>
 
+export const MAX_PASSKEYS = 10
+export const MAX_PASSKEY_NAME_UNITS = 64
+export const MAX_PASSKEY_TRANSPORTS = 8
+export const MAX_CLIENT_EXTENSION_RESULTS = 16
+export const PASSKEY_TIMEOUT_MS = 300_000
+export const PASSKEY_TRANSPORTS = ['ble', 'hybrid', 'internal', 'nfc', 'smart-card', 'usb'] as const
+
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/
+const TRANSPORT_PATTERN = /^[a-z-]{1,32}$/
+
+function base64UrlBytes(minBytes: number, maxBytes: number) {
+  return z
+    .string()
+    .min(Math.ceil((minBytes * 4) / 3))
+    .max(Math.ceil((maxBytes * 4) / 3))
+    .regex(BASE64URL_PATTERN)
+    .refine((text) => base64UrlDecode(text) !== null, { error: 'is not base64url' })
+}
+
+const credentialIdSchema = base64UrlBytes(16, 1023)
+const passkeyAlgorithmSchema = z.union([z.literal(-7), z.literal(-8), z.literal(-257)])
+const transportsSchema = z.array(z.string().regex(TRANSPORT_PATTERN)).max(MAX_PASSKEY_TRANSPORTS)
+const credentialEnvelopeShape = {
+  id: credentialIdSchema,
+  rawId: credentialIdSchema,
+  type: z.literal('public-key'),
+  authenticatorAttachment: z.enum(['platform', 'cross-platform']).optional(),
+  clientExtensionResults: safeRecord(z.unknown(), { maxKeys: MAX_CLIENT_EXTENSION_RESULTS }).optional(),
+}
+
+function sameIds(credential: { id: string; rawId: string }): boolean {
+  return credential.id === credential.rawId
+}
+
+export const passkeyNameSchema = nameSchema(MAX_PASSKEY_NAME_UNITS)
+
+export const registrationResponseJsonSchema = z
+  .strictObject({
+    ...credentialEnvelopeShape,
+    response: z.strictObject({
+      clientDataJSON: base64UrlBytes(1, 4096),
+      attestationObject: base64UrlBytes(1, 16_384),
+      transports: transportsSchema.optional(),
+      authenticatorData: base64UrlBytes(1, 16_384).optional(),
+      publicKey: base64UrlBytes(1, 16_384).optional(),
+      publicKeyAlgorithm: z.int().min(-65_536).max(65_535).optional(),
+    }),
+  })
+  .refine(sameIds, { error: 'id must equal rawId', path: ['id'] })
+export type RegistrationResponseJSON = z.infer<typeof registrationResponseJsonSchema>
+
+export const authenticationResponseJsonSchema = z
+  .strictObject({
+    ...credentialEnvelopeShape,
+    response: z.strictObject({
+      clientDataJSON: base64UrlBytes(1, 4096),
+      authenticatorData: base64UrlBytes(37, 1024),
+      signature: base64UrlBytes(1, 1024),
+      userHandle: base64UrlBytes(1, 64).optional(),
+    }),
+  })
+  .refine(sameIds, { error: 'id must equal rawId', path: ['id'] })
+export type AuthenticationResponseJSON = z.infer<typeof authenticationResponseJsonSchema>
+
+export const passkeySchema = z.strictObject({
+  id: passkeyIdSchema,
+  name: passkeyNameSchema,
+  createdAt: timestampSchema,
+  lastUsedAt: timestampSchema.optional(),
+  backedUp: z.boolean(),
+})
+export type Passkey = z.infer<typeof passkeySchema>
+
+export const passkeyRegistrationRequestSchema = z.strictObject({
+  name: passkeyNameSchema,
+  credential: registrationResponseJsonSchema,
+})
+export type PasskeyRegistrationRequest = z.infer<typeof passkeyRegistrationRequestSchema>
+
+const credentialDescriptorSchema = z.strictObject({
+  type: z.literal('public-key'),
+  id: credentialIdSchema,
+  transports: z.array(z.enum(PASSKEY_TRANSPORTS)).max(MAX_PASSKEY_TRANSPORTS).optional(),
+})
+
+export const passkeyCreationOptionsSchema = z.strictObject({
+  rp: z.strictObject({ id: z.string().min(1).max(253), name: z.string().min(1).max(128) }),
+  user: z.strictObject({
+    id: base64UrlBytes(32, 32),
+    name: emailSchema,
+    displayName: z.string().min(1).max(254),
+  }),
+  challenge: base64UrlBytes(32, 32),
+  pubKeyCredParams: z
+    .array(z.strictObject({ type: z.literal('public-key'), alg: passkeyAlgorithmSchema }))
+    .min(1)
+    .max(3),
+  timeout: z.int().min(1).max(PASSKEY_TIMEOUT_MS),
+  excludeCredentials: z.array(credentialDescriptorSchema).max(MAX_PASSKEYS),
+  authenticatorSelection: z.strictObject({
+    residentKey: z.literal('preferred'),
+    userVerification: z.literal('preferred'),
+  }),
+  attestation: z.literal('none'),
+})
+export type PasskeyCreationOptions = z.infer<typeof passkeyCreationOptionsSchema>
+
+export const passkeyRequestOptionsSchema = z.strictObject({
+  challenge: base64UrlBytes(32, 32),
+  timeout: z.int().min(1).max(PASSKEY_TIMEOUT_MS),
+  rpId: z.string().min(1).max(253),
+  userVerification: z.literal('preferred'),
+  allowCredentials: z.array(credentialDescriptorSchema).min(1).max(MAX_PASSKEYS),
+})
+export type PasskeyRequestOptions = z.infer<typeof passkeyRequestOptionsSchema>
+
+export const passkeyCreationOptionsResponseSchema = z.strictObject({
+  publicKey: passkeyCreationOptionsSchema,
+})
+export type PasskeyCreationOptionsResponse = z.infer<typeof passkeyCreationOptionsResponseSchema>
+
+export const passkeyRequestOptionsResponseSchema = z.strictObject({ publicKey: passkeyRequestOptionsSchema })
+export type PasskeyRequestOptionsResponse = z.infer<typeof passkeyRequestOptionsResponseSchema>
+
+export const passkeysResponseSchema = itemsSchema(passkeySchema, MAX_PASSKEYS)
+export type PasskeysResponse = z.infer<typeof passkeysResponseSchema>
+
+export const secondFactorsSchema = z.strictObject({
+  totp: z.boolean(),
+  passkeys: z.int().min(0).max(MAX_PASSKEYS),
+})
+export type SecondFactors = z.infer<typeof secondFactorsSchema>
+
 export const sessionOperatorSchema = operatorSchema
   .pick({
     id: true,
@@ -180,7 +315,10 @@ export const sessionOperatorSchema = operatorSchema
     credentialsIssuedBy: true,
     credentialsIssuedAt: true,
   })
-  .extend({ credentialsIssuedByName: z.union([nameSchema(80), emailSchema]).optional() })
+  .extend({
+    credentialsIssuedByName: z.union([nameSchema(80), emailSchema]).optional(),
+    secondFactors: secondFactorsSchema,
+  })
   .refine(
     (operator) =>
       operator.credentialsIssuedByName === undefined || operator.credentialsIssuedBy !== undefined,
@@ -213,7 +351,10 @@ export const operatorSessionSchema = z.strictObject({
 })
 export type OperatorSession = z.infer<typeof operatorSessionSchema>
 
-export const mfaVerifyRequestSchema = z.strictObject({ code: secondFactorCodeSchema })
+export const mfaVerifyRequestSchema = z.union([
+  z.strictObject({ code: secondFactorCodeSchema }),
+  z.strictObject({ passkey: authenticationResponseJsonSchema }),
+])
 export type MfaVerifyRequest = z.infer<typeof mfaVerifyRequestSchema>
 
 export const mfaVerifyResponseSchema = z.strictObject({ state: z.literal('full') })
@@ -237,10 +378,23 @@ export type MfaConfirmResponse = z.infer<typeof mfaConfirmResponseSchema>
 export const recoveryCodesResponseSchema = z.strictObject({ recoveryCodes: recoveryCodesSchema })
 export type RecoveryCodesResponse = z.infer<typeof recoveryCodesResponseSchema>
 
-export const reauthRequestSchema = z.strictObject({
-  password: passwordSchema,
-  code: secondFactorCodeSchema.optional(),
+export const passkeyRegistrationResponseSchema = z.strictObject({
+  state: z.literal('full'),
+  passkey: passkeySchema,
+  recoveryCodes: recoveryCodesSchema.optional(),
 })
+export type PasskeyRegistrationResponse = z.infer<typeof passkeyRegistrationResponseSchema>
+
+export const reauthRequestSchema = z
+  .strictObject({
+    password: passwordSchema,
+    code: secondFactorCodeSchema.optional(),
+    passkey: authenticationResponseJsonSchema.optional(),
+  })
+  .refine((request) => request.code === undefined || request.passkey === undefined, {
+    error: 'give either a code or a passkey',
+    path: ['passkey'],
+  })
 export type ReauthRequest = z.infer<typeof reauthRequestSchema>
 
 export const reauthResponseSchema = z.strictObject({ reauthUntil: timestampSchema })

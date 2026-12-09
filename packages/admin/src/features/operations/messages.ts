@@ -60,6 +60,16 @@ export const operationsMessages = defineMessages({
     useRecoveryCode: 'Use a recovery code instead',
     useAuthenticator: 'Use the authenticator app instead',
     codeWrong: 'The code is not correct. Check the time on your device and try again.',
+    verifyPasskeyIntro: 'Confirm with a passkey kept on this device, on your phone or on a security key.',
+    verifyWithPasskey: 'Confirm with a passkey',
+    usePasskey: 'Use a passkey instead',
+    passkeyCancelled: 'The passkey prompt was closed or timed out. Try again, or use another way.',
+    passkeyUnsupported: 'This browser cannot use a passkey here. Use another way.',
+    passkeyFailed: 'The browser could not complete the passkey prompt. Try again, or use another way.',
+    passkeyRejected: 'The passkey was not accepted. Try again, or use another way.',
+    passkeyAlreadyRegistered:
+      'This device or security key already keeps a passkey for your account. Use another one.',
+    passkeyLimit: 'You already have 10 passkeys, the most allowed. Delete one before you add another.',
 
     enrollTitle: 'Set up the second factor',
     enrollRequired:
@@ -76,6 +86,17 @@ export const operationsMessages = defineMessages({
     enrollStepScan: 'Scan with the app',
     enrollStepCode: 'Enter the code',
     enrollStepRecovery: 'Store the recovery codes',
+    enrollRequiredChoice:
+      'This environment requires a second factor. Register a passkey or set up an authenticator app now to finish signing in.',
+    enrollWithPasskey: 'Register a passkey',
+    enrollWithApp: 'Set up an authenticator app instead',
+    enrollWithPasskeyInstead: 'Register a passkey instead',
+    passkeyRegisterIntro:
+      'When you press the button, the browser asks where to keep the passkey: on this device, on your phone or on a security key.',
+    passkeyName: 'Name of the passkey',
+    passkeyNameHint: 'Up to 64 characters, for example the device that keeps it.',
+    passkeyNameRequired: 'Enter a name for the passkey.',
+    passkeyDefaultName: 'Passkey {number}',
 
     recoveryCodesTitle: 'Recovery codes',
     recoveryCodesOnce:
@@ -141,9 +162,34 @@ export const operationsMessages = defineMessages({
     factorNewCodesConfirm: 'Create new codes',
     factorDisable: 'Turn off second factor',
     factorDisableConsequence:
-      'Signing in will then need only your password. Your recovery codes stop working and your other sessions are signed out.',
+      'Signing in will then need only your password. Your authenticator app, passkeys and recovery codes stop working and your other sessions are signed out.',
     factorDisableConfirm: 'Turn off',
     factorDisabled: 'The second factor is turned off.',
+    passkeysTitle: 'Passkeys',
+    passkeysIntro:
+      'A passkey confirms the second step of sign-in with this device, your phone or a security key instead of a code.',
+    passkeysEmpty: 'No passkeys are registered.',
+    passkeyAdded: 'Added',
+    passkeyLastUsed: 'Last used',
+    passkeyNeverUsed: 'Not used yet',
+    passkeySynced: 'Synced to other devices',
+    passkeyAdd: 'Add a passkey',
+    passkeyAddConsequence: 'Adding a passkey signs out your other sessions.',
+    passkeyAddedToast: 'The passkey was added. Your other sessions were signed out.',
+    passkeyDelete: 'Delete passkey',
+    passkeyDeleteConsequence:
+      'This passkey can no longer confirm your sign-in, and your other sessions are signed out. Also remove it from the device or security key that keeps it.',
+    passkeyDeleted: 'The passkey was deleted. Your other sessions were signed out.',
+    passkeyLastFactor:
+      'This passkey is your only second factor, and this environment requires one. Add another passkey or an authenticator app before you delete it.',
+    appTitle: 'Authenticator app',
+    factorPasskeyOnlyText: 'No authenticator app is set up. Your passkeys confirm the second step.',
+    factorSetUpApp: 'Set up authenticator app',
+    factorRemoveApp: 'Remove authenticator app',
+    factorRemoveAppConsequence:
+      'Codes from the app stop working. Your passkeys and recovery codes keep working, and your other sessions are signed out.',
+    factorRemoveAppConfirm: 'Remove',
+    factorAppRemoved: 'The authenticator app was removed. Your other sessions were signed out.',
     sessionsCaption: 'Your sessions',
     sessionStarted: 'Signed in',
     sessionLastSeen: 'Last activity',
@@ -245,6 +291,9 @@ export const operationsMessages = defineMessages({
     'audit_auth.password.change': 'auth.password.change',
     'audit_auth.mfa.enroll': 'auth.mfa.enroll',
     'audit_auth.mfa.disable': 'auth.mfa.disable',
+    'audit_auth.mfa.totp.remove': 'auth.mfa.totp.remove',
+    'audit_auth.passkey.register': 'auth.passkey.register',
+    'audit_auth.passkey.delete': 'auth.passkey.delete',
     'audit_auth.recovery_codes.regenerate': 'auth.recovery_codes.regenerate',
     'audit_auth.session.revoke': 'auth.session.revoke',
     'audit_system.bootstrap': 'system.bootstrap',
@@ -481,6 +530,19 @@ export const operationsMessages = defineMessages({
     useRecoveryCode: 'リカバリーコードを使う',
     useAuthenticator: '認証アプリを使う',
     codeWrong: 'コードが正しくありません。端末の時刻を確かめて、もう一度入力してください。',
+    verifyPasskeyIntro:
+      'この端末、スマートフォン、またはセキュリティキーに保存したパスキーで確認してください。',
+    verifyWithPasskey: 'パスキーで確認する',
+    usePasskey: 'パスキーを使う',
+    passkeyCancelled:
+      'パスキーの確認が閉じられたか、時間切れになりました。もう一度試すか、別の方法を使ってください。',
+    passkeyUnsupported: 'このブラウザーでは、ここでパスキーを使えません。別の方法を使ってください。',
+    passkeyFailed:
+      'ブラウザーがパスキーの確認を終えられませんでした。もう一度試すか、別の方法を使ってください。',
+    passkeyRejected: 'このパスキーは受け付けられませんでした。もう一度試すか、別の方法を使ってください。',
+    passkeyAlreadyRegistered:
+      'この端末またはセキュリティキーには、あなたのアカウントのパスキーが既に保存されています。別のものを使ってください。',
+    passkeyLimit: 'パスキーは 10 個まで登録できます。追加するには、先に 1 つ削除してください。',
 
     enrollTitle: '2 段階認証の設定',
     enrollRequired:
@@ -497,6 +559,17 @@ export const operationsMessages = defineMessages({
     enrollStepScan: 'アプリで読み取る',
     enrollStepCode: 'コードを入れる',
     enrollStepRecovery: 'リカバリーコードを控える',
+    enrollRequiredChoice:
+      'この環境では 2 段階認証が必須です。ログインを終えるには、ここでパスキーを登録するか、認証アプリを設定してください。',
+    enrollWithPasskey: 'パスキーを登録する',
+    enrollWithApp: '代わりに認証アプリを設定する',
+    enrollWithPasskeyInstead: '代わりにパスキーを登録する',
+    passkeyRegisterIntro:
+      'ボタンを押すと、パスキーをどこに保存するか(この端末、スマートフォン、セキュリティキー)をブラウザーが尋ねます。',
+    passkeyName: 'パスキーの名前',
+    passkeyNameHint: '64 文字まで。保存する端末の名前などを付けると見分けやすくなります。',
+    passkeyNameRequired: 'パスキーの名前を入力してください。',
+    passkeyDefaultName: 'パスキー {number}',
 
     recoveryCodesTitle: 'リカバリーコード',
     recoveryCodesOnce:
@@ -563,9 +636,34 @@ export const operationsMessages = defineMessages({
     factorNewCodesConfirm: '作り直す',
     factorDisable: '2 段階認証をオフにする',
     factorDisableConsequence:
-      '以後はパスワードだけでログインできるようになります。リカバリーコードは使えなくなり、ほかの端末はログアウトします。',
+      '以後はパスワードだけでログインできるようになります。認証アプリ、パスキー、リカバリーコードは使えなくなり、ほかの端末はログアウトします。',
     factorDisableConfirm: 'オフにする',
     factorDisabled: '2 段階認証をオフにしました。',
+    passkeysTitle: 'パスキー',
+    passkeysIntro:
+      'パスキーを登録すると、ログインの 2 段階目を、コードの代わりにこの端末・スマートフォン・セキュリティキーで確認できます。',
+    passkeysEmpty: '登録されたパスキーはありません。',
+    passkeyAdded: '登録日時',
+    passkeyLastUsed: '最後に使った日時',
+    passkeyNeverUsed: 'まだ使っていません',
+    passkeySynced: 'ほかの端末と同期済み',
+    passkeyAdd: 'パスキーを追加する',
+    passkeyAddConsequence: 'パスキーを追加すると、ほかの端末はログアウトします。',
+    passkeyAddedToast: 'パスキーを追加しました。ほかの端末はログアウトしました。',
+    passkeyDelete: 'パスキーを削除する',
+    passkeyDeleteConsequence:
+      'このパスキーではログインを確認できなくなり、ほかの端末はログアウトします。パスキーを保存している端末やセキュリティキーからも削除してください。',
+    passkeyDeleted: 'パスキーを削除しました。ほかの端末はログアウトしました。',
+    passkeyLastFactor:
+      'このパスキーはあなたの唯一の 2 段階認証で、この環境では 2 段階認証が必須です。削除する前に、別のパスキーか認証アプリを追加してください。',
+    appTitle: '認証アプリ',
+    factorPasskeyOnlyText: '認証アプリは設定されていません。2 段階目はパスキーで確認します。',
+    factorSetUpApp: '認証アプリを設定',
+    factorRemoveApp: '認証アプリを外す',
+    factorRemoveAppConsequence:
+      '認証アプリのコードは使えなくなります。パスキーとリカバリーコードはそのまま使え、ほかの端末はログアウトします。',
+    factorRemoveAppConfirm: '外す',
+    factorAppRemoved: '認証アプリを外しました。ほかの端末はログアウトしました。',
     sessionsCaption: 'ログインしている端末',
     sessionStarted: 'ログイン日時',
     sessionLastSeen: '最終操作',
@@ -668,6 +766,9 @@ export const operationsMessages = defineMessages({
     'audit_auth.password.change': 'パスワードの変更',
     'audit_auth.mfa.enroll': '2 段階認証の設定',
     'audit_auth.mfa.disable': '2 段階認証の解除',
+    'audit_auth.mfa.totp.remove': '認証アプリの取り外し',
+    'audit_auth.passkey.register': 'パスキーの登録',
+    'audit_auth.passkey.delete': 'パスキーの削除',
     'audit_auth.recovery_codes.regenerate': 'リカバリーコードの作り直し',
     'audit_auth.session.revoke': '端末のログアウト',
     'audit_system.bootstrap': '最初のオーナーの作成',

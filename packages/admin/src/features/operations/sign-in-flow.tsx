@@ -15,6 +15,8 @@ import {
   finishSingleSignOn,
   isApiError,
   login,
+  passkeyProof,
+  passkeysAvailable,
   startSingleSignOn,
   useApiClient,
 } from '../../api/index.js'
@@ -31,6 +33,8 @@ import {
   CodeField,
   EnrollSteps,
   EnrollmentPanel,
+  PasskeyError,
+  PasskeyRegistration,
   RecoveryCodes,
   SessionGoneError,
   normalizeCode,
@@ -394,34 +398,63 @@ function IssuerStep({ session, onContinue }: { session: SessionResponse; onConti
   )
 }
 
+type VerifyMethod = 'passkey' | 'totp' | 'recovery'
+
+function verifyMethods(session: SessionResponse): VerifyMethod[] {
+  const { secondFactors } = session.operator
+  const methods: VerifyMethod[] = []
+  if (secondFactors.passkeys > 0 && passkeysAvailable()) methods.push('passkey')
+  if (secondFactors.totp) methods.push('totp')
+  methods.push('recovery')
+  return methods
+}
+
 function VerifyStep({ session }: { session: SessionResponse }) {
   const m = useMessages(operationsMessages)
   const client = useApiClient()
   const { refresh, endSession } = useSession()
-  const [recovery, setRecovery] = useState(false)
+  const [methods] = useState(() => verifyMethods(session))
+  const [method, setMethod] = useState<VerifyMethod>(methods[0] ?? 'recovery')
   const [code, setCode] = useState('')
   const verify = useAction(
     useCallback(
-      (value: string) =>
-        submitCode(client, () =>
-          client.post('/auth/mfa/verify', { code: value }, mfaVerifyResponseSchema, {
+      (value: string | null) =>
+        submitCode(client, async () => {
+          const body =
+            value === null ? { passkey: await passkeyProof(client, { access: 'public' }) } : { code: value }
+          return client.post('/auth/mfa/verify', body, mfaVerifyResponseSchema, {
             access: 'public',
             bodySchema: mfaVerifyRequestSchema,
-          }),
-        ),
+          })
+        }),
       [client],
     ),
   )
   const { operator } = session
+  const labels: Record<VerifyMethod, string> = {
+    passkey: m.usePasskey,
+    totp: m.useAuthenticator,
+    recovery: m.useRecoveryCode,
+  }
+  const intros: Record<VerifyMethod, string> = {
+    passkey: m.verifyPasskeyIntro,
+    totp: m.verifyIntro,
+    recovery: m.verifyRecoveryIntro,
+  }
+
+  async function finish(value: string | null) {
+    const result = await verify.run(value)
+    if (!result) return
+    acknowledgeIssuer(operator.id, operator.credentialsIssuedAt)
+    await refresh()
+  }
 
   async function submit(event: SyntheticEvent) {
     event.preventDefault()
     if (verify.busy) return
-    const result = await verify.run(normalizeCode(code))
+    const value = normalizeCode(code)
     setCode('')
-    if (!result) return
-    acknowledgeIssuer(operator.id, operator.credentialsIssuedAt)
-    await refresh()
+    await finish(value)
   }
 
   if (verify.error instanceof SessionGoneError) {
@@ -447,43 +480,64 @@ function VerifyStep({ session }: { session: SessionResponse }) {
         issuedByName={operator.credentialsIssuedByName}
         issuedAt={operator.credentialsIssuedAt}
       />
-      <p className="text-sm text-muted">{recovery ? m.verifyRecoveryIntro : m.verifyIntro}</p>
-      <form
-        noValidate
-        className="flex flex-col gap-4"
-        onSubmit={(event) => {
-          void submit(event)
-        }}
-      >
-        <CodeField
-          key={recovery ? 'recovery' : 'totp'}
-          label={recovery ? m.recoveryCode : m.authenticatorCode}
-          value={code}
-          onChange={setCode}
-          recovery={recovery}
-        />
-        <CodeError error={verify.error} />
-        <Button
-          type="submit"
-          variant="primary"
-          loading={verify.busy}
-          disabled={code.trim().length < 6}
-          className="w-full"
-        >
-          {m.verify}
-        </Button>
-      </form>
-      <div>
-        <Button
-          variant="ghost"
-          onClick={() => {
-            setRecovery((current) => !current)
-            setCode('')
-            verify.reset()
+      <p className="text-sm text-muted">{intros[method]}</p>
+      {method === 'passkey' ? (
+        <div className="flex flex-col gap-4">
+          <PasskeyError error={verify.error} />
+          <Button
+            variant="primary"
+            loading={verify.busy}
+            className="w-full"
+            onClick={() => {
+              if (!verify.busy) void finish(null)
+            }}
+          >
+            {m.verifyWithPasskey}
+          </Button>
+        </div>
+      ) : (
+        <form
+          noValidate
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            void submit(event)
           }}
         >
-          {recovery ? m.useAuthenticator : m.useRecoveryCode}
-        </Button>
+          <CodeField
+            key={method}
+            label={method === 'recovery' ? m.recoveryCode : m.authenticatorCode}
+            value={code}
+            onChange={setCode}
+            recovery={method === 'recovery'}
+          />
+          <CodeError error={verify.error} />
+          <Button
+            type="submit"
+            variant="primary"
+            loading={verify.busy}
+            disabled={code.trim().length < 6}
+            className="w-full"
+          >
+            {m.verify}
+          </Button>
+        </form>
+      )}
+      <div className="flex flex-col items-start">
+        {methods
+          .filter((other) => other !== method)
+          .map((other) => (
+            <Button
+              key={other}
+              variant="ghost"
+              onClick={() => {
+                setMethod(other)
+                setCode('')
+                verify.reset()
+              }}
+            >
+              {labels[other]}
+            </Button>
+          ))}
       </div>
     </StepCard>
   )
@@ -493,20 +547,20 @@ function EnrollStep({ session }: { session: SessionResponse }) {
   const m = useMessages(operationsMessages)
   const { refresh } = useSession()
   const [codes, setCodes] = useState<string[] | null>(null)
+  const [withPasskey, setWithPasskey] = useState(passkeysAvailable)
   const { operator } = session
+
+  function finish() {
+    setCodes(null)
+    acknowledgeIssuer(operator.id, operator.credentialsIssuedAt)
+    void refresh()
+  }
 
   if (codes !== null) {
     return (
       <StepCard title={m.enrollTitle} corner={<SignOutButton />}>
-        <EnrollSteps current={2} />
-        <RecoveryCodes
-          codes={codes}
-          onDone={() => {
-            setCodes(null)
-            acknowledgeIssuer(operator.id, operator.credentialsIssuedAt)
-            void refresh()
-          }}
-        />
+        {withPasskey ? null : <EnrollSteps current={2} />}
+        <RecoveryCodes codes={codes} onDone={finish} />
       </StepCard>
     )
   }
@@ -517,7 +571,45 @@ function EnrollStep({ session }: { session: SessionResponse }) {
         issuedByName={operator.credentialsIssuedByName}
         issuedAt={operator.credentialsIssuedAt}
       />
-      <EnrollmentPanel pending onConfirmed={setCodes} />
+      {withPasskey ? (
+        <>
+          <p className="text-sm text-muted">{m.enrollRequiredChoice}</p>
+          <PasskeyRegistration
+            pending
+            number={operator.secondFactors.passkeys + 1}
+            onRegistered={(result) => {
+              if (result.recoveryCodes) setCodes(result.recoveryCodes)
+              else finish()
+            }}
+          />
+          <div>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setWithPasskey(false)
+              }}
+            >
+              {m.enrollWithApp}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <EnrollmentPanel pending onConfirmed={setCodes} />
+          {passkeysAvailable() ? (
+            <div>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setWithPasskey(true)
+                }}
+              >
+                {m.enrollWithPasskeyInstead}
+              </Button>
+            </div>
+          ) : null}
+        </>
+      )}
     </StepCard>
   )
 }

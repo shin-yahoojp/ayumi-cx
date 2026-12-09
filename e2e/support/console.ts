@@ -87,6 +87,7 @@ export async function expectCampaignStatus(
 
 export async function enrollSecondFactor(page: Page): Promise<string[]> {
   await expect(page.getByRole('heading', { name: 'Set up the second factor' })).toBeVisible()
+  await page.getByRole('button', { name: 'Set up an authenticator app instead' }).click()
   await page.getByRole('button', { name: 'Show the setup code' }).click()
   const key = page.getByRole('textbox', { name: 'Key for manual entry' })
   await expect(key).not.toHaveValue('')

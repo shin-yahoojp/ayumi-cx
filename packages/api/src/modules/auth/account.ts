@@ -6,7 +6,12 @@ import {
   reauthRequestSchema,
   validatePassword,
 } from '@ayumi-cx/core'
-import type { ApprovalMode, OperatorSession, SessionResponse } from '@ayumi-cx/core'
+import type {
+  ApprovalMode,
+  AuthenticationResponseJSON,
+  OperatorSession,
+  SessionResponse,
+} from '@ayumi-cx/core'
 import type { ApiContext } from '../../kernel/http/context.js'
 import { getOperator, getRequestId } from '../../kernel/http/context.js'
 import { ApiError, validationFailed } from '../../kernel/http/errors.js'
@@ -15,10 +20,18 @@ import type { RouteDefinition } from '../../kernel/http/routes.js'
 import { REAUTH_WINDOW_MS, SESSION_STATES, requireOperator } from '../../kernel/security/access.js'
 import { csrfToken } from '../../kernel/security/guards.js'
 import type { StoredOperator } from '../../storage/operators.js'
+import type { SessionChallenge } from '../../storage/sessions.js'
 import { AUDIT_ACTIONS, operatorActor } from './audit.js'
-import { editOperator, isIssuedAfterCutoff, nextCutoff, touched } from './operator-state.js'
-import { checkSecondFactor } from './second-factor.js'
-import type { SecondFactorCheck } from './second-factor.js'
+import {
+  editOperator,
+  hasSecondFactor,
+  isIssuedAfterCutoff,
+  nextCutoff,
+  passkeysOf,
+  touched,
+} from './operator-state.js'
+import { checkProof } from './second-factor.js'
+import type { SecondFactorCheck, SecondFactorProof } from './second-factor.js'
 import {
   clearSessionCookie,
   requireActingOperator,
@@ -44,6 +57,16 @@ export function assertPasswordPolicy(password: string, email: string, path: stri
   if (!validation.valid) throw validationFailed(path, PASSWORD_PROBLEMS[validation.reason])
 }
 
+function reauthProof(
+  code: string | undefined,
+  passkey: AuthenticationResponseJSON | undefined,
+  challenge: SessionChallenge | null,
+): SecondFactorProof | null {
+  if (code !== undefined) return { kind: 'code', code }
+  if (passkey !== undefined) return { kind: 'passkey', credential: passkey, challenge }
+  return null
+}
+
 export function accountRoutes(runtime: AuthRuntime): RouteDefinition[] {
   const { deps, auditor, sessions, throttle, hashing } = runtime
   const { clock, config, secrets } = deps
@@ -66,7 +89,7 @@ export function accountRoutes(runtime: AuthRuntime): RouteDefinition[] {
   async function describe(c: ApiContext): Promise<Response> {
     const principal = getOperator(c)
     const current = await requireCurrentSession(runtime, c)
-    const { operator } = await requireActingOperator(runtime, c)
+    const { operator, credentials } = await requireActingOperator(runtime, c)
     const authenticatedAt = principal.authenticatedAt ?? Number.POSITIVE_INFINITY
     const reauthUntil = authenticatedAt + REAUTH_WINDOW_MS
     const recent = authenticatedAt <= clock.now() && reauthUntil > clock.now()
@@ -80,6 +103,7 @@ export function accountRoutes(runtime: AuthRuntime): RouteDefinition[] {
         displayName: operator.displayName,
         role: operator.role,
         mfaEnrolled: operator.mfaEnrolled,
+        secondFactors: { totp: credentials.totp !== undefined, passkeys: passkeysOf(credentials).length },
         ...(await issuerOf(operator.credentialsIssuedBy)),
         ...(operator.credentialsIssuedAt === undefined
           ? {}
@@ -107,17 +131,17 @@ export function accountRoutes(runtime: AuthRuntime): RouteDefinition[] {
     throw new ApiError('unauthenticated')
   }
 
-  async function consumeCode(
+  async function consumeProof(
     stored: StoredOperator,
     current: CurrentSession,
-    code: string,
+    proof: SecondFactorProof,
   ): Promise<StoredOperator> {
     const updated = await editOperator(operators, stored.operator.id, async (fresh) => {
       const unchanged =
         fresh.credentials.passwordHash === stored.credentials.passwordHash &&
         isIssuedAfterCutoff(fresh.credentials, current.record.tokenIssuedAt)
       if (!unchanged) return null
-      const again = await checkSecondFactor(deps, fresh, code)
+      const again = await checkProof(deps, fresh, proof)
       if (!again.ok) return null
       return { operator: touched(fresh.operator, clock.now()), credentials: again.credentials }
     })
@@ -126,12 +150,12 @@ export function accountRoutes(runtime: AuthRuntime): RouteDefinition[] {
   }
 
   async function reauthenticate(c: ApiContext): Promise<Response> {
-    const { password, code } = parseBody(c, reauthRequestSchema)
+    const { password, code, passkey } = parseBody(c, reauthRequestSchema)
     const current = await requireCurrentSession(runtime, c)
     const basisMs = clock.now()
     const stored = await requireActingOperator(runtime, c)
-    const enrolled = stored.credentials.totp !== undefined
-    if (enrolled && code === undefined) {
+    const enrolled = hasSecondFactor(stored.credentials)
+    if (enrolled && code === undefined && passkey === undefined) {
       throw validationFailed('code', 'is required while a second factor is enrolled')
     }
     const reserved = await sessions.reserveAttempt(current)
@@ -139,8 +163,8 @@ export function accountRoutes(runtime: AuthRuntime): RouteDefinition[] {
     const hash = stored.credentials.passwordHash
     const matches =
       hash === undefined ? await hashing.verifyDummy(password) : await hashing.verify(password, hash)
-    const check: SecondFactorCheck | null =
-      enrolled && code !== undefined ? await checkSecondFactor(deps, stored, code) : null
+    const proof = enrolled ? reauthProof(code, passkey, reserved.challenge) : null
+    const check: SecondFactorCheck | null = proof === null ? null : await checkProof(deps, stored, proof)
     if (!matches || check?.ok === false) return refuseReauthentication(c, reserved, stored)
     const session = await auditor.around(
       {
@@ -151,7 +175,7 @@ export function accountRoutes(runtime: AuthRuntime): RouteDefinition[] {
       },
       async () => {
         const verified =
-          check?.ok === true && code !== undefined ? await consumeCode(stored, current, code) : stored
+          check?.ok === true && proof !== null ? await consumeProof(stored, current, proof) : stored
         return sessions.reissue(reserved, verified, { authenticatedAt: clock.now(), basisMs, exact: true })
       },
     )

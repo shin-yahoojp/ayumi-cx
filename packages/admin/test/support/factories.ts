@@ -58,6 +58,7 @@ export function makeSession(options: SessionOptions = {}): SessionResponse {
       displayName: 'Mika Operator',
       role,
       mfaEnrolled: true,
+      secondFactors: { totp: true, passkeys: 0 },
       ...options.operator,
     },
     permissions,
