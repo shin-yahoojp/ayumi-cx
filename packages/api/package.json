@@ -24,7 +24,7 @@
     "@aws-sdk/client-ssm": "^3.1179.0",
     "@aws-sdk/lib-dynamodb": "^3.1179.0",
     "@ayumi-cx/core": "workspace:*",
-    "@azure/cosmos": "^4.10.2",
+    "@azure/cosmos": "^4.10.3",
     "@azure/identity": "^4.14.1",
     "@google-cloud/firestore": "^9.4.1",
     "@hono/node-server": "^2.1.11",
