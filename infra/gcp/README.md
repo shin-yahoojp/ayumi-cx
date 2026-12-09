@@ -6,10 +6,11 @@ One self-contained Terraform root module that creates one Ayumi environment in o
 
 | Concern | Resources |
 |---|---|
-| API | Cloud Run service `<project>-<env>-api` (scale to zero, one vCPU, request-based billing, at most 40 concurrent requests per instance, request timeout of 60 seconds). The container is built from `packages/api/Dockerfile`; the API process also serves the console and the client files from `AYUMI_STATIC_DIR=/app/static`, so there is no object storage. |
+| API | Cloud Run service `<project>-<env>-api` (scale to zero, one vCPU, request-based billing, at most 40 concurrent requests per instance, request timeout of 60 seconds). The container is built from `packages/api/Dockerfile`; the API process also serves the console and the client files from `AYUMI_STATIC_DIR=/app/static`, and the uploaded images from their bucket (see "Uploaded images"). |
 | Database | Firestore database `<project>-<env>-db` in Native mode, collection `ayumi`, time-to-live policy on `expiresAt`, no indexing of `data` and of the write token `w`, composite indexes on `(pk, sk)` ascending and descending, point-in-time recovery, delete protection, encryption at rest with Google-managed keys. |
 | Secrets | Secret Manager secrets for the master, token, identity and (with an edge) edge secrets and for the password hashes, replicated only to the chosen region. |
-| Identity | One service account for the API with read and write on the one database (an IAM condition on the database name), `secretmanager.secretAccessor` on each of its own secrets, and nothing else. |
+| Identity | One service account for the API with read and write on the one database (an IAM condition on the database name), `secretmanager.secretAccessor` on each of its own secrets, `storage.objectUser` on the image bucket, and nothing else. |
+| Uploaded images | Cloud Storage bucket `<project>-<env>-uploads-<suffix>` (private, not versioned), the API's object role on it, and the `storage.googleapis.com` service. |
 | Images | Artifact Registry repository `<project>-<env>-images-<suffix>` (immutable tags, old images expire) when `create_registry` is true. |
 | Logs | A log bucket with `log_retention_days` retention that receives the application logs of the service; an exclusion that keeps the service's request logs, which record client addresses, and its duplicate application logs out of the project's default bucket. |
 | Edge (`enable_edge = true`) | Global external Application Load Balancer with a Google-managed certificate for `custom_domain`, a TLS policy with TLS 1.2 as the minimum and the restricted cipher profile, an HTTP listener that only redirects to HTTPS, a serverless endpoint group, two backend services (`/v1/*` without cache, everything else with Cloud CDN honoring the origin's cache headers), redirects of `/` and `/admin` to `/admin/`, request headers carrying the edge secret and the client address, load balancer request logs switched off, and an optional Cloud Armor rate-limit policy (`enable_waf`). The Cloud Run service then accepts traffic from the load balancer only and has no default address. |
@@ -17,7 +18,7 @@ One self-contained Terraform root module that creates one Ayumi environment in o
 
 Resources that support labels carry `application`, `project`, `env`, `env-kind` and `managed-by` plus the `labels` variable; the stack's own labels win over an operator label of the same name. Firestore databases, service accounts, load balancer parts and the log bucket have no labels.
 
-Names are `${project}-${env}-<purpose>`. The Artifact Registry repository is the one name that gets the hashed suffix of the specification: the first 8 hexadecimal characters of SHA-256(`<gcp_project_id>/<project>/<env>`). A service account id is limited to 30 characters; when `${project}-${env}-api` is longer, it becomes the first 17 characters of `${project}-${env}`, `-`, 4 characters of the hash and `-api`.
+Names are `${project}-${env}-<purpose>`. The Artifact Registry repository and the image bucket are the names that get the hashed suffix of the specification: the first 8 hexadecimal characters of SHA-256(`<gcp_project_id>/<project>/<env>`). A service account id is limited to 30 characters; when `${project}-${env}-api` is longer, it becomes the first 17 characters of `${project}-${env}`, `-`, 4 characters of the hash and `-api`.
 
 ## Before the first apply
 
@@ -75,7 +76,8 @@ Common variables of specification 19.1:
 | `memory_mb` | number | `1024` | 512 to 4096 (the service has one vCPU) |
 | `max_instances` | number | `10` | Spend ceiling, 1 to 1000 |
 | `log_retention_days` | number | `30` | 1 to 3650 |
-| `deletion_protection` | bool | `true` | Database, service and the master, token and identity secrets; the optional edge, bootstrap password and recovery secrets are never protected, so that switching them off does not fail half-way |
+| `uploaded_image_total_mb` | number | `100` | Total size of the uploaded images in MiB, 0 to 1000; 0 turns upload off |
+| `deletion_protection` | bool | `true` | Database, service, the image bucket (not destroyed while it holds images) and the master, token and identity secrets; the optional edge, bootstrap password and recovery secrets are never protected, so that switching them off does not fail half-way |
 | `enable_waf` | bool | unset | Cloud Armor rate limit; unset means on for the kind `production` with the edge and off otherwise; `true` needs `enable_edge` |
 | `waf_requests_per_minute` | number | `240` | Requests per client address per minute before Cloud Armor answers 429, 2 to 400000000; used only when the module creates the policy |
 | `waf_policy_id` | string | `""` | ID of an existing Cloud Armor security policy (`projects/<project>/global/securityPolicies/<name>`) to attach instead of creating one; the module never changes it; needs `enable_edge`, not with `enable_waf = false` |
@@ -109,7 +111,19 @@ Google Cloud variables:
 | `dns_records` | One `A` record for `custom_domain` with the edge address, empty without an edge |
 | `always_billed` | What is charged while idle |
 | `warnings` | What has no ceiling and what depends on provider defaults |
+| `uploaded_image_store` | Name of the image bucket |
 | `image_repository` | Path to tag and push the API image to; `null` when `create_registry` is false |
+
+## Uploaded images
+
+Images that operators upload (SPEC §8.8) live in the Cloud Storage bucket `<project>-<env>-uploads-<suffix>` (output `uploaded_image_store`) in the chosen region:
+
+- **Store.** Uniform bucket-level access, public access prevention enforced, not versioned and without soft delete, so a deleted image is gone at once. The API reads the objects and serves them itself; the bucket is never public.
+- **Identity.** The service account holds `roles/storage.objectUser` on this one bucket (no project-wide storage role). That predefined role also allows listing and overwriting objects in the bucket; the API does neither. `AYUMI_OBJECT_STORAGE=gcs`, `AYUMI_GCS_BUCKET` and `AYUMI_IMAGE_TOTAL_MB` reach the service; `storage.googleapis.com` is enabled.
+- **Edge.** Images go through the cached backend like the static files; the cache key does not include the query string, and the API answers a request with a query string with `404` without reading the bucket. Without an edge, every display of an image is a request to the service (the `warnings` output says so).
+- **Total.** `uploaded_image_total_mb` (default 100, 0 to 1000; 0 turns upload off).
+- **Deletion.** With `deletion_protection = true` the bucket is not destroyed while it holds images; with `false` it is destroyed with them.
+- **Removing the edge copy at once.** After a deletion Cloud CDN can serve its copy for up to one day. To remove it sooner, use your own administrator credentials (the service account cannot): `gcloud compute url-maps invalidate-cdn-cache <project>-<env>-edge --path "/images/<id>.<ext>" --global`.
 
 ## Spend ceilings (SEC-37)
 
@@ -123,7 +137,7 @@ Cloud Run scales to zero and is not charged while idle. These are charged withou
 
 - Firestore storage, index entries and the point-in-time-recovery history.
 - Every active Secret Manager secret version.
-- Stored log data and stored images.
+- Stored log data, stored container images and the uploaded images in the image bucket.
 - With `enable_edge`: both forwarding rules of the load balancer.
 - With `enable_waf` and no `waf_policy_id`: the Cloud Armor policy.
 

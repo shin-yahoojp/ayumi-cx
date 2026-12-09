@@ -1,4 +1,4 @@
-import { openStore } from './drivers/index.js'
+import { openObjectStore, openStore } from './drivers/index.js'
 import { describeConfig, loadConfig, loadWebManifest } from './kernel/config/index.js'
 import type { Config, EnvironmentVariables } from './kernel/config/index.js'
 import { HEALTH_PATH, createApplication } from './kernel/http/application.js'
@@ -9,6 +9,7 @@ import { systemClock } from './kernel/ports/clock.js'
 import type { Clock } from './kernel/ports/clock.js'
 import { TransientStoreError } from './kernel/ports/document-store.js'
 import type { DocumentStore } from './kernel/ports/document-store.js'
+import type { ObjectStore } from './kernel/ports/object-store.js'
 import { createLogger, describeError, standardOutputSink } from './kernel/ports/logger.js'
 import type { LogSink, Logger } from './kernel/ports/logger.js'
 import { systemRandom } from './kernel/ports/random.js'
@@ -90,6 +91,7 @@ export interface ComposeOptions {
   readonly logSink?: LogSink
   readonly secretSource?: SecretSource
   readonly store?: DocumentStore
+  readonly objectStore?: ObjectStore | null
   readonly modules?: (deps: ModuleDeps) => readonly ApiModule[]
   readonly authenticators?: (deps: ModuleDeps) => Authenticators
 }
@@ -158,8 +160,14 @@ export async function compose(options: ComposeOptions): Promise<Composition> {
   const webManifest = await loadWebManifest(config)
   const logger = createLogger({ level: config.logLevel, clock, sink: options.logSink ?? standardOutputSink })
   const store = options.store ?? (await openStore(config, { clock }))
+  let objectStore: ObjectStore | null = null
+  const closeAll = async (): Promise<void> => {
+    await Promise.all([store.close(), objectStore?.close()])
+  }
   try {
-    const deps = createModuleDeps({ config, secrets, clock, random, logger, store, webManifest })
+    objectStore =
+      options.objectStore === undefined ? await openObjectStore(config, { random }) : options.objectStore
+    const deps = createModuleDeps({ config, secrets, clock, random, logger, store, objectStore, webManifest })
     const gate = createEnvironmentGate(deps)
     const verified = await gate.open().catch((error: unknown) => {
       logger.warn('environment_unverified', describeError(error))
@@ -172,9 +180,9 @@ export async function compose(options: ComposeOptions): Promise<Composition> {
       ...(options.authenticators === undefined ? {} : { authenticators: options.authenticators(deps) }),
     })
     logger.info('started', describeConfig(config))
-    return { app, config, deps, logger, environment: gate.state, close: () => store.close() }
+    return { app, config, deps, logger, environment: gate.state, close: closeAll }
   } catch (error) {
-    await store.close()
+    await closeAll()
     throw error
   }
 }

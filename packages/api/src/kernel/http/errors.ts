@@ -2,6 +2,7 @@ import { ERROR_CODES, errorStatus } from '@ayumi-cx/core'
 import type { ErrorCode, ErrorDetail } from '@ayumi-cx/core'
 import type { z } from 'zod'
 import { InvalidCursorError, TransientStoreError } from '../ports/document-store.js'
+import { TransientObjectStoreError } from '../ports/object-store.js'
 
 export const MAX_RESPONSE_DETAILS = 50
 const MAX_PATH_SEGMENTS = 12
@@ -32,6 +33,7 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze
   self_approval: 'A submission cannot be approved by its author.',
   review_outdated: 'The reviewed content has changed since the review.',
   segment_in_use: 'The segment is used by a campaign.',
+  image_in_use: 'The image is named by a campaign.',
   already_exists: 'The resource already exists.',
   last_owner: 'The last active owner cannot be removed.',
   limit_exceeded: 'A limit was reached.',
@@ -159,7 +161,9 @@ export function toApiError(error: unknown): ErrorOutcome {
   if (error instanceof InvalidCursorError) {
     return { error: validationFailed('cursor', 'is not a cursor of this list'), expected: true }
   }
-  if (error instanceof TransientStoreError) return { error: new ApiError('unavailable'), expected: false }
+  if (error instanceof TransientStoreError || error instanceof TransientObjectStoreError) {
+    return { error: new ApiError('unavailable'), expected: false }
+  }
   return { error: new ApiError('internal_error'), expected: false }
 }
 

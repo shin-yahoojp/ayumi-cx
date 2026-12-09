@@ -5,8 +5,12 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useImperativeHandle, useRef, type Ref } from 'react'
 import { cx } from '../../ui/index.js'
+
+export interface CodeEditorHandle {
+  insertAtCursor: (text: string) => boolean
+}
 
 export interface CodeEditorProps {
   label: string
@@ -18,6 +22,7 @@ export interface CodeEditorProps {
   error?: string | null
   maxLength: number
   bare?: boolean
+  handle?: Ref<CodeEditorHandle>
 }
 
 function editability(readOnly: boolean) {
@@ -82,6 +87,7 @@ export function CodeEditor({
   error,
   maxLength,
   bare = false,
+  handle,
 }: CodeEditorProps) {
   const id = useId()
   const host = useRef<HTMLDivElement>(null)
@@ -152,6 +158,21 @@ export function CodeEditor({
   useEffect(() => {
     view.current?.dispatch({ effects: editable.current.reconfigure(editability(readOnly)) })
   }, [readOnly])
+
+  useImperativeHandle(
+    handle,
+    () => ({
+      insertAtCursor(text: string): boolean {
+        const current = view.current
+        if (!current || current.state.readOnly) return false
+        const before = current.state.doc
+        current.dispatch(current.state.replaceSelection(text))
+        current.focus()
+        return !current.state.doc.eq(before)
+      },
+    }),
+    [],
+  )
 
   return (
     <div className="flex flex-col gap-1">

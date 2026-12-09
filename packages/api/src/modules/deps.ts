@@ -3,6 +3,7 @@ import type { Config } from '../kernel/config/config.js'
 import type { Clock } from '../kernel/ports/clock.js'
 import type { DocumentStore } from '../kernel/ports/document-store.js'
 import type { Logger } from '../kernel/ports/logger.js'
+import type { ObjectStore } from '../kernel/ports/object-store.js'
 import type { Random } from '../kernel/ports/random.js'
 import type { Authenticators } from '../kernel/security/authenticators.js'
 import { createRateLimiter } from '../kernel/security/rate-limiter.js'
@@ -12,7 +13,7 @@ import type { AuditLog } from '../storage/audit-log.js'
 import { DENIAL_LIMITER, createDenialAudit } from '../storage/denials.js'
 import type { DenialAudit } from '../storage/denials.js'
 import { createStorage } from '../storage/index.js'
-import type { Repositories } from '../storage/index.js'
+import type { ImageLibrary, Repositories } from '../storage/index.js'
 import { keys } from '../storage/keys.js'
 import type { StorageKeys } from '../storage/keys.js'
 import type { LiveSetCache } from '../storage/live-set.js'
@@ -24,6 +25,7 @@ export interface KernelParts {
   readonly random: Random
   readonly logger: Logger
   readonly store: DocumentStore
+  readonly objectStore: ObjectStore | null
   readonly webManifest: WebClientManifest | null
 }
 
@@ -50,6 +52,7 @@ export interface ModuleDeps extends KernelParts {
   readonly authenticators: Authenticators
   readonly rateLimiter: RateLimiterRegistry
   readonly contentPolicy: ContentPolicy
+  readonly images: ImageLibrary
   sanitizerStamp(): Promise<SanitizerInfo>
 }
 
@@ -90,6 +93,7 @@ export function createModuleDeps(parts: KernelParts, options: ModuleDepsOptions 
   const binding = { current: DENY_ALL }
   const storage = createStorage({
     store: parts.store,
+    objectStore: parts.objectStore,
     config: parts.config,
     secrets: parts.secrets,
     clock: parts.clock,
@@ -122,6 +126,7 @@ export function createModuleDeps(parts: KernelParts, options: ModuleDepsOptions 
     authenticators,
     rateLimiter,
     contentPolicy: storage.contentPolicy,
+    images: storage.images,
     sanitizerStamp: () => storage.sanitizerStamp(),
   })
   bindings.set(deps, binding)

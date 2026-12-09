@@ -202,7 +202,7 @@ run "always_billed_and_warnings_without_edge" {
   }
 
   assert {
-    condition     = anytrue([for item in output.always_billed : strcontains(item, "registry")])
+    condition     = anytrue([for item in output.always_billed : strcontains(item, "registry")]) && anytrue([for item in output.always_billed : strcontains(item, "uploaded images")])
     error_message = "the registry is billed while idle"
   }
 
@@ -217,7 +217,7 @@ run "always_billed_and_warnings_without_edge" {
   }
 
   assert {
-    condition     = anytrue([for item in output.warnings : strcontains(item, "No edge")])
+    condition     = anytrue([for item in output.warnings : strcontains(item, "No edge")]) && anytrue([for item in output.warnings : strcontains(item, "every display of an uploaded image")])
     error_message = "missing edge protections must be named"
   }
 }

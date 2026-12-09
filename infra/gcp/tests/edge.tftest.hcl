@@ -110,6 +110,11 @@ run "edge_is_the_only_public_entry" {
     condition     = { for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name => e.value }["AYUMI_PUBLIC_URL"] == "https://ayumi.example.com"
     error_message = "the API knows its public URL"
   }
+
+  assert {
+    condition     = google_compute_backend_service.static[0].cdn_policy[0].cache_key_policy[0].include_query_string == false && !anytrue([for line in output.warnings : strcontains(line, "uploaded image")])
+    error_message = "the query string of an image request stays out of the cache key, and the image warning is only for an environment without an edge"
+  }
 }
 
 run "api_is_told_about_the_edge" {

@@ -799,3 +799,41 @@ run "warns_outside_production_without_admin_ranges" {
     error_message = "an unrestricted admin API must be named in the warnings"
   }
 }
+
+run "rejects_an_uploaded_image_total_above_the_maximum" {
+  command = plan
+
+  variables {
+    uploaded_image_total_mb = 1001
+  }
+
+  expect_failures = [var.uploaded_image_total_mb]
+}
+
+run "rejects_a_negative_uploaded_image_total" {
+  command = plan
+
+  variables {
+    uploaded_image_total_mb = -1
+  }
+
+  expect_failures = [var.uploaded_image_total_mb]
+}
+
+run "rejects_a_fractional_uploaded_image_total" {
+  command = plan
+
+  variables {
+    uploaded_image_total_mb = 1.5
+  }
+
+  expect_failures = [var.uploaded_image_total_mb]
+}
+
+run "accepts_the_bounds_of_the_uploaded_image_total" {
+  command = plan
+
+  variables {
+    uploaded_image_total_mb = 0
+  }
+}

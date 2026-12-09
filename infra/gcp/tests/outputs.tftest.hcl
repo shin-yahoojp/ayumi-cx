@@ -144,8 +144,8 @@ run "always_billed_without_an_edge_names_no_load_balancer" {
   command = plan
 
   assert {
-    condition     = length(output.always_billed) == 4 && anytrue([for line in output.always_billed : strcontains(line, "Firestore")]) && anytrue([for line in output.always_billed : strcontains(line, "Secret Manager")]) && anytrue([for line in output.always_billed : strcontains(line, "Artifact Registry")])
-    error_message = "database, secrets, logs and the registry are charged while idle"
+    condition     = length(output.always_billed) == 5 && anytrue([for line in output.always_billed : strcontains(line, "uploaded images")]) && anytrue([for line in output.always_billed : strcontains(line, "Firestore")]) && anytrue([for line in output.always_billed : strcontains(line, "Secret Manager")]) && anytrue([for line in output.always_billed : strcontains(line, "Artifact Registry")])
+    error_message = "database, secrets, logs, uploaded images and the registry are charged while idle"
   }
 
   assert {
@@ -164,7 +164,7 @@ run "always_billed_drops_the_registry_when_it_is_not_created" {
   }
 
   assert {
-    condition     = length(output.always_billed) == 3 && !anytrue([for line in output.always_billed : strcontains(line, "Artifact Registry")])
+    condition     = length(output.always_billed) == 4 && !anytrue([for line in output.always_billed : strcontains(line, "Artifact Registry")])
     error_message = "no registry charge"
   }
 }
@@ -179,7 +179,7 @@ run "always_billed_with_an_edge_names_the_load_balancer" {
   }
 
   assert {
-    condition     = length(output.always_billed) == 5 && anytrue([for line in output.always_billed : strcontains(line, "Load Balancer")])
+    condition     = length(output.always_billed) == 6 && anytrue([for line in output.always_billed : strcontains(line, "Load Balancer")])
     error_message = "the load balancer is charged while idle"
   }
 
@@ -234,6 +234,11 @@ run "warnings_without_an_edge_name_the_provider_tls_policy" {
   assert {
     condition     = anytrue([for line in output.warnings : strcontains(line, "Google decides the TLS policy")])
     error_message = "SEC-41 warning about the default host name"
+  }
+
+  assert {
+    condition     = anytrue([for line in output.warnings : strcontains(line, "every display of an uploaded image is a request to the Cloud Run service")])
+    error_message = "without an edge every image display reaches the service"
   }
 
   assert {

@@ -523,13 +523,13 @@ describe('16.8 application hardening', () => {
     expect(dockerfile).toContain('--frozen-lockfile --ignore-scripts')
   })
 
-  it('SEC-65: the server process writes no file: with the memory driver nothing in the source opens a file for writing', () => {
+  it('SEC-65: the server process writes no file: outside the local object directory nothing in the source opens a file for writing', () => {
     const writers =
       /\b(?:writeFile|appendFile|createWriteStream|mkdir|mkdtemp|rename|unlink|rm|copyFile|symlink|chmod)(?:Sync)?\s*\(/u
     const using = files
       .filter((file) => writers.test(file.text))
       .map((file) => file.path.slice(SOURCE_ROOT.length))
-    expect(using).toEqual([])
+    expect(using).toEqual(['/drivers/object-directory.ts'])
   })
 })
 

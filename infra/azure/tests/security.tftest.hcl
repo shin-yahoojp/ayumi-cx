@@ -132,6 +132,31 @@ override_resource {
 }
 
 override_resource {
+  target          = azurerm_storage_account.uploads
+  override_during = plan
+  values = {
+    id                    = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/acme-dev-data-rg/providers/Microsoft.Storage/storageAccounts/acmedevuploads"
+    primary_blob_endpoint = "https://acmedevuploads.blob.core.windows.net/"
+  }
+}
+
+override_resource {
+  target          = azurerm_storage_container.uploads
+  override_during = plan
+  values = {
+    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/acme-dev-data-rg/providers/Microsoft.Storage/storageAccounts/acmedevuploads/blobServices/default/containers/uploads"
+  }
+}
+
+override_resource {
+  target          = azurerm_role_definition.api_uploads
+  override_during = plan
+  values = {
+    role_definition_resource_id = "/subscriptions/11111111-2222-3333-4444-555555555555/providers/Microsoft.Authorization/roleDefinitions/99999999-8888-7777-6666-555555555555"
+  }
+}
+
+override_resource {
   target          = azurerm_resource_group.data
   override_during = plan
   values = {
@@ -773,5 +798,62 @@ run "an_existing_firewall_policy_is_attached_and_none_is_created" {
   assert {
     condition     = anytrue([for line in output.warnings : strcontains(line, "managed outside this module")]) && !anytrue([for line in output.always_billed : strcontains(line, "WAF policy")])
     error_message = "the warnings name the existing policy and it is not billed to this environment"
+  }
+}
+
+run "uploaded_images_are_private_and_protected_like_the_database" {
+  command = plan
+
+  assert {
+    condition = (
+      can(regex("^[a-z0-9]{3,24}$", azurerm_storage_account.uploads.name)) &&
+      azurerm_storage_account.uploads.resource_group_name == "acme-dev-data-rg" &&
+      azurerm_storage_account.uploads.shared_access_key_enabled == false &&
+      azurerm_storage_account.uploads.allow_nested_items_to_be_public == false &&
+      azurerm_storage_account.uploads.https_traffic_only_enabled == true &&
+      azurerm_storage_account.uploads.min_tls_version == "TLS1_2" &&
+      azurerm_storage_account.uploads.account_replication_type == "LRS" &&
+      azurerm_storage_container.uploads.name == "uploads" &&
+      azurerm_storage_container.uploads.container_access_type == "private"
+    )
+    error_message = "the image account sits in the locked data group, refuses shared keys, plain HTTP and public containers, and its one container is private"
+  }
+
+  assert {
+    condition     = can(regex("depends_on\\s*=\\s*\\[azurerm_management_lock\\.cosmos\\]", file("${path.module}/uploads.tf")))
+    error_message = "the image account is destroyed before the lock of the data group, so protection refuses its deletion"
+  }
+
+  assert {
+    condition = (
+      one(azurerm_role_definition.api_uploads.permissions).data_actions == toset([
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete",
+      ]) &&
+      try(length(one(azurerm_role_definition.api_uploads.permissions).actions), 0) == 0 &&
+      azurerm_role_definition.api_uploads.assignable_scopes == tolist(["/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/acme-dev-data-rg/providers/Microsoft.Storage/storageAccounts/acmedevuploads/blobServices/default/containers/uploads"])
+    )
+    error_message = "the image role reads, writes and deletes blobs, and neither lists nor manages anything"
+  }
+
+  assert {
+    condition = (
+      azurerm_role_assignment.api_uploads.scope == "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/acme-dev-data-rg/providers/Microsoft.Storage/storageAccounts/acmedevuploads/blobServices/default/containers/uploads" &&
+      azurerm_role_assignment.api_uploads.principal_id == "77777777-6666-5555-4444-333333333333" &&
+      azurerm_role_assignment.api_uploads.role_definition_id == "/subscriptions/11111111-2222-3333-4444-555555555555/providers/Microsoft.Authorization/roleDefinitions/99999999-8888-7777-6666-555555555555"
+    )
+    error_message = "the API identity holds the image role on the one container only"
+  }
+
+  assert {
+    condition = (
+      local.api_plain_env["AYUMI_OBJECT_STORAGE"] == "azure-blob" &&
+      local.api_plain_env["AYUMI_BLOB_ENDPOINT"] == "https://acmedevuploads.blob.core.windows.net/" &&
+      local.api_plain_env["AYUMI_BLOB_CONTAINER"] == "uploads" &&
+      local.api_plain_env["AYUMI_IMAGE_TOTAL_MB"] == "100" &&
+      output.uploaded_image_store == "${azurerm_storage_account.uploads.name}/uploads"
+    )
+    error_message = "the API knows its image container and the total, and the output names them"
   }
 }

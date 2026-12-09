@@ -67,6 +67,7 @@ export interface Tuning {
   readonly piiPlainKeys: readonly string[]
   readonly urlQueryAllowlist: readonly string[]
   readonly urlPathRedact: readonly string[]
+  readonly uploadedImageTotalMb: number
 }
 
 export const DEFAULT_TUNING: Tuning = {
@@ -78,6 +79,7 @@ export const DEFAULT_TUNING: Tuning = {
   piiPlainKeys: [],
   urlQueryAllowlist: DEFAULT_QUERY_ALLOWLIST,
   urlPathRedact: [],
+  uploadedImageTotalMb: 100,
 }
 
 export type ClientKeys = Readonly<Partial<Record<Platform, string>>>

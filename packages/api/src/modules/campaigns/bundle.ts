@@ -31,6 +31,7 @@ import { requireOperator } from '../../kernel/security/access.js'
 import { MAX_ACTIVE_CAMPAIGNS } from '../../storage/campaigns.js'
 import type { ModuleDeps } from '../deps.js'
 import { NEW_VARIANT_IDS, prepareDefinition, saveProblems } from './content.js'
+import { unstoredImages } from './images.js'
 import { campaignTarget } from './lifecycle.js'
 import { definitionEventNames, pseudonymizeRule, registerReferencedNames, ruleEventNames } from './rules.js'
 import { audited, nowStamp, referencedSegmentIds, segmentRulesFor } from './shared.js'
@@ -177,7 +178,11 @@ export function createBundleRoutes(deps: ModuleDeps): RouteDefinition[] {
     }
     try {
       const prepared = await prepareDefinition(deps, input, NEW_VARIANT_IDS)
-      const problems = saveProblems(deps, prepared.definition)
+      const unstored = await unstoredImages(deps, prepared.definition)
+      const problems = [
+        ...saveProblems(deps, prepared.definition),
+        ...unstored.map((id) => ({ path: 'images', message: id })),
+      ]
       const definition = problems.length === 0 ? prepared.definition : null
       return { bundle: campaign, definition, sanitization: prepared.sanitization, problems }
     } catch (error) {

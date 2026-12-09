@@ -1,6 +1,6 @@
 {
   "name": "@ayumi-cx/core",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Ayumi domain model, delivery rule engine, experiment allocation, HTML/CSS sanitizer and privacy utilities. Cloud-agnostic, pure TypeScript.",
   "license": "MIT",
   "type": "module",

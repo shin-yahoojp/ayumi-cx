@@ -52,6 +52,12 @@ import {
 import {
   ENVIRONMENT_PATTERN,
   LINK_SCHEME_PATTERN,
+  MAX_IMAGES,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_NAME_UNITS,
+  MAX_IMAGE_PIXELS,
+  MAX_IMAGE_SIDE,
+  MAX_IMAGE_TOTAL_MB,
   MAX_NAME_UNITS,
   MAX_PASSWORD_UNITS,
   MIN_PASSWORD_UNITS,
@@ -90,6 +96,7 @@ import {
   nameSchema,
   opaqueTokenSchema,
   propertyKeySchema,
+  sha256HexSchema,
   timestampSchema,
   timezoneSchema,
   versionSchema,
@@ -713,3 +720,64 @@ export const importResultSchema = z.strictObject({
     .max(MAX_EXPORT_CAMPAIGNS),
 })
 export type ImportResult = z.infer<typeof importResultSchema>
+
+export const IMAGE_TYPES = ['png', 'jpeg', 'gif', 'webp'] as const
+export const imageTypeSchema = z.enum(IMAGE_TYPES)
+export type ImageType = z.infer<typeof imageTypeSchema>
+
+export const imageIdSchema = sha256HexSchema
+export const imageStateSchema = z.enum(['pending', 'stored', 'deleting'])
+export type ImageState = z.infer<typeof imageStateSchema>
+
+const imageSideSchema = z.int().min(1).max(MAX_IMAGE_SIDE)
+const imageBytesSchema = z
+  .int()
+  .min(0)
+  .max(MAX_IMAGE_BYTES * MAX_IMAGES)
+
+export const imageSchema = z.strictObject({
+  id: imageIdSchema,
+  name: nameSchema(MAX_IMAGE_NAME_UNITS),
+  type: imageTypeSchema,
+  state: imageStateSchema,
+  bytes: z.int().min(1).max(MAX_IMAGE_BYTES),
+  width: imageSideSchema,
+  height: imageSideSchema,
+  url: httpUrlSchema,
+  createdAt: timestampSchema,
+  createdBy: operatorIdSchema,
+})
+export type Image = z.infer<typeof imageSchema>
+
+export const imageUploadSchema = z.strictObject({
+  name: nameSchema(MAX_IMAGE_NAME_UNITS),
+  data: z.string().min(1),
+})
+export type ImageUpload = z.infer<typeof imageUploadSchema>
+
+export const imageUploadResponseSchema = z.strictObject({ image: imageSchema, created: z.boolean() })
+export type ImageUploadResponse = z.infer<typeof imageUploadResponseSchema>
+
+export const imageListSchema = pageSchema(imageSchema).extend({
+  usage: z.strictObject({ count: z.int().min(0).max(MAX_IMAGES), bytes: imageBytesSchema }),
+  limits: z.strictObject({
+    maxFileBytes: z.int().min(1).max(MAX_IMAGE_BYTES),
+    maxSide: z.int().min(1).max(MAX_IMAGE_SIDE),
+    maxPixels: z.int().min(1).max(MAX_IMAGE_PIXELS),
+    maxCount: z.int().min(1).max(MAX_IMAGES),
+    maxTotalBytes: z
+      .int()
+      .min(0)
+      .max(MAX_IMAGE_TOTAL_MB * 1_048_576),
+    types: z.array(imageTypeSchema).max(IMAGE_TYPES.length),
+  }),
+})
+export type ImageList = z.infer<typeof imageListSchema>
+
+export const imageListQuerySchema = querySchema(pageQueryShape)
+export type ImageListQuery = z.infer<typeof imageListQuerySchema>
+
+export const imageDeleteQuerySchema = querySchema({
+  force: z.union([z.literal(true), z.literal('true').transform(() => true)]).optional(),
+})
+export type ImageDeleteQuery = z.infer<typeof imageDeleteQuerySchema>

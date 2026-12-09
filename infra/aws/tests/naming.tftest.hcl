@@ -49,6 +49,16 @@ override_resource {
 }
 
 override_resource {
+  target          = aws_s3_bucket.uploads
+  override_during = plan
+  values = {
+    id                          = "ayumi-prod-uploads-c22c1e67"
+    arn                         = "arn:aws:s3:::ayumi-prod-uploads-c22c1e67"
+    bucket_regional_domain_name = "ayumi-prod-uploads-c22c1e67.s3.ap-northeast-1.amazonaws.com"
+  }
+}
+
+override_resource {
   target          = aws_dynamodb_table.data
   override_during = plan
   values = {
@@ -167,8 +177,13 @@ run "names_follow_the_convention" {
   }
 
   assert {
-    condition     = aws_s3_bucket.static.bucket == "ayumi-prod-static-c22c1e67"
-    error_message = "The globally unique bucket name carries the hashed suffix."
+    condition     = aws_s3_bucket.static.bucket == "ayumi-prod-static-c22c1e67" && aws_s3_bucket.uploads.bucket == "ayumi-prod-uploads-c22c1e67"
+    error_message = "The globally unique bucket names carry the hashed suffix."
+  }
+
+  assert {
+    condition     = output.uploaded_image_store == "ayumi-prod-uploads-c22c1e67"
+    error_message = "The output names the bucket of the uploaded images."
   }
 
   assert {
@@ -229,6 +244,7 @@ run "tags_are_on_every_taggable_resource" {
     condition = alltrue([
       for tags in [
         aws_s3_bucket.static.tags,
+        aws_s3_bucket.uploads.tags,
         aws_dynamodb_table.data.tags,
         aws_lambda_function.api.tags,
         aws_cloudwatch_log_group.api.tags,

@@ -19,6 +19,7 @@ import type { LoadedCampaign } from '../../storage/campaigns.js'
 import { nullMap } from '../../storage/documents.js'
 import type { ModuleDeps } from '../deps.js'
 import { NEW_VARIANT_IDS, assertSavable, prepareDefinition, sanitizeDefinition } from './content.js'
+import { assertImagesStored } from './images.js'
 import {
   auditDetailsOf,
   campaignTarget,
@@ -31,6 +32,8 @@ import { audited, campaignIdParam, loadCampaign, nowStamp, segmentRulesFor, toAp
 import { campaignView, nameMatches, summaryOf } from './views.js'
 
 type ActionType = Exclude<CampaignAction['type'], 'save' | 'duplicate'>
+
+const IMAGE_CHECKED_ACTIONS: readonly ActionType[] = ['submit', 'approve', 'publish']
 
 const ACTIONS: readonly { type: ActionType; permission: Parameters<typeof requireOperator>[0] }[] = [
   { type: 'submit', permission: 'campaign:submit' },
@@ -101,6 +104,7 @@ export function createCampaignRoutes(deps: ModuleDeps): RouteDefinition[] {
     const principal = getOperator(c)
     const prepared = await prepareDefinition(deps, input.definition, NEW_VARIANT_IDS)
     assertSavable(deps, prepared.definition)
+    await assertImagesStored(deps, prepared.definition)
     const rules = await segmentRulesFor(deps, prepared.definition.targeting)
     const now = nowStamp(deps)
     const campaign: Campaign = {
@@ -149,6 +153,7 @@ export function createCampaignRoutes(deps: ModuleDeps): RouteDefinition[] {
       definition: prepared.definition,
     }
     const result = await transitionOrFail(deps, c, loaded.campaign, action, ctx)
+    await assertImagesStored(deps, prepared.definition)
     const applied = loaded.campaign.status === 'draft' || loaded.campaign.status === 'paused'
     const next = applied ? { ...result.campaign, sanitizer: await deps.sanitizerStamp() } : result.campaign
     const subject = {
@@ -176,6 +181,7 @@ export function createCampaignRoutes(deps: ModuleDeps): RouteDefinition[] {
     const rules = await segmentRulesFor(deps, copy.targeting)
     const ctx = await transitionContext(deps, c, null, id, copy, rules, 'duplicate')
     const result = await transitionOrFail(deps, c, source, { type: 'duplicate', id, variantIds }, ctx)
+    await assertImagesStored(deps, copy)
     const next: Campaign = { ...result.campaign, sanitizer: await deps.sanitizerStamp() }
     const renamed = new Map(
       source.definition.variants.map((variant, index) => [variant.id, variantIds[index]]),
@@ -204,6 +210,7 @@ export function createCampaignRoutes(deps: ModuleDeps): RouteDefinition[] {
     const rules = await segmentRulesFor(deps, definition.targeting)
     const ctx = await transitionContext(deps, c, loaded, id, definition, rules, type)
     const result = await transitionOrFail(deps, c, loaded.campaign, action, ctx)
+    if (IMAGE_CHECKED_ACTIONS.includes(type)) await assertImagesStored(deps, definition)
     const subject = {
       action: result.audit.action,
       target: campaignTarget(result.campaign),

@@ -69,6 +69,8 @@ describe('parseConfig', () => {
       host: '127.0.0.1',
       port: 8787,
       storage: { kind: 'memory' },
+      objectStorage: { kind: 'none' },
+      imageTotalBytes: 104_857_600,
       clientKeys: {},
       allowedOrigins: [],
       identityVerification: 'required',
@@ -190,8 +192,8 @@ describe('parseConfig', () => {
     })
   })
 
-  it('knows 50 variables besides PORT', () => {
-    expect(KNOWN_VARIABLES.size).toBe(50)
+  it('knows 57 variables besides PORT', () => {
+    expect(KNOWN_VARIABLES.size).toBe(57)
     expect([...KNOWN_VARIABLES].every((name) => name.startsWith('AYUMI_'))).toBe(true)
   })
 
@@ -838,6 +840,96 @@ describe('startupViolations', () => {
       ).map((violation) => violation.variable),
     ).toEqual(['AYUMI_EDGE_SECRET', 'AYUMI_CLIENT_ADDRESS_HEADER', 'AYUMI_MASTER_SECRET'])
     expect(environmentViolations(createTestEnvironment(), environmentSecretValues)).toEqual([])
+  })
+})
+
+describe('object storage settings', () => {
+  it('has no object store and a total of 100 MiB by default', () => {
+    const config = createTestConfig()
+    expect(config.objectStorage).toEqual({ kind: 'none' })
+    expect(config.imageTotalBytes).toBe(100 * 1_048_576)
+  })
+
+  it('reads the location of each object store', () => {
+    expect(createTestConfig({ AYUMI_OBJECT_STORAGE: 'memory' }).objectStorage).toEqual({ kind: 'memory' })
+    expect(
+      createTestConfig({ AYUMI_OBJECT_STORAGE: 'directory', AYUMI_OBJECT_DIR: './environments/dev/objects' })
+        .objectStorage,
+    ).toEqual({ kind: 'directory', path: './environments/dev/objects' })
+    expect(
+      createTestConfig({ AYUMI_OBJECT_STORAGE: 's3', AYUMI_S3_BUCKET: 'ayumi-prod-uploads-1a2b' })
+        .objectStorage,
+    ).toEqual({ kind: 's3', bucket: 'ayumi-prod-uploads-1a2b' })
+    expect(
+      createTestConfig({ AYUMI_OBJECT_STORAGE: 'gcs', AYUMI_GCS_BUCKET: 'ayumi-prod-uploads-1a2b' })
+        .objectStorage,
+    ).toEqual({ kind: 'gcs', bucket: 'ayumi-prod-uploads-1a2b' })
+    expect(
+      createTestConfig({
+        AYUMI_OBJECT_STORAGE: 'azure-blob',
+        AYUMI_BLOB_ENDPOINT: 'https://ayumiprod1a2b.blob.example.net/',
+        AYUMI_BLOB_CONTAINER: 'uploads',
+      }).objectStorage,
+    ).toEqual({
+      kind: 'azure-blob',
+      endpoint: 'https://ayumiprod1a2b.blob.example.net/',
+      container: 'uploads',
+    })
+  })
+
+  it.each([
+    ['directory', 'AYUMI_OBJECT_DIR'],
+    ['s3', 'AYUMI_S3_BUCKET'],
+    ['gcs', 'AYUMI_GCS_BUCKET'],
+    ['azure-blob', 'AYUMI_BLOB_ENDPOINT'],
+    ['azure-blob', 'AYUMI_BLOB_CONTAINER'],
+  ])('requires the location of the %s object store: %s', (kind, variable) => {
+    expect(violationsOf({ AYUMI_OBJECT_STORAGE: kind })).toContainEqual(
+      expect.objectContaining({ variable, problem: 'missing' }),
+    )
+  })
+
+  it('accepts the blob endpoint with and without the final slash only', () => {
+    const base = { AYUMI_OBJECT_STORAGE: 'azure-blob', AYUMI_BLOB_CONTAINER: 'uploads' }
+    for (const endpoint of ['https://account.blob.example.net', 'https://account.blob.example.net/']) {
+      expect(violationsOf({ ...base, AYUMI_BLOB_ENDPOINT: endpoint })).toEqual([])
+    }
+    for (const endpoint of [
+      'https://account.blob.example.net/uploads',
+      'https://account.blob.example.net/?sv=1',
+      'https://account.blob.example.net/#x',
+      'http://account.blob.example.net/',
+    ]) {
+      expect(violationsOf({ ...base, AYUMI_BLOB_ENDPOINT: endpoint })).toEqual([
+        expect.objectContaining({ variable: 'AYUMI_BLOB_ENDPOINT', problem: 'malformed' }),
+      ])
+    }
+  })
+
+  it('accepts a total from 0 to 1000 MiB', () => {
+    expect(createTestConfig({ AYUMI_IMAGE_TOTAL_MB: '0' }).imageTotalBytes).toBe(0)
+    expect(createTestConfig({ AYUMI_IMAGE_TOTAL_MB: '1000' }).imageTotalBytes).toBe(1000 * 1_048_576)
+    expectMalformed('AYUMI_IMAGE_TOTAL_MB', '1001')
+    expectMalformed('AYUMI_IMAGE_TOTAL_MB', '-1')
+    expectMalformed('AYUMI_OBJECT_STORAGE', 'ftp')
+    expect(violationsOf({ AYUMI_OBJECT_STORAGE: 's3', AYUMI_S3_BUCKET: 'Upper_Case' })).toEqual([
+      expect.objectContaining({ variable: 'AYUMI_S3_BUCKET', problem: 'malformed' }),
+    ])
+  })
+
+  it('refuses a memory object store outside the local relaxations and a directory in a cloud', () => {
+    const cloud = { ...CLOUD_ENVIRONMENT }
+    const kinds = (overrides: Record<string, string>): [string, string][] =>
+      startupViolations(createTestConfig({ ...cloud, ...overrides }), TEST_SECRET_VALUES)
+        .filter((violation) => violation.variable === 'AYUMI_OBJECT_STORAGE')
+        .map((violation) => [violation.variable, violation.problem])
+    expect(kinds({ AYUMI_OBJECT_STORAGE: 'memory' })).toEqual([['AYUMI_OBJECT_STORAGE', 'insecure']])
+    expect(kinds({ AYUMI_OBJECT_STORAGE: 'directory', AYUMI_OBJECT_DIR: '/data/objects' })).toEqual([
+      ['AYUMI_OBJECT_STORAGE', 'insecure'],
+    ])
+    expect(kinds({ AYUMI_OBJECT_STORAGE: 'gcs', AYUMI_GCS_BUCKET: 'ayumi-uploads' })).toEqual([])
+    const local = startupViolations(createTestConfig({ AYUMI_OBJECT_STORAGE: 'memory' }), TEST_SECRET_VALUES)
+    expect(local).toEqual([])
   })
 })
 

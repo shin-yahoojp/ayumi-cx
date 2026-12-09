@@ -3,7 +3,11 @@ import type { Config } from '../kernel/config/config.js'
 import { systemClock } from '../kernel/ports/clock.js'
 import type { Clock } from '../kernel/ports/clock.js'
 import type { DocumentStore } from '../kernel/ports/document-store.js'
+import type { ObjectStore } from '../kernel/ports/object-store.js'
+import { systemRandom } from '../kernel/ports/random.js'
+import type { Random } from '../kernel/ports/random.js'
 import { createMemoryStore } from './memory.js'
+import { createMemoryObjectStore } from './object-memory.js'
 
 export interface OpenStoreOptions {
   clock?: Clock
@@ -46,5 +50,38 @@ export async function openStore(config: Config, options: OpenStoreOptions = {}):
     }
     default:
       throw missingDriver()
+  }
+}
+
+export interface OpenObjectStoreOptions {
+  random?: Random
+}
+
+export async function openObjectStore(
+  config: Config,
+  options: OpenObjectStoreOptions = {},
+): Promise<ObjectStore | null> {
+  const storage = config.objectStorage
+  switch (storage.kind) {
+    case 'none':
+      return null
+    case 'memory':
+      return createMemoryObjectStore()
+    case 'directory': {
+      const { openDirectoryObjectStore } = await import('./object-directory.js')
+      return openDirectoryObjectStore({ path: storage.path, random: options.random ?? systemRandom })
+    }
+    case 's3': {
+      const { openS3ObjectStore } = await import('./object-s3.js')
+      return openS3ObjectStore(storage.bucket, config.region)
+    }
+    case 'gcs': {
+      const { openGcsObjectStore } = await import('./object-gcs.js')
+      return openGcsObjectStore(storage.bucket)
+    }
+    case 'azure-blob': {
+      const { openAzureBlobObjectStore } = await import('./object-azure-blob.js')
+      return openAzureBlobObjectStore(storage.endpoint, storage.container)
+    }
   }
 }

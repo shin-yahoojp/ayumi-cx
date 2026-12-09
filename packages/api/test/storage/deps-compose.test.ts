@@ -79,6 +79,7 @@ describe('module dependencies', () => {
       random: test.random,
       logger: test.deps.logger,
       store: test.store,
+      objectStore: null,
       webManifest: null,
     }
     const deps = createModuleDeps(parts)

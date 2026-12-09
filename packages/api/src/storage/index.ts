@@ -3,6 +3,7 @@ import type { Config } from '../kernel/config/config.js'
 import type { Clock } from '../kernel/ports/clock.js'
 import type { DocumentStore } from '../kernel/ports/document-store.js'
 import type { Logger } from '../kernel/ports/logger.js'
+import type { ObjectStore } from '../kernel/ports/object-store.js'
 import type { Random } from '../kernel/ports/random.js'
 import type { Secrets } from '../secrets/index.js'
 import { createApiKeysRepository } from './api-keys.js'
@@ -22,6 +23,8 @@ import { createEventsRepository } from './events.js'
 import type { EventsRepository } from './events.js'
 import { createLiveFeedRepository } from './feed.js'
 import type { LiveFeedRepository } from './feed.js'
+import { createImageLibrary } from './images.js'
+import type { ImageLibrary } from './images.js'
 import { createInstallationRepository } from './installation.js'
 import type { InstallationRepository } from './installation.js'
 import { createLiveSetCache } from './live-set.js'
@@ -52,6 +55,7 @@ export * from './environment.js'
 export * from './event-names.js'
 export * from './events.js'
 export * from './feed.js'
+export * from './images.js'
 export * from './installation.js'
 export * from './keys.js'
 export * from './live-set.js'
@@ -84,6 +88,7 @@ export interface Repositories {
 
 export interface StorageDependencies {
   readonly store: DocumentStore
+  readonly objectStore?: ObjectStore | null
   readonly config: Config
   readonly secrets: Pick<Secrets, 'keys'>
   readonly clock: Clock
@@ -97,6 +102,7 @@ export interface Storage {
   readonly liveSet: LiveSetCache
   readonly auditLog: AuditLog
   readonly contentPolicy: ContentPolicy
+  readonly images: ImageLibrary
   sanitizerStamp(): Promise<SanitizerInfo>
 }
 
@@ -158,5 +164,11 @@ export function createStorage(deps: StorageDependencies): Storage {
     auditKey: keys.audit,
     ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
   })
-  return Object.freeze({ repositories, liveSet, auditLog, contentPolicy, sanitizerStamp })
+  const images = createImageLibrary({
+    store,
+    objects: deps.objectStore ?? null,
+    clock,
+    totalBytes: config.imageTotalBytes,
+  })
+  return Object.freeze({ repositories, liveSet, auditLog, contentPolicy, images, sanitizerStamp })
 }

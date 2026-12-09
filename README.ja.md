@@ -4,7 +4,7 @@
 
 Ayumi は、Web サイトとアプリにおける行動計測と、サイト内・アプリ内の接客(ポップアップ、バナー、アプリ内メッセージ)のためのオープンソース基盤です。すべての処理が自社のクラウドアカウント(AWS、Google Cloud、Azure)内で完結し、外部 SaaS に依存しません。ページ閲覧、タップ、顧客属性などのデータを、自社アカウントの外部へ送信することはありません。ソフトウェアは無償で、発生する費用はクラウドの利用料のみです。
 
-> **現在の版: 0.1.1(試験版)。** 動作は仕様で定め、[開発](#開発)に書いたテストで確かめていますが、まだ本番で運用した実績はありません。AWS のスタックは、開発用のアカウント 1 つに適用して動かしています。Google Cloud と Azure のスタックは、資格情報なしで動く Terraform のテストだけを通しています。iOS と Android のクライアントは、シミュレーターと単体テストで確かめていて、実機ではまだ確かめていません。1.0 までに変わることがあります。役に立った場合は、[GitHub](https://github.com/shin-yahoojp/ayumi-cx) でスターを付けていただけると、ほかのチームが見つけやすくなります。
+> **現在の版: 0.1.2(試験版)。** 動作は仕様で定め、[開発](#開発)に書いたテストで確かめていますが、まだ本番で運用した実績はありません。AWS のスタックは、開発用のアカウント 1 つに適用して動かしています。Google Cloud と Azure のスタックは、資格情報なしで動く Terraform のテストだけを通しています。iOS と Android のクライアントは、シミュレーターと単体テストで確かめていて、実機ではまだ確かめていません。1.0 までに変わることがあります。役に立った場合は、[GitHub](https://github.com/shin-yahoojp/ayumi-cx) でスターを付けていただけると、ほかのチームが見つけやすくなります。
 
 仕様の詳細は [SPEC.md](SPEC.md)([日本語版](SPEC.ja.md))を参照してください。本 README と仕様書に相違がある場合は、仕様書を正とします。
 
@@ -48,6 +48,7 @@ Ayumi は、次の 3 つの方針でこれに応えます。
 - **行動計測** — イベント、ページ表示・画面表示、セッション、属性付きプロフィール、サーバー署名の証明によるサインイン済み利用者との紐付け、保存期間の上限、同意管理とオプトアウト。
 - **セグメントとお知らせ** — 条件式によるセグメント(正規表現は使わず、ワイルドカード照合を提供)、ターゲティング、配信期間、表示トリガー(即時、滞在時間、スクロール、イベント)、表示頻度の上限、表示しないグループとの比較を含む、複数のバリエーションの出し分け、目標設定と効果測定。
 - **安全なメッセージ** — 運用者が記述した HTML と CSS は、許可リスト方式で無害化し、ページ本体から隔離した領域に表示します(Web は二重の Shadow DOM、アプリは機能を制限した WebView)。
+- **画像のアップロード** — お知らせに使う PNG、JPEG、GIF、WebP のファイルを、自社のクラウドの非公開の置き場所に保存し、環境自身のアドレスから配信します。GPS の位置情報の項目があるファイルは受け付けません。
 - **自前の配信手段との連携** — 各利用者がどのセグメントに該当するかを自社のバックエンドから照会し、プッシュ通知やメールを自前の配信手段で送信できます。Ayumi 自体がデータを外部へ送信することはありません。
 - **変更管理** — ロールと権限、公開前の承認、改ざんを検知できる監査ログ。
 - **管理画面** — API と同一オリジンで配信するシングルページアプリケーション。
@@ -235,6 +236,29 @@ terraform -chdir=infra/azure apply -var-file="$PWD/environments/prod/azure.tfvar
 | Azure        | Cosmos DB の継続バックアップ | 7 日(`Continuous7Days`)                                     |
 | ローカル     | SQLite                 | なし。ファイルを自分でバックアップしてください                      |
 
+### アップロードした画像
+
+運用者がお知らせのためにアップロードした画像(SPEC §8.8)は、環境ごとの非公開の置き場所に保存し、`<公開の URL>/images/<ID>.<拡張子>` で配信します。
+
+| クラウド     | 置き場所                                                                          | 定義                     |
+| ------------ | --------------------------------------------------------------------------------- | ------------------------ |
+| AWS          | S3 バケット `<project>-<env>-uploads-<接尾辞>`。読むのは CloudFront だけ           | `infra/aws/uploads.tf`   |
+| Google Cloud | Cloud Storage バケット `<project>-<env>-uploads-<接尾辞>`。API が読む              | `infra/gcp/uploads.tf`   |
+| Azure        | データ用のリソースグループのストレージアカウント、コンテナー `uploads`。API が読む | `infra/azure/uploads.tf` |
+| ローカル     | ディレクトリ `environments/<env>/objects`                                         | `ayumi-cx init`          |
+
+出力 `uploaded_image_store` に置き場所の名前が出ます。
+
+- **合計の上限:** `ayumi.json` の `uploadedImageTotalMb`(Terraform では `uploaded_image_total_mb`、環境変数では `AYUMI_IMAGE_TOTAL_MB`)で、保存できる合計のバイト数を決めます。初期値は 100 MiB、0〜1000 で、0 にするとアップロードできなくなります。画像は 500 個まで、1 ファイル 2 MiB までです。
+- **画像のアドレスを知っている人なら誰でも、保存した時点から画像を取得できます。** お知らせで使っているかどうかは関係ありません。GPS の位置情報の項目があるファイルは受け付けません。カメラの機種や撮影した日時など、それ以外の情報はファイルに残ります。
+- **削除:** お知らせが名前を挙げている画像は削除できません。ただし `campaign:archive` も持つ運用者は、それでも削除できます。削除した後も、エッジは写しを最長 1 日配信することがあり、すでに表示したブラウザーは最長 1 年持っていることがあります。エッジの写しをすぐに消すには、ご自身の管理者の権限で次を実行してください(API の実行時の ID にはこの権限がありません)。
+  - AWS: `aws cloudfront create-invalidation --distribution-id <出力 distribution_id> --paths "/images/<ID>.<拡張子>"`
+  - Google Cloud(エッジあり): `gcloud compute url-maps invalidate-cdn-cache <project>-<env>-edge --path "/images/<ID>.<拡張子>" --global`
+  - Azure(エッジあり): `az afd endpoint purge --resource-group <project>-<env>-rg --profile-name <project>-<env>-fd --endpoint-name <project>-<env>-edge-<接尾辞> --content-paths "/images/<ID>.<拡張子>"`
+- **環境を消すとき:** `deletion_protection = true`(初期値)なら、保存した画像は `terraform destroy` で消えません。AWS と Google Cloud では、画像が残っているバケットで destroy が止まります。Azure では、空であっても、データ用のリソースグループのロックがストレージアカウントの削除を断ります。`false` なら、置き場所を画像ごと削除します。
+- **公開の URL を変えるとき**(後から独自ドメインを付けるなど): 保存済みのお知らせには古い絶対 URL が残り、古いオリジンを `asset_origins`(`AYUMI_ASSET_ORIGINS`)に入れておかない限り、その画像は配信の前に取り除かれます。新しいアドレスにするには、エディターで画像を入れ直してください。
+- **エッジがない場合**(Google Cloud と Azure)、画像が表示されるたびに API のコンテナーへのリクエストになります。
+
 ## クライアントの組み込み
 
 `init` は、選んだプラットフォームごとに 1 ファイルのクライアントと組み込み用のコードを `environments/<env>/clients/` の下に書きます。管理画面の設定ページにも同じものが表示されます。
@@ -346,7 +370,7 @@ API リクエストが月に **100 万件**と **1,000 万件**の 2 通りを�
 | 保存するデータ                    | 月 100 万件あたり 15 GB(イベントを 180 日保存したときの落ち着いた状態)。時点復旧の保存量も同じと仮定 |
 | 1 か月                            | 730 時間                                                                                              |
 
-GiB で課金されるものも GB として計算しています(差は 8 % 未満なので無視しています)。含めていないもの: 1 KB を超えるリクエスト本文、大きなプロフィール、管理画面の通信、セグメントの照会(対象 1 人につきデータベースの読み取り 1 回、SPEC §12.5)、イメージのビルド、静的ファイルの S3 保存(数 MB)、インスタンス起動時のパラメーターストアと鍵管理へのリクエスト、税。
+GiB で課金されるものも GB として計算しています(差は 8 % 未満なので無視しています)。含めていないもの: 1 KB を超えるリクエスト本文、大きなプロフィール、管理画面の通信、セグメントの照会(対象 1 人につきデータベースの読み取り 1 回、SPEC §12.5)、イメージのビルド、静的ファイルの S3 保存(数 MB)、インスタンス起動時のパラメーターストアと鍵管理へのリクエスト、アップロードした画像(保存、置き場所への書き込みと削除、利用者への転送)、税。
 
 管理画面の通信は少ないものの、データベースを読みます。お知らせの一覧を開くと、表示するページ(お知らせのドキュメント 50 個まで)、公開の項目(公開中か一時停止中のお知らせ 1 件につき 1 個。アーカイブのタブ以外では、一覧の要求のたびにすべて読みます)と、状態ごとの件数のもとになるドキュメント(アーカイブしていないお知らせ 1 件につき 1 個、500 個まで。件数のためにアーカイブは読みません)を読みます。一覧の数字は `GET /analytics/campaigns` の 1 回の要求から取り、これは公開中のお知らせ 1 件につき、バリアント 2 つ・ホールドアウトあり・カウンターの分割が既定の 4 のとき、ドキュメントを最大 16 個(レコード、バリアントの本文、公開の項目、カウンター 12 個)読みます。タブの切り替え、名前の絞り込み、ページ送りでは表示するページと公開の項目だけを読み、件数を読み直すのはライフサイクルの操作のあとだけです。たとえば、お知らせ 20 件のうち 5 件が公開中なら、一覧を開くと約 105 個のドキュメントを読み、タブを切り替えるたびに約 25 個を読みます。ナビゲーションの公開中の件数も同じ件数から出します。一覧以外の画面で、開いたナビゲーションが最初に数を出すときに `GET /campaigns?limit=1&counts=true` で 1 回求め(ナビゲーションをアイコンだけに畳んでいる間は求めません)、編集画面でライフサイクルの操作をしたあとは、一覧の外で次に数を出すときにもう 1 回求めます。これは件数のもとになるドキュメントと公開の項目を読みます(上の例で 25 個、お知らせ 500 件のうち 5 件が公開中なら約 505 個)。「探す・実行する」のダイアログは、サインインしてから最初に開いたときに `GET /campaigns?limit=3` を 1 回送り、新しく作った 3 件のお知らせを出します(お知らせのドキュメント 3 個と公開の項目。上の例で 8 個)。ほかの画面からお知らせの編集画面を開くと、承認の設定の変化を拾うために `GET /auth/session` を 1 回送ります(直前 5 秒以内に読んでいれば、または読んでいる最中なら送りません)。これはドキュメントを 4〜5 個(ログインの記録 2 回、オペレーター 2 回、パスワードを決めるリンクを出した人 0〜1 回)読み、承認が `off` でなければ承認できる人を数えるためにオペレーター全員のドキュメント(200 個まで)も読みます。編集画面のアドレスを直接開いたときは、最初の 1 回のほかには送りません。
 
@@ -372,8 +396,8 @@ GiB で課金されるものも GB として計算しています(差は 8 % 未
 計算式(100 万件の列): エッジのリクエスト 110 万件 × $0.012 / 1 万件、4.5 GB × $0.114、1 GB × $0.060、100 万件 × $1.29 / 100 万件、100 万件 × $0.20 / 100 万件、100 万件 × 0.05 秒 × 1 GB × $0.0000133334、200 万 RRU × $0.1425 / 100 万、800 万 WRU × $0.715 / 100 万、15 GB × $0.285、15 GB × $0.228、0.4 GB × $0.76、0.4 GB × $0.033。1,000 万件の列はどの行も 10 倍です。
 
 - **価格表にある無料枠(差し引いていません):** DynamoDB の保存は最初の 25 GB 月、CloudFront Functions は最初の 200 万回。
-- **使っていなくてもかかるもの(`always_billed`):** テーブルの保存と時点復旧、バケットのファイルと残している旧版、保存したログ、モジュールが作る Web ACL(月 $6。`production` の環境では初期値で作られます。`waf_policy_id` で手持ちの Web ACL を付けるときは作りません)。それ以外は使った分だけです。
-- **支出の上限(`SEC-37`)がいくらに当たるか**(初期値で 1 か月通して): API のステージは毎秒 50 件まで、月 1 億 3,140 万件まで通します。そのとき API Gateway $169.51、Lambda のリクエスト $26.28、Lambda の実行時間 $87.60(1 件 50 ミリ秒)、CloudFront のリクエスト $157.68 です。テーブルは読み取り・書き込みとも毎秒 400 ユニットまでで、月に書き込み最大 $751.61、読み取り最大 $149.80 です。保存データとログはこれとは別に増えます。静的ファイルへのリクエストと CloudFront のデータ転送には、`enable_waf` で接続元アドレスごとに制限しない限り**上限がありません**。
+- **使っていなくてもかかるもの(`always_billed`):** テーブルの保存と時点復旧、バケットのファイルと残している旧版、保存したアップロードの画像、保存したログ、モジュールが作る Web ACL(月 $6。`production` の環境では初期値で作られます。`waf_policy_id` で手持ちの Web ACL を付けるときは作りません)。それ以外は使った分だけです。
+- **支出の上限(`SEC-37`)がいくらに当たるか**(初期値で 1 か月通して): API のステージは毎秒 50 件まで、月 1 億 3,140 万件まで通します。そのとき API Gateway $169.51、Lambda のリクエスト $26.28、Lambda の実行時間 $87.60(1 件 50 ミリ秒)、CloudFront のリクエスト $157.68 です。テーブルは読み取り・書き込みとも毎秒 400 ユニットまでで、月に書き込み最大 $751.61、読み取り最大 $149.80 です。保存データとログはこれとは別に増えます。静的ファイルとアップロードした画像へのリクエストと CloudFront のデータ転送には、`enable_waf` で接続元アドレスごとに制限しない限り**上限がありません**。保存する画像は `uploaded_image_total_mb` までです。
 - 出典: AWS Price List API の価格ファイル([Lambda](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSLambda/current/ap-northeast-1/index.json)、[API Gateway](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonApiGateway/current/ap-northeast-1/index.json)、[DynamoDB](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonDynamoDB/current/ap-northeast-1/index.json)、[CloudWatch](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/current/ap-northeast-1/index.json)、[WAF](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/awswaf/current/ap-northeast-1/index.json)、[CloudFront](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudFront/current/index.json))。読みやすい料金ページ: [Lambda](https://aws.amazon.com/lambda/pricing/)、[API Gateway](https://aws.amazon.com/api-gateway/pricing/)、[DynamoDB](https://aws.amazon.com/dynamodb/pricing/on-demand/)、[CloudFront](https://aws.amazon.com/cloudfront/pricing/)、[CloudWatch](https://aws.amazon.com/cloudwatch/pricing/)、[WAF](https://aws.amazon.com/waf/pricing/)。
 
 ### Google Cloud(`asia-northeast1`、東京)
@@ -401,8 +425,8 @@ GiB で課金されるものも GB として計算しています(差は 8 % 未
 計算式(100 万件の列): 110 万件 × $0.40 / 100 万件、110 万件 × 0.1 秒 × 1 vCPU × $0.000024、110 万件 × 0.1 秒 × 1 GiB × $0.0000025、200 万件 ÷ 10 万 × $0.038、800 万件 ÷ 10 万 × $0.115、300 万件 ÷ 10 万 × $0.013、15 GiB × $0.115、15 GiB × $0.195、4.5 GiB × $0.12、0.4 GiB × $0.50、4 × $0.000082192 × 730、1 × $0.000136986 × 730。エッジ: $0.025 × 730、5.5 GiB × $0.012、10 万件 ÷ 1 万 × $0.0075。Cloud Armor: $0.006849315 × 730 + 2 × $0.001369863 × 730 + 110 万件 × $0.75 / 100 万件。エッジがあると静的ファイルは CDN のキャッシュから $0.12 ではなく $0.09 / GiB で送られ、その多くは Cloud Run まで届かなくなりますが、表では高い方の単価とコンテナーへの 110 万件のままにしています。合計は、その上の四捨五入した各行を足したものです。
 
 - **料金ページにある無料枠(差し引いていません):** Cloud Run は月 18 万 vCPU 秒、36 万 GiB 秒、200 万リクエスト(us-central1 の価格が基準)。Firestore はプロジェクトに 1 つのデータベースについて 1 日 5 万読み取り、2 万書き込み、2 万削除と 1 GiB の保存。Cloud Logging はプロジェクトごとに月 50 GiB。Secret Manager は有効な版 6 つと月 1 万回の読み出し。Artifact Registry は 0.5 GiB。
-- **使っていなくてもかかるもの(`always_billed`):** Firestore の保存・索引・復旧用の履歴、有効な秘密の版、保存したログとイメージ、エッジがあるときの転送ルール(月 $18.25)、Cloud Armor があるときのポリシーとルール(月 $7.00)。Cloud Run は、アクセスがなければインスタンス数が 0 になり、計算資源の料金はかかりません。転送ルールに割り当てた固定 IP アドレスには料金がかかりません。
-- **支出の上限(`SEC-37`)がいくらに当たるか:** 計算資源は `max_instances`(10)× 1 vCPU × 1 GiB までで、1 か月負荷がかかり続けても CPU $630.72、メモリ $65.70 が最大です。**Firestore には運用者が決められる上限がありません**。Cloud Run のリクエスト数も、10 インスタンス × 同時 40 件でさばける量でしか抑えられません。目安として、毎秒 100 件が 1 か月続くごと(2 億 6,280 万件)に、上の仮定で Cloud Run のリクエスト約 $115.63(静的ファイルを含めてコンテナーへ 2 億 8,908 万件)、ドキュメント読み取り $199.73、書き込み $2,417.76、期限切れの削除 $102.49 が加わります。プロジェクトに請求額の予算アラートを設定してください。
+- **使っていなくてもかかるもの(`always_billed`):** Firestore の保存・索引・復旧用の履歴、有効な秘密の版、保存したログとコンテナーイメージとアップロードした画像、エッジがあるときの転送ルール(月 $18.25)、Cloud Armor があるときのポリシーとルール(月 $7.00)。Cloud Run は、アクセスがなければインスタンス数が 0 になり、計算資源の料金はかかりません。転送ルールに割り当てた固定 IP アドレスには料金がかかりません。
+- **支出の上限(`SEC-37`)がいくらに当たるか:** 計算資源は `max_instances`(10)× 1 vCPU × 1 GiB までで、1 か月負荷がかかり続けても CPU $630.72、メモリ $65.70 が最大です。**Firestore には運用者が決められる上限がありません**。Cloud Run のリクエスト数も、10 インスタンス × 同時 40 件でさばける量でしか抑えられません。目安として、毎秒 100 件が 1 か月続くごと(2 億 6,280 万件)に、上の仮定で Cloud Run のリクエスト約 $115.63(静的ファイルを含めてコンテナーへ 2 億 8,908 万件)、ドキュメント読み取り $199.73、書き込み $2,417.76、期限切れの削除 $102.49 が加わります。エッジがないと、アップロードした画像が表示されるたびに、Cloud Run のリクエストと Cloud Storage の読み取りが 1 回ずつ増えます。保存する画像は `uploaded_image_total_mb` までです。プロジェクトに請求額の予算アラートを設定してください。
 - 出典: [Cloud Run](https://cloud.google.com/run/pricing)、[Firestore](https://cloud.google.com/firestore/pricing)(Standard エディション。プロバイダーの初期値)、[ネットワークとロードバランサー](https://cloud.google.com/vpc/network-pricing)、[Cloud CDN](https://cloud.google.com/cdn/pricing)、[Cloud Armor](https://cloud.google.com/armor/pricing)、[Secret Manager](https://cloud.google.com/secret-manager/pricing)、[Artifact Registry](https://cloud.google.com/artifact-registry/pricing)、[Cloud Logging](https://cloud.google.com/stackdriver/pricing)。
 
 ### Azure(`japaneast`)
@@ -431,8 +455,8 @@ GiB で課金されるものも GB として計算しています(差は 8 % 未
 
 - **レプリカ 1 つを 1 か月動かす理由:** アプリのインスタンス数が 0 になるのは、アクセスのない時間が一定以上続いたあとだけです。この通信量(平均で毎秒 0.4 件と 3.9 件)では、レプリカが 1 か月ずっと稼働中の単価で動くと仮定しました。ほとんど待機しているなら待機中の単価 $0.000003 / vCPU 秒になります(レプリカ 1 つの vCPU で月 $3.94)。リクエストの間隔が長ければインスタンス数が 0 になり、計算資源の料金はかかりません。
 - **無料枠(差し引いていません):** Container Apps はサブスクリプションごとに月 18 万 vCPU 秒、36 万 GiB 秒、200 万リクエスト。Log Analytics は月 5 GB までの取り込みと 31 日の保持(初期値の `log_retention_days` 30 日はこの中に収まります)。インターネットへのデータ転送は月 100 GB まで。
-- **使っていなくてもかかるもの(`always_billed`):** Cosmos DB の保存データ、Log Analytics のデータ、Key Vault の操作、コンテナーレジストリ(月 $5.07)、エッジがあるときの Front Door の基本料金(月 $35)と WAF ポリシー。アプリは、アクセスがなければインスタンス数が 0 になります。
-- **支出の上限(`SEC-37`)がいくらに当たるか:** 計算資源は `max_instances`(10)レプリカまでで、1024 MB のとき 1 か月負荷がかかり続けても vCPU $315.36、メモリ $78.84 が最大です。**Cosmos DB サーバーレスには運用者が決められる上限がなく**、Log Analytics の取り込みにもありません。目安として、毎秒 100 件が 1 か月続くごと(2 億 6,280 万件)に、上の仮定で Container Apps のリクエスト約 $115.63(静的ファイルを含めて 2 億 8,908 万件)、Cosmos DB の要求ユニット $3,894.70 が加わります(エッジがあれば Front Door のリクエスト $283.82 も)。リソースグループに予算アラートを設定してください。
+- **使っていなくてもかかるもの(`always_billed`):** Cosmos DB の保存データ、ストレージアカウントのアップロードした画像、Log Analytics のデータ、Key Vault の操作、コンテナーレジストリ(月 $5.07)、エッジがあるときの Front Door の基本料金(月 $35)と WAF ポリシー。アプリは、アクセスがなければインスタンス数が 0 になります。
+- **支出の上限(`SEC-37`)がいくらに当たるか:** 計算資源は `max_instances`(10)レプリカまでで、1024 MB のとき 1 か月負荷がかかり続けても vCPU $315.36、メモリ $78.84 が最大です。**Cosmos DB サーバーレスには運用者が決められる上限がなく**、Log Analytics の取り込みにもありません。目安として、毎秒 100 件が 1 か月続くごと(2 億 6,280 万件)に、上の仮定で Container Apps のリクエスト約 $115.63(静的ファイルを含めて 2 億 8,908 万件)、Cosmos DB の要求ユニット $3,894.70 が加わります(エッジがあれば Front Door のリクエスト $283.82 も)。エッジがないと、アップロードした画像が表示されるたびに、Container Apps のリクエストと blob の読み取りが 1 回ずつ増えます。保存する画像は `uploaded_image_total_mb` までです。リソースグループに予算アラートを設定してください。
 - **確認できなかったもの:** Front Door **Standard** に付ける WAF ポリシーの価格。Azure の WAF の料金ページには Front Door(クラシック)の価格と、Front Door Premium には WAF が含まれることが書かれていますが、Standard については書かれていません。`enable_waf` を有効にする前に [Azure の料金計算ツール](https://azure.microsoft.com/en-us/pricing/calculator/)で確かめてください。アプリから Front Door へのデータ転送も見積もっていません。
 - 出典: [Azure Retail Prices API](https://prices.azure.com/api/retail/prices)(サービスと `japaneast` で絞り込み)と、[Container Apps](https://azure.microsoft.com/en-us/pricing/details/container-apps/)、[Cosmos DB](https://azure.microsoft.com/en-us/pricing/details/cosmos-db/serverless/)、[Front Door](https://azure.microsoft.com/en-us/pricing/details/frontdoor/)、[Web Application Firewall](https://azure.microsoft.com/en-us/pricing/details/web-application-firewall/)、[Azure Monitor](https://azure.microsoft.com/en-us/pricing/details/monitor/)、[Key Vault](https://azure.microsoft.com/en-us/pricing/details/key-vault/)、[Container Registry](https://azure.microsoft.com/en-us/pricing/details/container-registry/)、[帯域幅](https://azure.microsoft.com/en-us/pricing/details/bandwidth/)の料金ページ。
 

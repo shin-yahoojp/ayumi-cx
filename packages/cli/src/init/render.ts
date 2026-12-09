@@ -94,6 +94,7 @@ export function tfvarsEntries(
     ['event_retention_days', tuning.eventRetentionDays],
     ['profile_retention_days', tuning.profileRetentionDays],
     ['counter_shards', tuning.counterShards],
+    ['uploaded_image_total_mb', tuning.uploadedImageTotalMb],
   ]
   const specific: (readonly [string, HclValue])[] =
     answers.cloud === 'aws'
@@ -174,6 +175,9 @@ export function localEnvEntries(
     ['AYUMI_STORAGE', 'sqlite'],
     ['AYUMI_SQLITE_PATH', `${environmentDirectory(answers.env)}/ayumi.sqlite`],
     ['AYUMI_STATIC_DIR', 'build/static'],
+    ['AYUMI_OBJECT_STORAGE', 'directory'],
+    ['AYUMI_OBJECT_DIR', `${environmentDirectory(answers.env)}/objects`],
+    ['AYUMI_IMAGE_TOTAL_MB', String(tuning.uploadedImageTotalMb)],
     ...keys,
     ['AYUMI_ALLOWED_ORIGINS', listValue(answers.allowedOrigins)],
     ['AYUMI_MASTER_SECRET', secrets.local.master],

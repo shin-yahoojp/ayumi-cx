@@ -41,6 +41,12 @@ describe('structure of the source', () => {
     expect(offenders(/from '(?:\.\.\/)+entry\//u, (path) => !path.startsWith('/entry/'))).toEqual([])
   })
 
+  it('reaches the object store through the port only, outside the composition', () => {
+    expect(
+      offenders(/from '(?:\.\.\/)+drivers\//u, (path) => /^\/(?:modules|static|storage)\//u.test(path)),
+    ).toEqual([])
+  })
+
   it('builds storage keys in storage/keys.ts only', () => {
     const pattern =
       /[`'](?:PROFILE|EVENT|CAMPAIGN|CAMPAIGN_CONTENT|OPERATOR|SESSION|AUDIT|THROTTLE|STAT|SEGMENT|APIKEY|PREVIEW|LIVE)#/u

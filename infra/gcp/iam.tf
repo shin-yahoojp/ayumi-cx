@@ -19,6 +19,12 @@ resource "google_project_iam_member" "database" {
   }
 }
 
+resource "google_storage_bucket_iam_member" "api_uploads" {
+  bucket = google_storage_bucket.uploads.name
+  role   = "roles/storage.objectUser"
+  member = "serviceAccount:${google_service_account.api.email}"
+}
+
 resource "google_secret_manager_secret_iam_member" "api_reads_secret" {
   for_each = local.secrets
 

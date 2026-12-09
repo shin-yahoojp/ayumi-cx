@@ -1,3 +1,4 @@
+import { isApiError } from '../../api/index.js'
 import { interpolate } from '../../i18n/index.js'
 import type { campaignMessages } from './messages.js'
 import type { DefinitionSection, DraftIssue } from './model.js'
@@ -34,6 +35,10 @@ export function describeIssue(issue: DraftIssue, m: CampaignText): string {
     default:
       return m.issueInvalid
   }
+}
+
+export function namesUnsavedImage(error: unknown): boolean {
+  return isApiError(error, 'validation_failed') && error.details.some((detail) => detail.path === 'images')
 }
 
 export function issueMap(issues: readonly DraftIssue[], m: CampaignText): Map<string, string> {

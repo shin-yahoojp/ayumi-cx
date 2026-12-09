@@ -36,7 +36,7 @@ import { EditorNav } from './editor-nav.js'
 import { sectionAnchor, type DraftUpdater } from './editor-context.js'
 import { ExplainDialog } from './explain-dialog.js'
 import { GoalSection } from './goal-section.js'
-import { countIssues, issueMap, type CampaignText } from './issues.js'
+import { countIssues, issueMap, namesUnsavedImage, type CampaignText } from './issues.js'
 import { LifecycleBar, publishedBy } from './lifecycle-bar.js'
 import { campaignMessages } from './messages.js'
 import {
@@ -748,7 +748,13 @@ export function CampaignEditor({ campaign: loaded }: { campaign: Campaign | null
               </p>
               {saveError !== null ? (
                 <div className="mt-6">
-                  <ErrorState error={saveError} />
+                  {namesUnsavedImage(saveError) ? (
+                    <Notice tone="danger" urgent>
+                      {m.imagesNotStored}
+                    </Notice>
+                  ) : (
+                    <ErrorState error={saveError} />
+                  )}
                 </div>
               ) : null}
             </form>

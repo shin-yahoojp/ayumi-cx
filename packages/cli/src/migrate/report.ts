@@ -89,7 +89,9 @@ function nextSteps(context: ReportContext): string[] {
     )
   }
   if (context.content.imageOrigins.length > 0) {
-    steps.push('Add the external image origins to AYUMI_ASSET_ORIGINS or host the images yourself.')
+    steps.push(
+      'Add the external image origins to AYUMI_ASSET_ORIGINS, or upload the images in the admin console (Images) and use their addresses.',
+    )
   }
   if (context.tagEndpoint === 'missing' && plan.tags.length > 0) {
     steps.push('Tag patches need --env <name> or --endpoint with --client-key.')

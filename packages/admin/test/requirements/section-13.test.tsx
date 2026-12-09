@@ -279,6 +279,42 @@ const TRACE: readonly Trace[] = [
     'downloads the CSV through the API',
   ],
   [
+    'Images',
+    'usage, thumbnails from the image URL and unfinished images',
+    'images/images.test.tsx',
+    'shows the usage, a thumbnail from the image URL and the details of each image',
+  ],
+  [
+    'Images',
+    'checks before sending and explains refusals in plain words',
+    'images/images.test.tsx',
+    'checks every file before sending, sends the good ones one by one and reports each result',
+  ],
+  [
+    'Images',
+    'upload off at a total of 0',
+    'images/images.test.tsx',
+    'says that upload is turned off when the total is 0',
+  ],
+  [
+    'Images',
+    'deletion confirms how long copies can outlive it',
+    'images/images.test.tsx',
+    'deletes after a confirmation that says how long copies can remain',
+  ],
+  [
+    'Images',
+    'image_in_use lists the campaigns and forced deletion needs campaign:archive',
+    'images/images.test.tsx',
+    'deletes an image in use with force=true for an operator who also holds campaign:archive',
+  ],
+  [
+    'Images',
+    'the editor inserts the chosen image at the cursor',
+    'images/images.test.tsx',
+    'opens the list only when asked and puts the chosen image at the cursor of the HTML',
+  ],
+  [
     'Segments',
     'List',
     'insights/segments.test.tsx',

@@ -184,6 +184,13 @@ const ICON_PATHS = {
       <path d="M9.5 9.5h1.5v1.5M13.5 9.5v4h-2.5M9.5 13.5v-.5" />
     </>
   ),
+  image: (
+    <>
+      <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+      <circle cx="6" cy="6.5" r="1.2" />
+      <path d="m2.5 11.5 3.5-3 2.5 2 2-1.5 3 2.5" />
+    </>
+  ),
   page: (
     <>
       <path d="M4 2.5h5.5l2.5 2.5v8.5H4z" />

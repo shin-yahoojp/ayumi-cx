@@ -431,6 +431,7 @@ describe('running init again', () => {
       piiKeys: ['secret_note'],
       urlQueryAllowlist: ['ref'],
       urlPathRedact: ['/orders/*'],
+      uploadedImageTotalMb: 0,
     }
     const second = again(io)
     second.fs.addFile(path, JSON.stringify(edited))
@@ -441,11 +442,27 @@ describe('running init again', () => {
     expect(tfvars).toMatch(/live_feed\s+= "off"/)
     expect(tfvars).toMatch(/pii_keys\s+= \["secret_note"\]/)
     expect(tfvars).toMatch(/url_path_redact\s+= \["\/orders\/\*"\]/)
+    expect(tfvars).toMatch(/uploaded_image_total_mb\s+= 0/)
+  })
+
+  it('reads a record written before the image total existed and writes the default', async () => {
+    const io = await firstRun(AWS)
+    const path = envPath('stg', 'ayumi.json')
+    const record = readJson(io, path)
+    expect(record.uploadedImageTotalMb).toBe(100)
+    delete record.uploadedImageTotalMb
+    const older = again(io)
+    older.fs.addFile(path, JSON.stringify(record))
+    expect(await run(['init', '--non-interactive', '--env', 'stg'], older), older.output()).toBe(0)
+    expect(readJson(older, path).uploadedImageTotalMb).toBe(100)
+    expect(older.fs.file(envPath('stg', 'aws.tfvars'))!.content).toMatch(/uploaded_image_total_mb\s+= 100/)
   })
 
   it.each([
     ['an unknown field', { extra: true }, 'extra'],
     ['a malformed value', { counterShards: 99 }, 'counterShards'],
+    ['an image total above the maximum', { uploadedImageTotalMb: 1001 }, 'uploadedImageTotalMb'],
+    ['a fractional image total', { uploadedImageTotalMb: 1.5 }, 'uploadedImageTotalMb'],
     ['a prototype key', JSON.parse('{"__proto__": {"cloud": "local"}}') as object, '__proto__'],
     ['another environment', { env: 'prod' }, 'env'],
     ['a client key of another platform', { clientKeys: { web: `ck_ios_${'0'.repeat(32)}` } }, 'clientKeys'],

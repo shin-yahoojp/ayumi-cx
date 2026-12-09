@@ -51,6 +51,15 @@ export const MAX_INGESTION_BODY_BYTES = 262_144
 export const MAX_ADMIN_BODY_BYTES = 1_048_576
 export const MAX_CAMPAIGN_BODY_BYTES = 4_194_304
 
+export const MAX_IMAGE_BYTES = 2_097_152
+export const MAX_IMAGE_DATA_UNITS = 2_796_204
+export const MAX_IMAGE_SIDE = 4096
+export const MAX_IMAGE_PIXELS = 8_388_608
+export const MAX_IMAGES = 500
+export const MAX_IMAGE_NAME_UNITS = 120
+export const MAX_IMAGE_TOTAL_MB = 1000
+export const DEFAULT_IMAGE_TOTAL_MB = 100
+
 export const SESSION_TIMEOUT_MS = 1_800_000
 export const EVENT_MAX_AGE_MS = 604_800_000
 export const EVENT_MAX_FUTURE_MS = 300_000

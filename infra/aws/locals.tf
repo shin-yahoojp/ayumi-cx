@@ -5,21 +5,23 @@ locals {
   name_suffix = substr(sha256("${data.aws_caller_identity.current.account_id}/${var.project}/${var.env}"), 0, 8)
 
   names = {
-    bucket        = "${local.name_prefix}-static-${local.name_suffix}"
-    table         = "${local.name_prefix}-data"
-    function      = "${local.name_prefix}-api"
-    role          = "${local.name_prefix}-api"
-    log_group     = "/aws/lambda/${local.name_prefix}-api"
-    http_api      = "${local.name_prefix}-api"
-    distribution  = "${local.name_prefix}-edge"
-    origin_access = "${local.name_prefix}-static"
-    redirects     = "${local.name_prefix}-redirects"
-    web_acl       = "${local.name_prefix}-edge"
-    cache_static  = "${local.name_prefix}-static"
-    headers_base  = "${local.name_prefix}-headers-base"
-    headers_admin = "${local.name_prefix}-headers-console"
-    headers_files = "${local.name_prefix}-headers-client"
-    origin_api    = "${local.name_prefix}-api-origin"
+    bucket          = "${local.name_prefix}-static-${local.name_suffix}"
+    uploads_bucket  = "${local.name_prefix}-uploads-${local.name_suffix}"
+    table           = "${local.name_prefix}-data"
+    function        = "${local.name_prefix}-api"
+    role            = "${local.name_prefix}-api"
+    log_group       = "/aws/lambda/${local.name_prefix}-api"
+    http_api        = "${local.name_prefix}-api"
+    distribution    = "${local.name_prefix}-edge"
+    origin_access   = "${local.name_prefix}-static"
+    redirects       = "${local.name_prefix}-redirects"
+    web_acl         = "${local.name_prefix}-edge"
+    cache_static    = "${local.name_prefix}-static"
+    headers_base    = "${local.name_prefix}-headers-base"
+    headers_admin   = "${local.name_prefix}-headers-console"
+    headers_files   = "${local.name_prefix}-headers-client"
+    headers_uploads = "${local.name_prefix}-headers-uploads"
+    origin_api      = "${local.name_prefix}-api-origin"
   }
 
   tags = merge(var.labels, {
@@ -116,6 +118,9 @@ locals {
       AYUMI_ASSET_ORIGINS           = join(",", var.asset_origins)
       AYUMI_LINK_SCHEMES            = join(",", var.link_schemes)
       AYUMI_WEB_MANIFEST            = local.lambda_manifest_path
+      AYUMI_OBJECT_STORAGE          = "s3"
+      AYUMI_S3_BUCKET               = aws_s3_bucket.uploads.id
+      AYUMI_IMAGE_TOTAL_MB          = tostring(var.uploaded_image_total_mb)
       SECRETS_REVISION              = local.secrets_revision
     },
     local.client_key_variables,
@@ -185,6 +190,8 @@ locals {
     "form-action 'none'",
     "frame-ancestors 'none'",
   ])
+
+  uploaded_image_policy = "default-src 'none'; frame-ancestors 'none'; sandbox"
 
   forwarded_request_headers = [
     "Authorization",

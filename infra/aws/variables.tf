@@ -510,3 +510,14 @@ variable "waf_requests_per_minute" {
     error_message = "waf_requests_per_minute must be a whole number from 2 to 400000000."
   }
 }
+
+variable "uploaded_image_total_mb" {
+  type        = number
+  default     = 100
+  description = "Total size of the uploaded images in MiB (AYUMI_IMAGE_TOTAL_MB), 0 to 1000; 0 turns upload off."
+
+  validation {
+    condition     = var.uploaded_image_total_mb == floor(var.uploaded_image_total_mb) && var.uploaded_image_total_mb >= 0 && var.uploaded_image_total_mb <= 1000
+    error_message = "uploaded_image_total_mb must be a whole number from 0 to 1000."
+  }
+}

@@ -3,6 +3,7 @@ locals {
     [
       "aws_dynamodb_table.data (${local.names.table}): stored data and the continuous backup are billed by size while idle",
       "aws_s3_bucket.static (${local.names.bucket}): stored files and retained earlier versions are billed by size while idle",
+      "aws_s3_bucket.uploads (${local.names.uploads_bucket}): stored uploaded images are billed by size while idle",
       "aws_cloudwatch_log_group.api (${local.names.log_group}): stored log data is billed by size until it expires",
     ],
     local.waf_owned ? ["aws_wafv2_web_acl.edge (${local.names.web_acl}): the web ACL and its rule carry a fixed charge while idle, and every request is inspected"] : [],
@@ -111,6 +112,11 @@ output "warnings" {
 output "distribution_id" {
   description = "Identifier of the CloudFront distribution."
   value       = aws_cloudfront_distribution.edge.id
+}
+
+output "uploaded_image_store" {
+  description = "Name of the private bucket that holds the uploaded images."
+  value       = aws_s3_bucket.uploads.id
 }
 
 output "static_bucket" {

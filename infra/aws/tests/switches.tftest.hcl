@@ -49,6 +49,16 @@ override_resource {
 }
 
 override_resource {
+  target          = aws_s3_bucket.uploads
+  override_during = plan
+  values = {
+    id                          = "ayumi-prod-uploads-c22c1e67"
+    arn                         = "arn:aws:s3:::ayumi-prod-uploads-c22c1e67"
+    bucket_regional_domain_name = "ayumi-prod-uploads-c22c1e67.s3.ap-northeast-1.amazonaws.com"
+  }
+}
+
+override_resource {
   target          = aws_dynamodb_table.data
   override_during = plan
   values = {
@@ -391,7 +401,7 @@ run "always_billed_lists_stored_data" {
   }
 
   assert {
-    condition     = length(output.always_billed) == 3
+    condition     = length(output.always_billed) == 4
     error_message = "Without the web ACL, only stored data is billed while idle."
   }
 

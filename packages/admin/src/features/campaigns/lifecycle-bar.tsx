@@ -22,7 +22,7 @@ import {
   useToast,
   type MenuItem,
 } from '../../ui/index.js'
-import type { CampaignText } from './issues.js'
+import { namesUnsavedImage, type CampaignText } from './issues.js'
 import { isSoloApproval, lifecycleOffers, type ActionOffer, type LifecycleAction } from './lifecycle.js'
 import { campaignMessages } from './messages.js'
 import { PublishDetails, PublishFootnote } from './publish-dialogs.js'
@@ -47,6 +47,7 @@ function isKnownError(code: string): code is KnownError {
 }
 
 export function actionErrorText(error: unknown, m: CampaignText): string | null {
+  if (namesUnsavedImage(error)) return m.imagesNotStored
   if (!isApiError(error) || !isKnownError(error.code)) return null
   return m[`error_${error.code}`]
 }

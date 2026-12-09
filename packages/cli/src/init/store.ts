@@ -2,6 +2,7 @@ import { base64Decode, isPlainRecord } from '@ayumi-cx/core'
 import type { Client, Platform } from '@ayumi-cx/core'
 import {
   DEFAULT_SECRET_VERSIONS,
+  DEFAULT_TUNING,
   MAX_SECRET_VERSION,
   PLATFORM_ORDER,
   SECRET_VERSION_NAMES,
@@ -100,6 +101,7 @@ const TUNING_FIELDS = [
   'piiPlainKeys',
   'urlQueryAllowlist',
   'urlPathRedact',
+  'uploadedImageTotalMb',
 ] as const
 
 const RECORD_FIELDS: ReadonlySet<string> = new Set([
@@ -198,6 +200,10 @@ function readTuning(source: Readonly<Record<string, unknown>>): Tuning {
     piiPlainKeys: take('piiPlainKeys', checkPropertyKeys(textList(source, 'piiPlainKeys'))),
     urlQueryAllowlist: take('urlQueryAllowlist', checkQueryNames(textList(source, 'urlQueryAllowlist'))),
     urlPathRedact: take('urlPathRedact', checkPathPatterns(textList(source, 'urlPathRedact'))),
+    uploadedImageTotalMb:
+      source.uploadedImageTotalMb === undefined
+        ? DEFAULT_TUNING.uploadedImageTotalMb
+        : take('uploadedImageTotalMb', checkInteger(source.uploadedImageTotalMb, 0, 1000)),
   }
 }
 

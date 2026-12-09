@@ -113,6 +113,7 @@ describe.each(['aws', 'gcp', 'azure'])('init for %s', (cloud) => {
       'event_retention_days',
       'profile_retention_days',
       'counter_shards',
+      'uploaded_image_total_mb',
       'client_keys',
     ]) {
       expect(generated.has(name), name).toBe(true)

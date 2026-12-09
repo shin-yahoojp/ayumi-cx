@@ -54,12 +54,18 @@ output "image_repository" {
   value       = local.image_repository_name
 }
 
+output "uploaded_image_store" {
+  description = "Storage account and container that hold the uploaded images (<account>/<container>)."
+  value       = "${azurerm_storage_account.uploads.name}/${azurerm_storage_container.uploads.name}"
+}
+
 output "always_billed" {
   description = "Resources of this environment that are charged while idle."
   value = compact([
     "Cosmos DB: stored data and the continuous backup are billed per gigabyte while idle.",
     "Log Analytics workspace: ingested and retained logs are billed.",
     "Key Vault: secret operations are billed.",
+    "Storage account ${local.names.uploads_account}: stored uploaded images are billed by size while idle.",
     var.create_registry ? "Container registry (Basic): a daily charge for the registry." : "",
     local.edge_enabled ? "Front Door Standard profile: a fixed base charge for the profile, plus transfer and requests." : "",
     local.waf_owned ? "Front Door WAF policy: a fixed charge for the policy and for its custom rules." : "",
@@ -77,12 +83,13 @@ output "warnings" {
     var.custom_domain == "" && local.edge_enabled ? "The TLS policy of the Front Door default host name (azurefd.net) is decided by Azure, not by this module (SEC-41). Set custom_domain to control it." : "",
     !local.edge_enabled ? "The TLS policy of the default Container Apps host name is decided by Azure, not by this module (SEC-41)." : "",
     !local.edge_enabled ? "No edge: there is no web application firewall or edge rate limit (SEC-49), and the client address is taken from X-Forwarded-For with one trusted hop." : "",
+    !local.edge_enabled ? "No edge: every display of an uploaded image is a request to the container app." : "",
     local.edge_enabled ? "The Container Apps host name stays reachable; the API refuses requests without the edge secret (403 edge_required) except GET /v1/health." : "",
     local.edge_enabled && !local.waf_enabled ? "enable_waf is false: no edge rate limit is applied (SEC-49)." : "",
     var.waf_policy_id != "" ? "SEC-49: the firewall policy in waf_policy_id is managed outside this module; the limit per client depends on its rules, and waf_requests_per_minute is not used." : "",
     local.edge_enabled ? "Front Door access logs are not enabled by this module because they would record client addresses (SEC-47)." : "",
     length(var.admin_allowed_addresses) > 0 ? "" : "SEC-26: admin_allowed_addresses is empty, so the admin API, sign-in included, accepts requests from every address; list the networks the console is used from to restrict it.",
-    !var.deletion_protection ? "deletion_protection is false: the data resource group and key vault have no delete lock and the vault has no purge protection; terraform destroy deletes the database." : "",
+    !var.deletion_protection ? "deletion_protection is false: the data resource group and key vault have no delete lock and the vault has no purge protection; terraform destroy deletes the database and the uploaded images." : "",
     !var.deletion_protection && var.env_kind == "production" ? "A production environment runs without deletion protection." : "",
   ])
 }

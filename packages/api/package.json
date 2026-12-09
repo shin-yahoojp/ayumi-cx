@@ -1,6 +1,6 @@
 {
   "name": "@ayumi-cx/api",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Ayumi backend API (Hono). Runs on Node.js containers and serverless functions with pluggable storage adapters.",
   "license": "MIT",
   "type": "module",
@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1179.0",
+    "@aws-sdk/client-s3": "^3.1179.0",
     "@aws-sdk/client-ssm": "^3.1179.0",
     "@aws-sdk/lib-dynamodb": "^3.1179.0",
     "@ayumi-cx/core": "workspace:*",
@@ -27,6 +28,7 @@
     "@azure/identity": "^4.14.1",
     "@google-cloud/firestore": "^9.4.1",
     "@hono/node-server": "^2.1.11",
+    "google-auth-library": "^11.3.4",
     "hono": "^4.13.23",
     "zod": "^4.6.7"
   },

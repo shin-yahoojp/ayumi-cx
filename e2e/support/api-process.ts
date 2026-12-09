@@ -111,6 +111,7 @@ export async function startApi(options: ApiOptions): Promise<ApiProcess> {
     AYUMI_CLOUD: 'local',
     AYUMI_PUBLIC_URL: origin,
     AYUMI_STORAGE: 'memory',
+    AYUMI_OBJECT_STORAGE: 'memory',
     AYUMI_EDGE: 'none',
     AYUMI_STATIC_DIR: STATIC_DIR,
     AYUMI_CLIENT_KEY_WEB: clientKey,

@@ -101,6 +101,16 @@ export function startupViolations(config: Config, secrets: SecretValues): Config
   if (config.storage.kind === 'sqlite' && config.cloud !== 'local') {
     report('AYUMI_STORAGE', 'insecure', 'may be sqlite only in a local environment')
   }
+  if (config.objectStorage.kind === 'memory') {
+    report(
+      'AYUMI_OBJECT_STORAGE',
+      'insecure',
+      'may be memory only in a local environment on a loopback address',
+    )
+  }
+  if (config.objectStorage.kind === 'directory' && config.cloud !== 'local') {
+    report('AYUMI_OBJECT_STORAGE', 'insecure', 'may be directory only in a local environment')
+  }
   return violations
 }
 

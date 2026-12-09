@@ -147,14 +147,20 @@ function isCssSafe(src: string): boolean {
   return true
 }
 
+function isNetworkImageScheme(scheme: string | null, value: string): boolean {
+  if (scheme === 'https') return value.slice(6, 8) === '//'
+  return scheme === 'http' && value.slice(5, 7) === '//'
+}
+
 export function checkImage(raw: string, policy: ResolvedPolicy): ImageCheck {
   if (raw.length > 65_536 || hasForbiddenCharacter(raw)) return REJECTED
   const value = trimSpaces(raw)
   const scheme = literalScheme(value)
   if (scheme === 'data') return checkDataImage(value)
-  if (scheme !== 'https' || value.slice(6, 8) !== '//') return REJECTED
+  if (!isNetworkImageScheme(scheme, value)) return REJECTED
   const url = parseUrl(value)
-  if (url === null || url.protocol !== 'https:' || url.username !== '' || url.password !== '') return REJECTED
+  if (url === null || url.protocol !== `${scheme}:` || url.username !== '' || url.password !== '')
+    return REJECTED
   if (!policy.assetOrigins.has(url.origin)) return REJECTED
   if (url.href.length > MAX_URL_UNITS || !isCssSafe(url.href)) return REJECTED
   return { ok: true, src: url.href }

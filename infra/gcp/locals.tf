@@ -14,6 +14,7 @@ locals {
     service         = "${local.prefix}-api"
     database        = "${local.prefix}-db"
     registry        = "${local.prefix}-images-${local.suffix}"
+    uploads         = "${local.prefix}-uploads-${local.suffix}"
     service_account = length("${local.prefix}-api") <= 30 ? "${local.prefix}-api" : "${substr(local.prefix, 0, 17)}-${substr(local.suffix, 0, 4)}-api"
     log_bucket      = "${local.prefix}-logs"
     log_sink        = "${local.prefix}-api-logs"
@@ -134,6 +135,9 @@ locals {
       AYUMI_PII_PLAIN_KEYS          = join(",", var.pii_plain_keys)
       AYUMI_URL_QUERY_ALLOWLIST     = join(",", var.url_query_allowlist)
       AYUMI_URL_PATH_REDACT         = join(",", var.url_path_redact)
+      AYUMI_OBJECT_STORAGE          = "gcs"
+      AYUMI_GCS_BUCKET              = local.names.uploads
+      AYUMI_IMAGE_TOTAL_MB          = tostring(var.uploaded_image_total_mb)
       SECRETS_REVISION              = local.secrets_revision
     },
     var.enable_edge ? { AYUMI_CLIENT_ADDRESS_HEADER = local.client_address_header } : { AYUMI_TRUSTED_PROXY_HOPS = "1" },
@@ -166,6 +170,7 @@ locals {
       "Secret Manager (${join(", ", [for key in sort(keys(local.secrets)) : local.secrets[key]])}): every active secret version is billed per month while it exists.",
       "Firestore database ${local.names.database}: stored documents, index entries and the point-in-time-recovery history are billed by size while they exist.",
       "Cloud Logging bucket ${local.names.log_bucket}: stored logs beyond the free allotment are billed by size until the retention period ends.",
+      "Cloud Storage bucket ${local.names.uploads}: stored uploaded images are billed by size while they exist.",
     ],
     var.create_registry ? ["Artifact Registry repository ${local.names.registry}: stored image layers are billed by size."] : [],
     var.enable_edge ? [
@@ -180,6 +185,7 @@ locals {
     ],
     var.enable_edge ? [] : [
       "No edge: the Cloud Run service is public under its default run.app host name. Google decides the TLS policy of that host name (SEC-41), no web application firewall is possible and client addresses come from X-Forwarded-For (AYUMI_TRUSTED_PROXY_HOPS=1).",
+      "No edge: every display of an uploaded image is a request to the Cloud Run service.",
     ],
     var.enable_edge && !local.waf_enabled ? [
       "Cloud Armor is off: the only per-client limit is the in-memory limiter of each instance; set enable_waf = true for a rate limit at the edge.",
@@ -195,7 +201,7 @@ locals {
       "SEC-26: admin_allowed_addresses is empty, so the admin API, sign-in included, accepts requests from every address; list the networks the console is used from to restrict it.",
     ],
     var.deletion_protection ? [] : [
-      "deletion_protection is false: the database, the service and the secrets can be deleted by one apply.",
+      "deletion_protection is false: the database, the service, the secrets and the uploaded images can be deleted by one apply.",
     ],
     var.env_kind == "production" && !var.enable_edge ? [
       "A production environment without an edge has no cache, no custom domain and no Cloud Armor option.",

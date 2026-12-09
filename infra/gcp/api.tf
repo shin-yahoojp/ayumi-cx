@@ -137,6 +137,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_project_service.required,
     google_secret_manager_secret_iam_member.api_reads_secret,
     google_project_iam_member.database,
+    google_storage_bucket_iam_member.api_uploads,
     google_firestore_database.main,
   ]
 }

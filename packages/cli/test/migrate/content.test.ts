@@ -122,6 +122,7 @@ describe('message templates and delivery definitions', () => {
       ]),
     )
     expect(report.externalImageOrigins).toEqual(['images.example.org'])
+    expect(outFile(io, 'report.md')).toContain('upload the images in the admin console (Images)')
     expect(report.sanitizerRemovals.length).toBeGreaterThan(0)
     expect(report.campaigns.map((campaign) => campaign.name).sort()).toEqual([
       'Scroll offer',

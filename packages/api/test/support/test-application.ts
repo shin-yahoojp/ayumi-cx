@@ -1,12 +1,14 @@
 import type { ApiKeyScope, Platform, Role, SessionState, WebClientManifest } from '@ayumi-cx/core'
 import { buildApplication } from '../../src/compose.js'
 import { createMemoryStore } from '../../src/drivers/memory.js'
+import { createMemoryObjectStore } from '../../src/drivers/object-memory.js'
 import type { Config } from '../../src/kernel/config/config.js'
 import type { Application } from '../../src/kernel/http/application.js'
 import type { ApiBindings } from '../../src/kernel/http/context.js'
 import type { ApiModule } from '../../src/kernel/http/routes.js'
 import type { DocumentStore } from '../../src/kernel/ports/document-store.js'
 import { createLogger } from '../../src/kernel/ports/logger.js'
+import type { ObjectStore } from '../../src/kernel/ports/object-store.js'
 import type { LogLevel, LogValue } from '../../src/kernel/ports/logger.js'
 import { createId, createSecretToken, createUlid } from '../../src/kernel/ports/random.js'
 import type { SecretValues } from '../../src/kernel/ports/secrets.js'
@@ -37,6 +39,7 @@ export interface TestApplicationOverrides {
   modules?: readonly ApiModule[] | ((deps: ModuleDeps) => readonly ApiModule[])
   authenticators?: Authenticators | ((deps: ModuleDeps) => Authenticators)
   store?: DocumentStore
+  objectStore?: ObjectStore | null
   clock?: FakeClock
   webManifest?: WebClientManifest | null
   startMs?: number
@@ -99,6 +102,7 @@ export interface TestApplication {
   readonly clock: FakeClock
   readonly random: SeededRandom
   readonly store: InstrumentedStore
+  readonly objectStore: ObjectStore | null
   readonly logs: LogRecord[]
   readonly authenticators: FakeAuthenticators
   request(path: string, init?: RequestInit, bindings?: ApiBindings): Promise<Response>
@@ -130,6 +134,7 @@ export async function createTestApplication(
     sink: { write: (line) => logs.push(JSON.parse(line) as LogRecord) },
   })
   const store = createInstrumentedStore(overrides.store ?? createMemoryStore({ clock }))
+  const objectStore = overrides.objectStore === undefined ? createMemoryObjectStore() : overrides.objectStore
   const deps = createModuleDeps({
     config,
     secrets,
@@ -137,6 +142,7 @@ export async function createTestApplication(
     random,
     logger,
     store,
+    objectStore,
     webManifest: overrides.webManifest ?? null,
   })
   const fakes = createFakeAuthenticators()
@@ -189,6 +195,7 @@ export async function createTestApplication(
     clock,
     random,
     store,
+    objectStore,
     logs,
     authenticators: fakes,
     request,

@@ -231,6 +231,7 @@ const SCREENS = [
   '/dashboard',
   '/campaigns',
   '/campaigns/new',
+  '/images',
   '/segments',
   '/segments/new',
   '/events',

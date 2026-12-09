@@ -1,6 +1,8 @@
 import { join } from 'node:path'
 import {
+  DEFAULT_IMAGE_TOTAL_MB,
   MAX_ADDRESS_RANGES,
+  MAX_IMAGE_TOTAL_MB,
   addressRangeSchema,
   approvalSettingSchema,
   clientKeySchema,
@@ -20,7 +22,7 @@ import { LOG_LEVELS } from '../ports/logger.js'
 import type { LogLevel } from '../ports/logger.js'
 import type { SecretName, SecretValues } from '../ports/secrets.js'
 
-export const API_VERSION = '0.1.1'
+export const API_VERSION = '0.1.2'
 export const DEFAULT_PORT = 8787
 export const DEFAULT_QUERY_ALLOWLIST: readonly string[] = [
   'utm_source',
@@ -47,6 +49,16 @@ export type StorageConfig =
     }
 
 export type StorageKind = StorageConfig['kind']
+
+export type ObjectStorageConfig =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'memory' }
+  | { readonly kind: 'directory'; readonly path: string }
+  | { readonly kind: 's3'; readonly bucket: string }
+  | { readonly kind: 'gcs'; readonly bucket: string }
+  | { readonly kind: 'azure-blob'; readonly endpoint: string; readonly container: string }
+
+export type ObjectStorageKind = ObjectStorageConfig['kind']
 export type SecretsProvider = 'env' | 'aws-ssm'
 
 export interface Config {
@@ -61,6 +73,8 @@ export interface Config {
   readonly host: string
   readonly port: number
   readonly storage: StorageConfig
+  readonly objectStorage: ObjectStorageConfig
+  readonly imageTotalBytes: number
   readonly clientKeys: Readonly<Partial<Record<Platform, string>>>
   readonly allowedOrigins: readonly string[]
   readonly identityVerification: 'required' | 'unverified'
@@ -141,6 +155,13 @@ export const SETTING_VARIABLES = [
   'AYUMI_COSMOS_ENDPOINT',
   'AYUMI_COSMOS_DATABASE',
   'AYUMI_COSMOS_CONTAINER',
+  'AYUMI_OBJECT_STORAGE',
+  'AYUMI_OBJECT_DIR',
+  'AYUMI_S3_BUCKET',
+  'AYUMI_GCS_BUCKET',
+  'AYUMI_BLOB_ENDPOINT',
+  'AYUMI_BLOB_CONTAINER',
+  'AYUMI_IMAGE_TOTAL_MB',
   'AYUMI_ALLOWED_ORIGINS',
   'AYUMI_IDENTITY_VERIFICATION',
   'AYUMI_EDGE',
@@ -182,6 +203,9 @@ const HOST_PATTERN = /^[A-Za-z0-9.:-]{1,253}$/
 const HEADER_NAME_PATTERN = /^[A-Za-z0-9-]{1,64}$/
 const REGION_PATTERN = /^[A-Za-z0-9-]{1,64}$/
 const RESOURCE_NAME_PATTERN = /^[A-Za-z0-9_.()-]{1,255}$/
+const BUCKET_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/
+const CONTAINER_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/
+const MEBIBYTE = 1_048_576
 const PARAMETER_PREFIX_PATTERN = /^(?:\/[A-Za-z0-9_.-]{1,64}){1,8}$/
 const QUERY_NAME_PATTERN = /^[\x21-\x2b\x2d-\x7e]{1,64}$/
 const PATH_PATTERN_PATTERN = /^[\x21-\x2b\x2d-\x7e]{1,512}$/
@@ -280,6 +304,13 @@ const settingSchemas = {
   AYUMI_COSMOS_ENDPOINT: z.string().refine(isHttpsEndpoint),
   AYUMI_COSMOS_DATABASE: z.string().regex(RESOURCE_NAME_PATTERN),
   AYUMI_COSMOS_CONTAINER: z.string().regex(RESOURCE_NAME_PATTERN),
+  AYUMI_OBJECT_STORAGE: z.enum(['memory', 'directory', 's3', 'gcs', 'azure-blob']),
+  AYUMI_OBJECT_DIR: pathSchema,
+  AYUMI_S3_BUCKET: z.string().regex(BUCKET_NAME_PATTERN),
+  AYUMI_GCS_BUCKET: z.string().regex(BUCKET_NAME_PATTERN),
+  AYUMI_BLOB_ENDPOINT: z.string().refine(isHttpsEndpoint),
+  AYUMI_BLOB_CONTAINER: z.string().regex(CONTAINER_NAME_PATTERN),
+  AYUMI_IMAGE_TOTAL_MB: integerSchema(0, MAX_IMAGE_TOTAL_MB),
   AYUMI_ALLOWED_ORIGINS: listSchema(originSchema, 100),
   AYUMI_IDENTITY_VERIFICATION: identityVerificationSchema,
   AYUMI_EDGE: z.enum(['required', 'none']),
@@ -415,6 +446,25 @@ function readStorage(reader: Reader): StorageConfig | undefined {
   return { kind, endpoint, database, container }
 }
 
+function readObjectStorage(reader: Reader): ObjectStorageConfig | undefined {
+  const kind = reader.optional('AYUMI_OBJECT_STORAGE')
+  if (kind === undefined)
+    return reader.text('AYUMI_OBJECT_STORAGE') === undefined ? { kind: 'none' } : undefined
+  if (kind === 'memory') return { kind }
+  if (kind === 'directory') {
+    const path = reader.required('AYUMI_OBJECT_DIR')
+    return path === undefined ? undefined : { kind, path }
+  }
+  if (kind === 's3' || kind === 'gcs') {
+    const bucket = reader.required(kind === 's3' ? 'AYUMI_S3_BUCKET' : 'AYUMI_GCS_BUCKET')
+    return bucket === undefined ? undefined : { kind, bucket }
+  }
+  const endpoint = reader.required('AYUMI_BLOB_ENDPOINT')
+  const container = reader.required('AYUMI_BLOB_CONTAINER')
+  if (endpoint === undefined || container === undefined) return undefined
+  return { kind, endpoint, container }
+}
+
 function readSecrets(reader: Reader, provider: SecretsProvider): SecretValues {
   const values: Partial<Record<SecretName, string>> = {}
   for (const name of Object.keys(SECRET_VARIABLES) as SecretName[]) {
@@ -447,6 +497,7 @@ export function parseConfig(variables: EnvironmentVariables): ConfigResult {
   const cloud = reader.required('AYUMI_CLOUD')
   const publicUrl = reader.required('AYUMI_PUBLIC_URL')
   const storage = readStorage(reader)
+  const objectStorage = readObjectStorage(reader)
   const edge = reader.required('AYUMI_EDGE')
   const secretsProvider = reader.optional('AYUMI_SECRETS_PROVIDER') ?? 'env'
   const secretsPrefix = reader.optional('AYUMI_SECRETS_PREFIX') ?? null
@@ -487,6 +538,7 @@ export function parseConfig(variables: EnvironmentVariables): ConfigResult {
     linkSchemes: reader.optional('AYUMI_LINK_SCHEMES') ?? [],
     allowHttpLinks: reader.optional('AYUMI_ALLOW_HTTP_LINKS') ?? false,
     logLevel: reader.optional('AYUMI_LOG_LEVEL') ?? 'info',
+    imageTotalBytes: (reader.optional('AYUMI_IMAGE_TOTAL_MB') ?? DEFAULT_IMAGE_TOTAL_MB) * MEBIBYTE,
   }
   const secrets = readSecrets(reader, secretsProvider)
 
@@ -497,6 +549,7 @@ export function parseConfig(variables: EnvironmentVariables): ConfigResult {
     cloud === undefined ||
     publicUrl === undefined ||
     storage === undefined ||
+    objectStorage === undefined ||
     edge === undefined
   ) {
     return { ok: false, violations: Object.freeze([...reader.violations]) }
@@ -514,6 +567,7 @@ export function parseConfig(variables: EnvironmentVariables): ConfigResult {
     localRelaxations: cloud === 'local' && loopback,
     host: optional.host ?? (cloud === 'local' ? '127.0.0.1' : '0.0.0.0'),
     storage,
+    objectStorage,
     edge,
     secretsProvider,
     secretsPrefix,

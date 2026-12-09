@@ -4,6 +4,7 @@ import {
   campaignStatusSchema,
   canonicalJson,
   definitionSchema,
+  imageIdsIn,
   ruleGroupSchema,
   sanitizerInfoSchema,
   segmentIdSchema,
@@ -43,6 +44,7 @@ export type SegmentRulesSnapshot = Record<string, RuleGroup | null>
 
 export interface StoredContent {
   contentRef: string
+  images?: string[]
   layout: Content['layout']
   label?: string
 }
@@ -130,6 +132,7 @@ export interface CampaignsRepository {
   ): Promise<LoadedCampaign>
   liveEntries(): Promise<LiveEntry[]>
   loadLive(id: string): Promise<LiveRecord | null>
+  namedImages(item: ListedCampaign): Promise<Set<string>>
 }
 
 export interface CampaignsDependencies {
@@ -177,7 +180,7 @@ async function toStoredDefinition(
     const { html, css, ...rest } = variant.content
     const contentRef = await contentRefOf({ html, css })
     contents.set(contentRef, { html, css })
-    variants.push({ ...variant, content: { ...rest, contentRef } })
+    variants.push({ ...variant, content: { ...rest, contentRef, images: imageIdsIn(html, css) } })
   }
   return { definition: { ...definition, variants }, contents }
 }
@@ -198,7 +201,7 @@ function hydrateDefinition(
     if (content === undefined || typeof contentRef !== 'string') throw new StoredDataError('campaign')
     const body = bodyOf(contentRef)
     if (body === undefined) throw new StoredDataError('campaign content')
-    const { contentRef: _contentRef, ...rest } = content
+    const { contentRef: _contentRef, images: _images, ...rest } = content
     return { ...(variant as Record<string, unknown>), content: { ...rest, html: body.html, css: body.css } }
   })
   return { ...(stored as Record<string, unknown>), variants }
@@ -209,6 +212,19 @@ function refsOfDefinition(stored: unknown, into: Set<string>): void {
     const contentRef = (variant as { content?: { contentRef?: unknown } } | null)?.content?.contentRef
     if (typeof contentRef === 'string') into.add(contentRef)
   }
+}
+
+function storedContentsOf(record: CampaignRecord): unknown[] {
+  const definitions = [record.campaign.definition, record.snapshot?.definition].filter((d) => d !== undefined)
+  return definitions.flatMap((definition) =>
+    variantsOf(definition).map((variant) => (variant as { content?: unknown } | null)?.content),
+  )
+}
+
+function listedImages(content: unknown): string[] | null {
+  const images = (content as { images?: unknown } | null)?.images
+  if (!Array.isArray(images) || !images.every((id) => typeof id === 'string')) return null
+  return images
 }
 
 function refsOf(record: CampaignRecord): Set<string> {
@@ -631,5 +647,34 @@ export function createCampaignsRepository(deps: CampaignsDependencies): Campaign
     }
   }
 
-  return { get, list, listAll, countActive, countByStatus, create, commit, liveEntries, loadLive }
+  async function namedImages(item: ListedCampaign): Promise<Set<string>> {
+    const named = new Set<string>()
+    const unlisted = new Set<string>()
+    for (const content of storedContentsOf(item.record)) {
+      const images = listedImages(content)
+      const contentRef = (content as { contentRef?: unknown } | null)?.contentRef
+      if (images !== null) for (const id of images) named.add(id)
+      else if (typeof contentRef === 'string') unlisted.add(contentRef)
+    }
+    if (unlisted.size === 0) return named
+    const contents = await loadContents(item.record.campaign.id)
+    for (const contentRef of unlisted) {
+      const body = contents.get(contentRef)?.body
+      if (body !== undefined) for (const id of imageIdsIn(body.html, body.css)) named.add(id)
+    }
+    return named
+  }
+
+  return {
+    get,
+    list,
+    listAll,
+    countActive,
+    countByStatus,
+    create,
+    commit,
+    liveEntries,
+    loadLive,
+    namedImages,
+  }
 }

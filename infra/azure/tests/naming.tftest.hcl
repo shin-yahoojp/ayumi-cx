@@ -80,6 +80,11 @@ run "globally_unique_names_carry_the_hashed_suffix" {
   }
 
   assert {
+    condition     = azurerm_storage_account.uploads.name == "acmeprodeu${local.suffix}" && can(regex("^[a-z0-9]{3,24}$", azurerm_storage_account.uploads.name))
+    error_message = "image storage account name: project and env without hyphens, then the suffix, lowercase letters and digits only, at most 24 characters"
+  }
+
+  assert {
     condition     = azurerm_cosmosdb_account.main.name == "acme-prod-eu-cosmos-${local.suffix}" && length(azurerm_cosmosdb_account.main.name) <= 44
     error_message = "database account name"
   }

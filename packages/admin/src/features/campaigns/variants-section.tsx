@@ -8,7 +8,7 @@ import {
   type Position,
   type VariantInput,
 } from '@ayumi-cx/core'
-import { useMemo, useState } from 'react'
+import { Suspense, useMemo, useRef, useState } from 'react'
 import { interpolate, useFormatters, useMessages } from '../../i18n/index.js'
 import {
   Button,
@@ -22,7 +22,8 @@ import {
   TextInput,
   cx,
 } from '../../ui/index.js'
-import { CodeEditor } from './code-editor.js'
+import { ImagePicker } from '../images/index.js'
+import { CodeEditor, type CodeEditorHandle } from './code-editor.js'
 import type { DraftUpdater, VariantSectionProps } from './editor-context.js'
 import type { CampaignText, IssueMap } from './issues.js'
 import { FactList } from './controls.js'
@@ -312,6 +313,20 @@ function TemplateRow({
   )
 }
 
+function ImageRow({ m, onOpen }: { m: CampaignText; onOpen: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-[10px] border border-line px-3 py-2">
+      <span className="text-muted">
+        <Icon name="image" size={16} />
+      </span>
+      <p className="min-w-0 flex-1 text-[13px] text-muted">{m.imageRowHint}</p>
+      <Button size="sm" onClick={onOpen}>
+        {m.imageInsert}
+      </Button>
+    </div>
+  )
+}
+
 type CodePane = 'html' | 'css' | 'layout'
 
 function VariantFacts({ variant, m }: { variant: VariantInput; m: CampaignText }) {
@@ -350,6 +365,8 @@ function VariantEditor({
   const variant = variants[index]
   const [pane, setPane] = useState<CodePane>('html')
   const [galleryOpen, setGalleryOpen] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const htmlEditor = useRef<CodeEditorHandle>(null)
   const settled = useDebouncedValue(variant?.content, PREVIEW_DEBOUNCE_MS)
   const removed = useMemo(() => (settled ? removalsOf(settled, policy) : []), [settled, policy])
   if (!variant) return null
@@ -440,6 +457,23 @@ function VariantEditor({
               }}
             />
           ) : null}
+          <ImageRow
+            m={m}
+            onOpen={() => {
+              setPane('html')
+              setPickerOpen(true)
+            }}
+          />
+          {pickerOpen ? (
+            <Suspense fallback={null}>
+              <ImagePicker
+                onInsert={(snippet) => htmlEditor.current?.insertAtCursor(snippet) ?? false}
+                onClose={() => {
+                  setPickerOpen(false)
+                }}
+              />
+            </Suspense>
+          ) : null}
         </>
       )}
       <div className="overflow-hidden rounded-[10px] border border-line-strong bg-surface">
@@ -458,6 +492,7 @@ function VariantEditor({
         <div hidden={pane !== 'html'}>
           <CodeEditor
             bare
+            handle={htmlEditor}
             label={interpolate(m.htmlEditor, { name: displayName })}
             language="html"
             hint={m.htmlHint}

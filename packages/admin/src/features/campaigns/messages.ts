@@ -356,6 +356,10 @@ export const campaignMessages = defineMessages({
     galleryTitle: 'Templates',
     galleryDescription: 'Pick a starting point. Each sample is drawn from the template’s real HTML and CSS.',
     galleryRowHint: 'Start from a ready-made message, then edit it.',
+    imageRowHint: 'Put an uploaded image where the cursor is in the HTML.',
+    imageInsert: 'Insert image',
+    imagesNotStored:
+      'The content uses an image that is not saved in this environment. Upload the image again on the Images page and insert it again, or remove it from the content.',
     galleryOpenEmpty: 'Choose a template',
     galleryOpenFilled: 'Choose another template',
     galleryList: 'Templates',
@@ -1033,6 +1037,10 @@ export const campaignMessages = defineMessages({
     galleryTitle: 'テンプレート',
     galleryDescription: '出発点を選びます。見本は、テンプレートの実際の HTML と CSS で描いています。',
     galleryRowHint: 'できあがったメッセージから始めて、あとで直せます。',
+    imageRowHint: 'アップロードした画像を、HTML のカーソルの位置に入れます。',
+    imageInsert: '画像を入れる',
+    imagesNotStored:
+      '内容に、この環境に保存されていない画像が使われています。「画像」の画面でアップロードし直して入れ直すか、内容から外してください。',
     galleryOpenEmpty: 'テンプレートを選ぶ',
     galleryOpenFilled: '選び直す',
     galleryList: 'テンプレート',

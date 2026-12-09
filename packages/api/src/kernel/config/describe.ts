@@ -10,6 +10,7 @@ export function describeConfig(config: Config): LogFields {
     cloud: config.cloud,
     region: config.region,
     storage: config.storage.kind,
+    objectStorage: config.objectStorage.kind,
     edge: config.edge,
     identityVerification: config.identityVerification,
     mfa: config.mfa,

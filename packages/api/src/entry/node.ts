@@ -7,6 +7,8 @@ import { getRequestListener } from '@hono/node-server'
 import { compose } from '../compose.js'
 import type { ComposeOptions, Composition } from '../compose.js'
 import { describeError } from '../kernel/ports/logger.js'
+import { createImageResponder } from '../static/images.js'
+import type { ImageResponder } from '../static/images.js'
 import { loadStaticSite } from '../static/index.js'
 import type { StaticSite } from '../static/index.js'
 import { describeStartupFailure } from './startup.js'
@@ -28,12 +30,18 @@ export interface RunningServer {
 
 export type FetchHandler = (request: Request, socketAddress: string | null) => Promise<Response> | Response
 
-export function createFetchHandler(composition: Composition, site: StaticSite | null): FetchHandler {
+export function createFetchHandler(
+  composition: Composition,
+  site: StaticSite | null,
+  images: ImageResponder | null = null,
+): FetchHandler {
   return (request, socketAddress) => {
     const bindings = socketAddress === null ? {} : { socketAddress }
     const path = new URL(request.url).pathname
-    if (path === '/v1' || path.startsWith('/v1/') || site === null)
-      return composition.app.fetch(request, bindings)
+    if (path === '/v1' || path.startsWith('/v1/')) return composition.app.fetch(request, bindings)
+    const image = images?.respond(request) ?? null
+    if (image !== null) return image
+    if (site === null) return composition.app.fetch(request, bindings)
     return site.respond(request) ?? composition.app.fetch(request, bindings)
   }
 }
@@ -74,7 +82,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             config,
             edgeSecrets: composition.deps.secrets.edgeSecrets,
           })
-    const handler = createFetchHandler(composition, site)
+    const images = createImageResponder({
+      images: composition.deps.images,
+      config,
+      edgeSecrets: composition.deps.secrets.edgeSecrets,
+    })
+    const handler = createFetchHandler(composition, site, images)
     const listener = getRequestListener(
       (request, bindings) => handler(request, bindings.incoming.socket.remoteAddress ?? null),
       { autoCleanupIncoming: true },

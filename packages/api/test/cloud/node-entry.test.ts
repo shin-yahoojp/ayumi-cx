@@ -94,6 +94,46 @@ describe('node entry point', () => {
     expect(describeStartupFailure(error)).toContain('- AYUMI_STATIC_DIR: the static directory cannot be read')
   })
 
+  it('serves uploaded images from the object directory next to the API and the static files', async () => {
+    const objects = join(directory, 'objects')
+    const running = await startServer({
+      variables: createTestEnvironment({
+        PORT: '0',
+        AYUMI_STATIC_DIR: directory,
+        AYUMI_OBJECT_STORAGE: 'directory',
+        AYUMI_OBJECT_DIR: objects,
+      }),
+      logSink,
+    })
+    try {
+      const id = 'd'.repeat(64)
+      const store = running.composition.deps.objectStore
+      await store?.put(`images/${id}.png`, Uint8Array.from([7, 8]), {
+        contentType: 'image/png',
+        cacheControl: 'public, max-age=31536000, s-maxage=86400, immutable',
+        contentDisposition: `attachment; filename="${id}.png"`,
+      })
+      const image = await fetch(`${running.origin}/images/${id}.png`)
+      expect([image.status, image.headers.get('content-type')]).toEqual([200, 'image/png'])
+      expect(new Uint8Array(await image.arrayBuffer())).toEqual(Uint8Array.from([7, 8]))
+      const missing = await fetch(`${running.origin}/images/${'e'.repeat(64)}.png`)
+      expect([missing.status, missing.headers.get('cache-control')]).toEqual([404, 'no-store'])
+      expect((await fetch(`${running.origin}/ayumi.js`)).status).toBe(200)
+      expect((await fetch(`${running.origin}/v1/not-a-route`)).status).toBe(404)
+    } finally {
+      await running.close()
+    }
+  })
+
+  it('refuses to start with a malformed object storage setting', async () => {
+    const error = await startServer({
+      variables: createTestEnvironment({ PORT: '0', AYUMI_OBJECT_STORAGE: 'directory' }),
+      logSink,
+    }).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(ConfigError)
+    expect(describeStartupFailure(error)).toContain('- AYUMI_OBJECT_DIR:')
+  })
+
   it('describes an unexpected failure by its class only', () => {
     expect(describeStartupFailure(new TypeError('secret detail'))).not.toContain('secret detail')
   })

@@ -19,7 +19,14 @@ export class StoredDataError extends Error {
 }
 
 export type StorageLimit =
-  'campaigns' | 'campaign_record' | 'segments' | 'operators' | 'api_keys' | 'event_names' | 'audit_sequence'
+  | 'campaigns'
+  | 'campaign_record'
+  | 'segments'
+  | 'operators'
+  | 'api_keys'
+  | 'event_names'
+  | 'audit_sequence'
+  | 'images'
 
 export class StorageLimitError extends Error {
   override readonly name = 'StorageLimitError'

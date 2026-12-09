@@ -237,6 +237,10 @@ export const keys = Object.freeze({
   }),
   ownerGuard: (): DocumentKey => ({ pk: 'OPERATOR_GUARD', sk: 'OWNERS' }),
 
+  image: (id: string): DocumentKey => ({ pk: 'IMAGE', sk: sha256Hex(id, 'image id') }),
+  images: (): KeyRange => ({ pk: 'IMAGE' }),
+  imageGuard: (): DocumentKey => ({ pk: 'IMAGE_GUARD', sk: 'USAGE' }),
+
   session: (tokenHash: string): DocumentKey => ({
     pk: `SESSION#${sha256Hex(tokenHash, 'session token hash')}`,
     sk: 'S',

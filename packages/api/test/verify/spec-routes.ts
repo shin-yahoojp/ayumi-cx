@@ -133,7 +133,12 @@ export const SPEC_ROUTES: readonly SpecRoute[] = [
   admin('GET', '/installation', ['settings:read']),
   admin('POST', '/export', ['campaign:read', 'segment:read']),
   admin('POST', '/import', ['campaign:write', 'segment:write']),
+  admin('GET', '/images', ['campaign:read']),
+  admin('POST', '/images', ['campaign:write']),
+  admin('DELETE', '/images/:id', ['campaign:write']),
 ]
+
+const SAMPLE_IMAGE_ID = 'a'.repeat(64)
 
 const SAMPLE_ULID = '01JAYUM1TESTR0UTEPARAM0000'
 
@@ -146,6 +151,7 @@ const PARAMETER_PREFIX: readonly (readonly [string, string])[] = [
 ]
 
 export function concretePath(path: string): string {
+  if (path.includes('/images/:id')) return path.replace(':id', SAMPLE_IMAGE_ID)
   const prefix = PARAMETER_PREFIX.find(([fragment]) => path.includes(fragment))?.[1] ?? 'cmp'
   return path.replace(':id', `${prefix}_${SAMPLE_ULID}`).replace(':name', 'sample_event')
 }

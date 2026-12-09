@@ -26,6 +26,7 @@ const EXCLUDED_LINK_SCHEMES: ReadonlySet<string> = new Set([
 ])
 
 const ORIGIN_PATTERN = /^https:\/\/[a-z0-9.-]{1,253}(:[0-9]{1,5})?$/
+const LOOPBACK_ORIGIN_PATTERN = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?$/
 
 export interface ResolvedPolicy {
   readonly assetOrigins: ReadonlySet<string>
@@ -42,7 +43,9 @@ function normalizeOrigin(entry: unknown): string | null {
   } catch {
     return null
   }
-  if (url.protocol !== 'https:' || url.origin !== entry) return null
+  if (url.origin !== entry) return null
+  if (url.protocol === 'http:') return LOOPBACK_ORIGIN_PATTERN.test(entry) ? entry : null
+  if (url.protocol !== 'https:') return null
   return ORIGIN_PATTERN.test(entry) ? entry : null
 }
 

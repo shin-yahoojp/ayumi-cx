@@ -7,21 +7,23 @@ locals {
   suffix       = substr(sha256("${var.subscription_id}/${var.project}/${var.env}"), 0, 8)
 
   names = {
-    resource_group   = "${local.prefix}-rg"
-    data_group       = "${local.prefix}-data-rg"
-    identity         = "${local.prefix}-id"
-    log_workspace    = "${local.prefix}-logs"
-    app_environment  = "${local.prefix}-cae"
-    app              = "${local.prefix}-api"
-    key_vault        = "${substr(local.name_compact, 0, 15)}${local.suffix}"
-    cosmos_account   = "${local.prefix}-cosmos-${local.suffix}"
-    cosmos_database  = local.prefix
-    cosmos_container = "${local.prefix}-data"
-    registry         = "${local.name_compact}${local.suffix}"
-    image_repository = "${local.prefix}-api"
-    front_door       = "${local.prefix}-fd"
-    edge_endpoint    = "${local.prefix}-edge-${local.suffix}"
-    waf_policy       = "${local.name_compact}waf"
+    resource_group    = "${local.prefix}-rg"
+    data_group        = "${local.prefix}-data-rg"
+    identity          = "${local.prefix}-id"
+    log_workspace     = "${local.prefix}-logs"
+    app_environment   = "${local.prefix}-cae"
+    app               = "${local.prefix}-api"
+    key_vault         = "${substr(local.name_compact, 0, 15)}${local.suffix}"
+    cosmos_account    = "${local.prefix}-cosmos-${local.suffix}"
+    cosmos_database   = local.prefix
+    cosmos_container  = "${local.prefix}-data"
+    registry          = "${local.name_compact}${local.suffix}"
+    image_repository  = "${local.prefix}-api"
+    front_door        = "${local.prefix}-fd"
+    edge_endpoint     = "${local.prefix}-edge-${local.suffix}"
+    waf_policy        = "${local.name_compact}waf"
+    uploads_account   = "${substr(local.name_compact, 0, 15)}${local.suffix}"
+    uploads_container = "uploads"
   }
 
   tags = merge(var.labels, {
@@ -139,6 +141,10 @@ locals {
       AYUMI_COUNTER_SHARDS         = tostring(var.counter_shards)
       AYUMI_LIVE_FEED              = var.live_feed
       AYUMI_ALLOW_HTTP_LINKS       = "false"
+      AYUMI_OBJECT_STORAGE         = "azure-blob"
+      AYUMI_BLOB_ENDPOINT          = azurerm_storage_account.uploads.primary_blob_endpoint
+      AYUMI_BLOB_CONTAINER         = azurerm_storage_container.uploads.name
+      AYUMI_IMAGE_TOTAL_MB         = tostring(var.uploaded_image_total_mb)
     },
     local.edge_enabled ? { AYUMI_CLIENT_ADDRESS_HEADER = local.address_header } : {},
     local.has_bootstrap_admin ? { AYUMI_BOOTSTRAP_ADMIN_EMAIL = var.admin_email } : {},

@@ -31,7 +31,7 @@ const BODY_CLASSES = [
 ] as const
 
 describe('SEC-38: request size classes', () => {
-  it('SEC-38: gives every route that reads a body the limit of its class, and the large class only to campaign writes and import', async () => {
+  it('SEC-38: gives every route that reads a body the limit of its class, and the large class only to campaign writes, import and image upload', async () => {
     const test = await createTestApplication()
     const classes = new Map<string, string[]>()
     for (const route of resolveRoutes(createModules(test.deps))) {
@@ -48,6 +48,7 @@ describe('SEC-38: request size classes', () => {
     ])
     expect(classes.get(`admin:${String(MAX_CAMPAIGN_BODY_BYTES)}`)?.sort()).toEqual([
       'POST /v1/admin/campaigns',
+      'POST /v1/admin/images',
       'POST /v1/admin/import',
       'PUT /v1/admin/campaigns/:id',
     ])

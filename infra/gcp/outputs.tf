@@ -64,6 +64,11 @@ output "warnings" {
   value       = local.warnings
 }
 
+output "uploaded_image_store" {
+  description = "Name of the private Cloud Storage bucket that holds the uploaded images."
+  value       = google_storage_bucket.uploads.name
+}
+
 output "image_repository" {
   description = "Artifact Registry path to tag and push the API image to (<image_repository>:<tag>); null when create_registry is false."
   value       = local.image_repository

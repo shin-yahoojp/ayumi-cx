@@ -310,6 +310,7 @@ function AccountMenu({
 const ICONS: Readonly<Record<string, IconName>> = {
   dashboard: 'dashboard',
   campaigns: 'campaign',
+  images: 'image',
   segments: 'segment',
   events: 'event',
   profiles: 'profile',

@@ -154,6 +154,7 @@ run "environment_handed_to_the_api_without_an_edge" {
         "AYUMI_TIMEZONE", "AYUMI_EVENT_RETENTION_DAYS", "AYUMI_PROFILE_RETENTION_DAYS", "AYUMI_COUNTER_SHARDS",
         "AYUMI_LIVE_FEED", "AYUMI_PII_KEYS", "AYUMI_PII_PLAIN_KEYS", "AYUMI_URL_QUERY_ALLOWLIST",
         "AYUMI_URL_PATH_REDACT", "AYUMI_ASSET_ORIGINS", "AYUMI_LINK_SCHEMES", "AYUMI_LOG_LEVEL",
+        "AYUMI_OBJECT_STORAGE", "AYUMI_GCS_BUCKET", "AYUMI_IMAGE_TOTAL_MB",
       ] : contains([for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name], name)
     ])
     error_message = "every variable of the specification that this stack owns must be set"
@@ -172,6 +173,7 @@ run "environment_handed_to_the_api_without_an_edge" {
         "AYUMI_EVENT_RETENTION_DAYS", "AYUMI_PROFILE_RETENTION_DAYS", "AYUMI_COUNTER_SHARDS", "AYUMI_LIVE_FEED",
         "AYUMI_PII_KEYS", "AYUMI_PII_PLAIN_KEYS", "AYUMI_URL_QUERY_ALLOWLIST", "AYUMI_URL_PATH_REDACT",
         "AYUMI_ASSET_ORIGINS", "AYUMI_LINK_SCHEMES", "AYUMI_LOG_LEVEL", "SECRETS_REVISION",
+        "AYUMI_OBJECT_STORAGE", "AYUMI_GCS_BUCKET", "AYUMI_IMAGE_TOTAL_MB",
       ], e.name)
     ])
     error_message = "no variable outside the list of the specification may be set: an unknown AYUMI_ variable stops the API"
@@ -266,8 +268,8 @@ run "deletion_protection_can_be_switched_off" {
   }
 
   assert {
-    condition     = google_firestore_database.main.delete_protection_state == "DELETE_PROTECTION_DISABLED" && google_firestore_database.main.deletion_policy == "DELETE" && google_cloud_run_v2_service.api.deletion_protection == false && google_secret_manager_secret.this["master"].deletion_protection == false
-    error_message = "one switch for database, service and secrets"
+    condition     = google_firestore_database.main.delete_protection_state == "DELETE_PROTECTION_DISABLED" && google_firestore_database.main.deletion_policy == "DELETE" && google_cloud_run_v2_service.api.deletion_protection == false && google_secret_manager_secret.this["master"].deletion_protection == false && google_storage_bucket.uploads.force_destroy == true
+    error_message = "one switch for database, service, secrets and uploaded images"
   }
 }
 
@@ -433,8 +435,8 @@ run "labels_reach_every_resource_that_has_them" {
   }
 
   assert {
-    condition     = google_secret_manager_secret.this["master"].labels["team"] == "platform" && google_artifact_registry_repository.images[0].labels["env-kind"] == "production"
-    error_message = "secret and registry labels"
+    condition     = google_secret_manager_secret.this["master"].labels["team"] == "platform" && google_artifact_registry_repository.images[0].labels["env-kind"] == "production" && google_storage_bucket.uploads.labels["team"] == "platform"
+    error_message = "secret, registry and image bucket labels"
   }
 
   assert {
@@ -495,5 +497,46 @@ run "no_bootstrap_owner_when_admin_email_is_empty" {
   assert {
     condition     = length([for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name if startswith(e.name, "AYUMI_BOOTSTRAP_ADMIN_")]) == 0
     error_message = "no bootstrap variable reaches the API without a bootstrap owner"
+  }
+}
+
+run "uploaded_images_are_in_a_private_bucket_that_only_the_service_account_uses" {
+  command = plan
+
+  assert {
+    condition = (
+      google_storage_bucket.uploads.name == "ayumi-prod-uploads-${substr(sha256("example-project-1/ayumi/prod"), 0, 8)}" &&
+      google_storage_bucket.uploads.location == var.region &&
+      google_storage_bucket.uploads.uniform_bucket_level_access == true &&
+      google_storage_bucket.uploads.public_access_prevention == "enforced" &&
+      google_storage_bucket.uploads.versioning[0].enabled == false &&
+      google_storage_bucket.uploads.soft_delete_policy[0].retention_duration_seconds == 0 &&
+      google_storage_bucket.uploads.force_destroy == false
+    )
+    error_message = "the image bucket is regional, private, not versioned, keeps no deleted object and is protected by default"
+  }
+
+  assert {
+    condition = (
+      google_storage_bucket_iam_member.api_uploads.role == "roles/storage.objectUser" &&
+      google_storage_bucket_iam_member.api_uploads.bucket == google_storage_bucket.uploads.name &&
+      startswith(google_storage_bucket_iam_member.api_uploads.member, "serviceAccount:")
+    )
+    error_message = "the service account holds the object role on the one bucket and nowhere else (SEC-43)"
+  }
+
+  assert {
+    condition     = length(regexall("roles/storage", file("iam.tf"))) == 1 && contains(keys(google_project_service.required), "storage.googleapis.com")
+    error_message = "no project-wide storage role, and the storage API is enabled"
+  }
+
+  assert {
+    condition = (
+      { for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name => e.value }["AYUMI_OBJECT_STORAGE"] == "gcs" &&
+      { for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name => e.value }["AYUMI_GCS_BUCKET"] == google_storage_bucket.uploads.name &&
+      { for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name => e.value }["AYUMI_IMAGE_TOTAL_MB"] == "100" &&
+      output.uploaded_image_store == google_storage_bucket.uploads.name
+    )
+    error_message = "the API knows its image bucket and the total, and the output names the bucket"
   }
 }

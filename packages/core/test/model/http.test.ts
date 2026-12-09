@@ -46,6 +46,7 @@ const DOCUMENTED: Record<number, string[]> = {
     'self_approval',
     'review_outdated',
     'segment_in_use',
+    'image_in_use',
     'already_exists',
     'last_owner',
     'limit_exceeded',

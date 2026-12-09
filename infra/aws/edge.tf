@@ -174,6 +174,42 @@ resource "aws_cloudfront_response_headers_policy" "client" {
   }
 }
 
+resource "aws_cloudfront_response_headers_policy" "uploads" {
+  name    = local.names.headers_uploads
+  comment = "Headers of uploaded images that are not stored with the object (8.8)."
+
+  security_headers_config {
+    content_type_options {
+      override = true
+    }
+
+    referrer_policy {
+      referrer_policy = "no-referrer"
+      override        = true
+    }
+
+    content_security_policy {
+      content_security_policy = local.uploaded_image_policy
+      override                = true
+    }
+
+    strict_transport_security {
+      access_control_max_age_sec = 63072000
+      include_subdomains         = true
+      preload                    = false
+      override                   = true
+    }
+  }
+
+  custom_headers_config {
+    items {
+      header   = "Cross-Origin-Resource-Policy"
+      value    = "cross-origin"
+      override = true
+    }
+  }
+}
+
 resource "aws_cloudfront_function" "routing" {
   name    = local.names.redirects
   runtime = "cloudfront-js-2.0"
@@ -193,6 +229,12 @@ resource "aws_cloudfront_distribution" "edge" {
   origin {
     origin_id                = "static"
     domain_name              = aws_s3_bucket.static.bucket_regional_domain_name
+    origin_access_control_id = aws_cloudfront_origin_access_control.static.id
+  }
+
+  origin {
+    origin_id                = "uploads"
+    domain_name              = aws_s3_bucket.uploads.bucket_regional_domain_name
     origin_access_control_id = aws_cloudfront_origin_access_control.static.id
   }
 
@@ -255,6 +297,17 @@ resource "aws_cloudfront_distribution" "edge" {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.routing.arn
     }
+  }
+
+  ordered_cache_behavior {
+    path_pattern               = "/images/*"
+    target_origin_id           = "uploads"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = false
+    cache_policy_id            = aws_cloudfront_cache_policy.static.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.uploads.id
   }
 
   ordered_cache_behavior {

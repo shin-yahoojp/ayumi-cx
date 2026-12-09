@@ -52,7 +52,7 @@ describe('the route list of the application against SPEC 12', () => {
     const actual = registered(test).map(routeKey).sort()
     const expected = SPEC_ROUTES.map(routeKey).sort()
     expect(actual).toEqual(expected)
-    expect(new Set(expected).size).toBe(65)
+    expect(new Set(expected).size).toBe(68)
   })
 
   it('answers 404 for a path under /v1 that the tables do not list, whatever the method', async () => {

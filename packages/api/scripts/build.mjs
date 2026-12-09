@@ -6,8 +6,8 @@ import { build } from 'esbuild'
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const distRoot = join(packageRoot, 'dist')
 
-const RUNTIME_RESOLVED = ['@google-cloud/firestore']
-const OTHER_CLOUD_SDKS = ['@google-cloud/*', '@azure/*', 'google-gax', '@grpc/*']
+const RUNTIME_RESOLVED = ['@google-cloud/firestore', 'google-auth-library']
+const OTHER_CLOUD_SDKS = ['@google-cloud/*', '@azure/*', 'google-gax', '@grpc/*', 'google-auth-library']
 
 const REQUIRE_SHIM = [
   "import { createRequire as __ayumiCreateRequire } from 'node:module';",
@@ -49,7 +49,7 @@ async function bundle({ name, entry, external }) {
 function assertSeparation(results) {
   const lambda = results.find((entry) => entry.name === 'lambda')
   const leaked = lambda.inputs.filter((input) =>
-    /node_modules\/(?:\.pnpm\/)?(?:@google-cloud|@azure)/.test(input),
+    /node_modules\/(?:\.pnpm\/)?(?:@google-cloud|@azure|google-auth-library)/.test(input),
   )
   if (leaked.length > 0) throw new Error(`the Lambda bundle contains another cloud's SDK: ${leaked[0]}`)
 }

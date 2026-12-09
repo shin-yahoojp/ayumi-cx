@@ -49,6 +49,32 @@ override_resource {
 }
 
 override_resource {
+  target          = aws_cloudfront_cache_policy.static
+  override_during = plan
+  values = {
+    id = "cache-static"
+  }
+}
+
+override_resource {
+  target          = aws_cloudfront_response_headers_policy.uploads
+  override_during = plan
+  values = {
+    id = "headers-uploads"
+  }
+}
+
+override_resource {
+  target          = aws_s3_bucket.uploads
+  override_during = plan
+  values = {
+    id                          = "ayumi-prod-uploads-c22c1e67"
+    arn                         = "arn:aws:s3:::ayumi-prod-uploads-c22c1e67"
+    bucket_regional_domain_name = "ayumi-prod-uploads-c22c1e67.s3.ap-northeast-1.amazonaws.com"
+  }
+}
+
+override_resource {
   target          = aws_dynamodb_table.data
   override_during = plan
   values = {
@@ -270,7 +296,7 @@ run "deletion_protection_follows_the_variable" {
   }
 
   assert {
-    condition     = aws_dynamodb_table.data.deletion_protection_enabled == true && aws_s3_bucket.static.force_destroy == false
+    condition     = aws_dynamodb_table.data.deletion_protection_enabled == true && aws_s3_bucket.static.force_destroy == false && aws_s3_bucket.uploads.force_destroy == false
     error_message = "A production environment is protected against deletion by default (SEC-46)."
   }
 
@@ -293,7 +319,7 @@ run "deletion_protection_can_be_switched_off_explicitly" {
   }
 
   assert {
-    condition     = aws_dynamodb_table.data.deletion_protection_enabled == false && aws_s3_bucket.static.force_destroy == true
+    condition     = aws_dynamodb_table.data.deletion_protection_enabled == false && aws_s3_bucket.static.force_destroy == true && aws_s3_bucket.uploads.force_destroy == true
     error_message = "Switching deletion protection off is explicit and reaches both resources."
   }
 
@@ -484,6 +510,15 @@ run "api_environment_variables" {
       aws_lambda_function.api.environment[0].variables["AYUMI_DYNAMODB_TABLE"] == "ayumi-prod-data"
     )
     error_message = "Identity, location and storage variables are set."
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.api.environment[0].variables["AYUMI_OBJECT_STORAGE"] == "s3" &&
+      aws_lambda_function.api.environment[0].variables["AYUMI_S3_BUCKET"] == "ayumi-prod-uploads-c22c1e67" &&
+      aws_lambda_function.api.environment[0].variables["AYUMI_IMAGE_TOTAL_MB"] == "100"
+    )
+    error_message = "The object store of the uploaded images and their total are set."
   }
 
   assert {
@@ -951,5 +986,95 @@ run "api_gateway_only_routes_v1" {
   assert {
     condition     = aws_apigatewayv2_stage.default.name == "$default" && aws_apigatewayv2_stage.default.auto_deploy == true
     error_message = "One default stage."
+  }
+}
+
+run "uploaded_images_are_private_and_served_by_the_edge_alone" {
+  command = plan
+
+  variables {
+    admin_password_hash    = "scrypt.17.8.1.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    recovery_password_hash = "scrypt.17.8.1.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  }
+
+  assert {
+    condition = (
+      aws_s3_bucket.uploads.bucket == "ayumi-prod-uploads-c22c1e67" &&
+      aws_s3_bucket_public_access_block.uploads.block_public_acls == true &&
+      aws_s3_bucket_public_access_block.uploads.block_public_policy == true &&
+      aws_s3_bucket_public_access_block.uploads.ignore_public_acls == true &&
+      aws_s3_bucket_public_access_block.uploads.restrict_public_buckets == true &&
+      one(aws_s3_bucket_ownership_controls.uploads.rule).object_ownership == "BucketOwnerEnforced" &&
+      one(aws_s3_bucket_server_side_encryption_configuration.uploads.rule).apply_server_side_encryption_by_default[0].sse_algorithm == "AES256"
+    )
+    error_message = "The image bucket is private, owner-enforced and encrypted."
+  }
+
+  assert {
+    condition     = aws_s3_bucket.uploads.force_destroy == false && !can(regex("aws_s3_bucket_versioning", file("uploads.tf")))
+    error_message = "The image bucket is not versioned, so a deleted image is gone."
+  }
+
+  assert {
+    condition = (
+      length(data.aws_iam_policy_document.uploads.statement) == 3 &&
+      data.aws_iam_policy_document.uploads.statement[0].effect == "Deny" &&
+      one(data.aws_iam_policy_document.uploads.statement[0].condition).variable == "aws:SecureTransport" &&
+      data.aws_iam_policy_document.uploads.statement[1].effect == "Deny" &&
+      one(data.aws_iam_policy_document.uploads.statement[1].condition).variable == "s3:TlsVersion" &&
+      data.aws_iam_policy_document.uploads.statement[2].actions == toset(["s3:GetObject"]) &&
+      data.aws_iam_policy_document.uploads.statement[2].resources == toset(["arn:aws:s3:::ayumi-prod-uploads-c22c1e67/images/*"]) &&
+      one(data.aws_iam_policy_document.uploads.statement[2].principals).identifiers == toset(["cloudfront.amazonaws.com"]) &&
+      one(data.aws_iam_policy_document.uploads.statement[2].condition).variable == "aws:SourceArn"
+    )
+    error_message = "The bucket policy refuses plain and old TLS and lets only the distribution read images."
+  }
+
+  assert {
+    condition = (
+      data.aws_iam_policy_document.api.statement[4].sid == "WriteOwnUploads" &&
+      data.aws_iam_policy_document.api.statement[4].actions == toset(["s3:PutObject", "s3:DeleteObject"]) &&
+      data.aws_iam_policy_document.api.statement[4].resources == toset(["arn:aws:s3:::ayumi-prod-uploads-c22c1e67/images/*"]) &&
+      length([for statement in data.aws_iam_policy_document.api.statement : statement if anytrue([for resource in statement.resources : strcontains(resource, "uploads")])]) == 1
+    )
+    error_message = "The function writes and deletes images and neither reads nor lists the bucket (SEC-43)."
+  }
+
+  assert {
+    condition = (
+      length([for behavior in aws_cloudfront_distribution.edge.ordered_cache_behavior : behavior if behavior.path_pattern == "/images/*" &&
+        behavior.target_origin_id == "uploads" &&
+        behavior.allowed_methods == toset(["GET", "HEAD"]) &&
+        behavior.viewer_protocol_policy == "redirect-to-https" &&
+        behavior.compress == false &&
+        behavior.cache_policy_id == "cache-static" &&
+        behavior.origin_request_policy_id == null &&
+        behavior.response_headers_policy_id == "headers-uploads" &&
+      length(behavior.function_association) == 0]) == 1 &&
+      length([for origin in aws_cloudfront_distribution.edge.origin : origin if origin.origin_id == "uploads" && origin.domain_name == "ayumi-prod-uploads-c22c1e67.s3.ap-northeast-1.amazonaws.com"]) == 1
+    )
+    error_message = "/images/* reads the image bucket through the signed origin access, with the static cache policy and no origin request policy."
+  }
+
+  assert {
+    condition = (
+      one(one(aws_cloudfront_cache_policy.static.parameters_in_cache_key_and_forwarded_to_origin).query_strings_config).query_string_behavior == "none" &&
+      one(one(aws_cloudfront_cache_policy.static.parameters_in_cache_key_and_forwarded_to_origin).headers_config).header_behavior == "none" &&
+      one(one(aws_cloudfront_cache_policy.static.parameters_in_cache_key_and_forwarded_to_origin).cookies_config).cookie_behavior == "none"
+    )
+    error_message = "No query string, header or cookie of a request reaches the bucket, so a request cannot change the type or the disposition of an image (SEC-39)."
+  }
+
+  assert {
+    condition = (
+      one(aws_cloudfront_response_headers_policy.uploads.security_headers_config).content_type_options[0].override == true &&
+      one(aws_cloudfront_response_headers_policy.uploads.security_headers_config).referrer_policy[0].referrer_policy == "no-referrer" &&
+      one(aws_cloudfront_response_headers_policy.uploads.security_headers_config).content_security_policy[0].content_security_policy == "default-src 'none'; frame-ancestors 'none'; sandbox" &&
+      one(aws_cloudfront_response_headers_policy.uploads.security_headers_config).content_security_policy[0].override == true &&
+      one(aws_cloudfront_response_headers_policy.uploads.security_headers_config).strict_transport_security[0].access_control_max_age_sec == 63072000 &&
+      length([for item in one(aws_cloudfront_response_headers_policy.uploads.custom_headers_config).items : item if item.header == "Cross-Origin-Resource-Policy" && item.value == "cross-origin" && item.override == true]) == 1 &&
+      length(aws_cloudfront_response_headers_policy.uploads.cors_config) == 0
+    )
+    error_message = "Images carry exactly the headers of 8.8 that are not stored with the object, each overriding the origin, and no CORS header."
   }
 }

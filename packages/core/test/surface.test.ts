@@ -69,6 +69,10 @@ const FUNCTIONS = [
   'renderAppContent',
   'renderPreviewDocument',
   'renderSystemMessage',
+  'inspectImage',
+  'imageFileName',
+  'imagePath',
+  'imageIdsIn',
   'validateBridgeMessage',
   'contentPolicyHash',
   'installationSnippet',
@@ -190,9 +194,21 @@ const SPEC_TYPES = [
   'AuditEntry',
   'AuditVerification',
   'LiveCampaign',
+  'ImageType',
+  'Image',
+  'ImageUpload',
+  'ImageList',
 ] as const
 
-const TYPES_WITHOUT_SCHEMA = ['PreparedEvent', 'CounterDelta', 'GateStep', 'StoredDocument', 'DocumentStore']
+const TYPES_WITHOUT_SCHEMA = [
+  'PreparedEvent',
+  'CounterDelta',
+  'GateStep',
+  'StoredDocument',
+  'DocumentStore',
+  'ObjectMetadata',
+  'ObjectStore',
+]
 
 const RUNTIME_DEPENDENCIES = ['zod', 'parse5']
 
@@ -206,6 +222,7 @@ const DIRECTORIES = [
   'credentials',
   'install',
   'content',
+  'images',
   'rules',
   'campaigns',
   'stats',
@@ -458,6 +475,10 @@ describe('Appendix A: one schema per type of the specification', () => {
     >().toEqualTypeOf<core.ProfileLookupResponse>()
     expectTypeOf<z.output<typeof core.profileExportPageSchema>>().toEqualTypeOf<core.ProfileExportPage>()
     expectTypeOf<z.output<typeof core.cloudSchema>>().toEqualTypeOf<core.Cloud>()
+    expectTypeOf<z.output<typeof core.imageTypeSchema>>().toEqualTypeOf<core.ImageType>()
+    expectTypeOf<z.output<typeof core.imageSchema>>().toEqualTypeOf<core.Image>()
+    expectTypeOf<z.output<typeof core.imageUploadSchema>>().toEqualTypeOf<core.ImageUpload>()
+    expectTypeOf<z.output<typeof core.imageListSchema>>().toEqualTypeOf<core.ImageList>()
     expectTypeOf<z.output<typeof core.settingsResponseSchema>>().toEqualTypeOf<core.SettingsResponse>()
     expectTypeOf<z.output<typeof core.installationStatusSchema>>().toEqualTypeOf<core.InstallationStatus>()
     expectTypeOf<z.output<typeof core.importBundleSchema>>().toEqualTypeOf<core.ImportBundle>()

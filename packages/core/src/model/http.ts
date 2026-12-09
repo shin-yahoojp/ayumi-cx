@@ -34,6 +34,7 @@ const ERROR_STATUS_ENTRIES = [
   ['self_approval', 409],
   ['review_outdated', 409],
   ['segment_in_use', 409],
+  ['image_in_use', 409],
   ['already_exists', 409],
   ['last_owner', 409],
   ['limit_exceeded', 409],

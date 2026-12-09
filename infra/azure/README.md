@@ -8,9 +8,10 @@ A self-contained Terraform root module for one Ayumi environment on Azure. It sh
 |---|---|
 | Container | Resource group; Container Apps environment and one app (scale to zero, `max_instances` replicas at most, an HTTP scale rule of `max_request_concurrency` concurrent requests per replica, default 40); the API image also serves the static files from `/app/static` |
 | Registry | Container registry (Basic, no admin user, no anonymous pull); the API identity may pull (AcrPull). Optional: `create_registry = false` |
-| Database | A resource group of its own (`${project}-${env}-data-rg`) that holds only the Cosmos DB account; the account in serverless mode with strong consistency, TLS 1.2 minimum, key authentication disabled, continuous backup (7 days); one database; one container with partition key `/pk`, per-item time-to-live, and an index only on `pk` and `sk` (the `data` field and the write token `w` are not indexed) |
+| Database | A resource group of its own (`${project}-${env}-data-rg`) that holds only the Cosmos DB account and the storage account of the uploaded images; the account in serverless mode with strong consistency, TLS 1.2 minimum, key authentication disabled, continuous backup (7 days); one database; one container with partition key `/pk`, per-item time-to-live, and an index only on `pk` and `sk` (the `data` field and the write token `w` are not indexed) |
 | Secrets | Key Vault with role-based access (and purge protection while `deletion_protection` is true). Secrets: `master-secret`, `token-secret`, `identity-secret`, `edge-secret` (edge on), `bootstrap-password` (first owner set), `recovery-password` (recovery owner set). Generated values and both password hashes are written with write-only arguments and never enter the state; the edge secret is the exception (SEC-44). The app references each secret by its URL without a version, so it always uses the latest version |
-| Identity | One user-assigned managed identity. Roles: `Key Vault Secrets User` on each of its own secrets, `AcrPull` on the registry, and a custom Cosmos DB data role (item create, read, replace, upsert, delete, query, change feed read, metadata read) scoped to the one container; the SDKs need change feed read next to query to run a query. No wildcard, no management-plane role. Open point: Microsoft's list of data actions has no action for a partial document update (patch), which the API uses for counter increments, and does not say which listed action authorises it; this is not verified on a real account. If counter increments are refused with 403 while other writes work, the patch is not covered by these actions |
+| Identity | One user-assigned managed identity. Roles: `Key Vault Secrets User` on each of its own secrets, `AcrPull` on the registry, and a custom Cosmos DB data role (item create, read, replace, upsert, delete, query, change feed read, metadata read) scoped to the one container; the SDKs need change feed read next to query to run a query; a custom blob role (read, write, delete) on the image container. No wildcard, no management-plane role. Open point: Microsoft's list of data actions has no action for a partial document update (patch), which the API uses for counter increments, and does not say which listed action authorises it; this is not verified on a real account. If counter increments are refused with 403 while other writes work, the patch is not covered by these actions |
+| Uploaded images | Storage account in the data resource group with one private container `uploads` and a custom role on it (see "Uploaded images") |
 | Logs | Log Analytics workspace (retention `log_retention_days`, shared-key access off) receiving the console and system logs of the Container Apps environment |
 | Edge (`enable_edge`) | Front Door Standard profile, endpoint, origin group (no health probe, so the app can scale to zero), origin, route `/v1/*` (never cached) and route `/*` (caching follows the origin's cache headers), a rule set (edge secret header, client-address header overwrite, security headers, redirects of `/` and `/admin` to `/admin/`), optional custom domain with a managed certificate (TLS 1.2 minimum) and optional WAF policy with a per-client rate limit |
 | Protection | Delete locks on the data resource group and on the key vault; every resource tagged (see "Recovery and deletion") |
@@ -53,17 +54,18 @@ Types and defaults are those of `variables.tf`; every variable has a validation 
 | `max_request_concurrency` | number | 40 | 1–40; concurrent requests per replica at which the scale rule starts another replica, not a hard limit |
 | `log_retention_days` | number | 30 | 30–730 |
 | `deletion_protection` | bool | `true` | Delete locks and purge protection |
+| `uploaded_image_total_mb` | number | 100 | Total size of the uploaded images in MiB, 0–1000; 0 turns upload off |
 | `client_keys` | map(string) | required | `ck_<platform>_<32 hex>` for `web`, `ios`, `android` |
 | `labels` | map(string) | empty | Extra tags |
 | `secret_versions` | map(number) | 1 each | `token`, `identity`, `edge`, `admin_password`, `recovery_password` |
 
 ## Outputs
 
-`public_url`, `admin_url`, `snippet_url`, `snippet_integrity`, `client_keys`, `database_name`, `identity_secret_ref` (the Key Vault secret URL, without version), `dns_records`, `always_billed`, `warnings`, and `image_repository` (push the API image to `<image_repository>:<tag>`; empty when `create_registry` is false).
+`public_url`, `admin_url`, `snippet_url`, `snippet_integrity`, `client_keys`, `database_name`, `identity_secret_ref` (the Key Vault secret URL, without version), `dns_records`, `always_billed`, `warnings`, `uploaded_image_store` (`<storage account>/uploads`), and `image_repository` (push the API image to `<image_repository>:<tag>`; empty when `create_registry` is false).
 
 ## Names
 
-`${project}-${env}-<purpose>`; the second resource group is `${project}-${env}-data-rg`. Globally unique names carry the first 8 hexadecimal characters of SHA-256(`<subscription id>/<project>/<env>`): the key vault is the first 15 characters of `${project}${env}` without hyphens plus the suffix, the registry is `${project}${env}` without hyphens plus the suffix, the database account and the edge endpoint end in `-<suffix>`. All naming is in `locals.tf`.
+`${project}-${env}-<purpose>`; the second resource group is `${project}-${env}-data-rg`. Globally unique names carry the first 8 hexadecimal characters of SHA-256(`<subscription id>/<project>/<env>`): the key vault and the storage account of the uploaded images are the first 15 characters of `${project}${env}` without hyphens plus the suffix, the registry is `${project}${env}` without hyphens plus the suffix, the database account and the edge endpoint end in `-<suffix>`. All naming is in `locals.tf`.
 
 ## Deploy
 
@@ -111,6 +113,18 @@ With `deletion_protection = true` (the default) the delete lock sits on the data
 
 The provider setting `recover_soft_deleted_secrets = false` makes an apply fail, instead of recovering the secret and writing a new generated value into it, when a secret of the same name is soft-deleted in the vault. A changed master secret would make the stored data unusable (the environment marker refuses to start). If that error appears for `master-secret` while the data still exists, recover the secret with `az keyvault secret recover`, then `terraform import` it; never purge it. A backup restored without the original master secret cannot be read.
 
+## Uploaded images
+
+Images that operators upload (SPEC §8.8) live in the container `uploads` of a storage account in the data resource group (output `uploaded_image_store`, `<account>/uploads`):
+
+- **Store.** StorageV2, Standard, locally redundant, HTTPS only, TLS 1.2 minimum, no public containers, shared keys disabled and Entra ID authorization by default. The API reads the blobs and serves them itself; the container is private.
+- **Identity.** A custom role, assignable only to the container and assigned there to the API identity, with exactly three data actions: read, write and delete blobs. No listing, no container or account operation. `AYUMI_OBJECT_STORAGE=azure-blob`, `AYUMI_BLOB_ENDPOINT`, `AYUMI_BLOB_CONTAINER` and `AYUMI_IMAGE_TOTAL_MB` reach the app, which starts only after the role assignment (`time_sleep.api_roles_ready`).
+- **Edge.** Images go through the cached route `/*`. That route keeps the query string in its cache key, so the API answers a request for an image with a query string with `404` without reading the blob. Without an edge, every display of an image is a request to the app (the `warnings` output says so).
+- **Total.** `uploaded_image_total_mb` (default 100, 0 to 1000; 0 turns upload off).
+- **Deletion.** The account sits in the data resource group and depends on its lock, like the Cosmos DB account. With `deletion_protection = true` Azure refuses to delete the account, even an empty one, and the destroy stops; with `false` the account is deleted with its images.
+- **Removing the edge copy at once.** After a deletion Front Door can serve its copy for up to one day. To remove it sooner, use your own administrator credentials (the API identity cannot): `az afd endpoint purge --resource-group <project>-<env>-rg --profile-name <project>-<env>-fd --endpoint-name <project>-<env>-edge-<suffix> --content-paths "/images/<id>.<ext>"`.
+- **Open point.** Creating the container through the management plane while shared keys are disabled has not been tried on a real account.
+
 ## Spend ceilings (SEC-37)
 
 * Replicas: `max_instances` (default 10).
@@ -121,7 +135,7 @@ The provider setting `recover_soft_deleted_secrets = false` makes an apply fail,
 
 ## Charged while idle (`always_billed`)
 
-Stored Cosmos DB data and its continuous backup, the Log Analytics workspace data, Key Vault operations, the container registry, and, with the edge, the Front Door Standard profile and the WAF policy. The app itself scales to zero. Front Door has no health probe on purpose: a probe would keep a replica running. Amounts for the repository's reference traffic are in the root README.
+Stored Cosmos DB data and its continuous backup, the uploaded images in the storage account, the Log Analytics workspace data, Key Vault operations, the container registry, and, with the edge, the Front Door Standard profile and the WAF policy. The app itself scales to zero. Front Door has no health probe on purpose: a probe would keep a replica running. Amounts for the repository's reference traffic are in the root README.
 
 ## Warnings and limits
 

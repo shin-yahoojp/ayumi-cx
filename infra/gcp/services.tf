@@ -7,6 +7,7 @@ locals {
       "artifactregistry.googleapis.com",
       "iam.googleapis.com",
       "logging.googleapis.com",
+      "storage.googleapis.com",
     ],
     var.enable_edge ? ["compute.googleapis.com"] : [],
   ))
