@@ -100,6 +100,7 @@ describe('parseConfig', () => {
       webManifestPath: null,
       logLevel: 'info',
       oidc: null,
+      email: null,
       passwordSignIn: true,
       push: null,
     } satisfies Config)
@@ -195,8 +196,8 @@ describe('parseConfig', () => {
     })
   })
 
-  it('knows 74 variables besides PORT', () => {
-    expect(KNOWN_VARIABLES.size).toBe(74)
+  it('knows 79 variables besides PORT', () => {
+    expect(KNOWN_VARIABLES.size).toBe(79)
     expect([...KNOWN_VARIABLES].every((name) => name.startsWith('AYUMI_'))).toBe(true)
   })
 
@@ -1217,5 +1218,31 @@ describe('push settings', () => {
     expect(problems({ ...base, AYUMI_PUSH_FCM_ORIGIN: 'https://push.example.com' })).toEqual([
       ['AYUMI_PUSH_FCM_ORIGIN', 'insecure'],
     ])
+  })
+})
+
+describe('subscriber email configuration', () => {
+  const base = { AYUMI_EMAIL_FROM: 'news@example.org', AYUMI_EMAIL_MONTHLY_LIMIT: '100' }
+  it('requires an explicit cap, a single sender and a fixed transport for the cloud', () => {
+    expect(violationsOf({ AYUMI_EMAIL_FROM: 'one@example.org' })).toContainEqual(
+      expect.objectContaining({ variable: 'AYUMI_EMAIL_MONTHLY_LIMIT' }),
+    )
+    expect(violationsOf({ ...base, AYUMI_EMAIL_FROM: 'a@example.org,b@example.org' })).toContainEqual(
+      expect.objectContaining({ variable: 'AYUMI_EMAIL_FROM' }),
+    )
+    expect(violationsOf({ ...base, AYUMI_EMAIL_SMTP_HOST: 'relay.example.org' })).toContainEqual(
+      expect.objectContaining({ variable: 'AYUMI_EMAIL_SMTP_HOST' }),
+    )
+    expect(
+      violationsOf({
+        ...base,
+        ...CLOUD_ENVIRONMENT,
+        AYUMI_EMAIL_SMTP_HOST: 'relay.example.org',
+        AYUMI_EMAIL_SMTP_PORT: '25',
+      }),
+    ).toContainEqual(expect.objectContaining({ variable: 'AYUMI_EMAIL_SMTP_PORT' }))
+    expect(
+      violationsOf({ ...base, AYUMI_CLOUD: 'azure', AYUMI_EMAIL_AZURE_ENDPOINT: 'https://mail.example.org' }),
+    ).toContainEqual(expect.objectContaining({ variable: 'AYUMI_EMAIL_AZURE_ENDPOINT' }))
   })
 })

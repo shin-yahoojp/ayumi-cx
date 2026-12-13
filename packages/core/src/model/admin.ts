@@ -1,3 +1,4 @@
+import { exportEmailSchema } from './email.js'
 import { z } from 'zod'
 import { base64UrlDecode } from '../conventions/bytes.js'
 import { permissionSchema, roleSchema } from '../access/catalogue.js'
@@ -145,6 +146,7 @@ export const credentialTokenSchema = z.string().regex(CREDENTIAL_TOKEN_PATTERN)
 const recoveryCodesSchema = z.array(z.string().min(16).max(40)).length(RECOVERY_CODE_COUNT)
 
 export const metaResponseSchema = z.strictObject({
+  email: z.literal('on').optional(),
   environment: environmentNameSchema,
   kind: envKindSchema,
   version: releaseVersionSchema,
@@ -680,6 +682,7 @@ export const profileExportRequestSchema = z.strictObject({
 export type ProfileExportRequest = z.infer<typeof profileExportRequestSchema>
 
 export const profileExportPageSchema = z.strictObject({
+  emailSubscription: exportEmailSchema.optional(),
   profile: profileSchema.optional(),
   devices: lookupDevicesSchema.optional(),
   pushDevices: z

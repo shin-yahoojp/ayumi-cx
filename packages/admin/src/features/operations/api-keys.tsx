@@ -50,6 +50,7 @@ const STATE_TONES: Record<KeyState, MarkTone> = { active: 'ok', revoked: 'off', 
 const SCOPE_LABELS = {
   'events:write': 'scope_events_write',
   'segment:match': 'scope_segment_match',
+  'email:write': 'scope_email_write',
   'analytics:read': 'scope_analytics_read',
   'campaign:read': 'scope_campaign_read',
   'segment:read': 'scope_segment_read',
@@ -57,6 +58,7 @@ const SCOPE_LABELS = {
 
 const SCOPE_PERMISSIONS: Readonly<Partial<Record<ApiKeyScope, Permission>>> = {
   'segment:match': 'profile:read',
+  'email:write': 'operator:manage',
   'analytics:read': 'analytics:read',
   'campaign:read': 'campaign:read',
   'segment:read': 'segment:read',

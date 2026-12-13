@@ -67,8 +67,19 @@ function captureDownloads() {
 
 describe('profile tasks', () => {
   it('assembles an export from pages and merges devices', async () => {
+    const emailSubscription = {
+      address: 'reader@example.org',
+      status: 'unsubscribed' as const,
+      observedAt: '2026-12-03T00:00:00.000Z',
+    }
     const pages: ProfileExportPage[] = [
-      { profile: makeLookup().profile, devices: [DEVICE], events: [storedEvent(1)], nextCursor: 'p2' },
+      {
+        emailSubscription,
+        profile: makeLookup().profile,
+        devices: [DEVICE],
+        events: [storedEvent(1)],
+        nextCursor: 'p2',
+      },
       { devices: [DEVICE, OTHER_DEVICE], events: [storedEvent(2), storedEvent(3)], nextCursor: 'p3' },
       { events: [], nextCursor: null },
     ]
@@ -83,6 +94,7 @@ describe('profile tasks', () => {
     )
     expect(cursors).toEqual([null, 'p2', 'p3'])
     expect(progress).toEqual([1, 3, 3])
+    expect(document.emailSubscription).toEqual(emailSubscription)
     expect(document.format).toBe('ayumi-profile-export')
     expect(document.exportedAt).toBe('2026-12-04T00:00:00.000Z')
     expect(document.profile?.id).toBe(`v:${VISITOR_ID}`)

@@ -13,6 +13,7 @@ const OPERATOR_ROUTES = SPEC_ROUTES.filter((route) => route.credential === 'oper
 const GUARDED_ROUTES = OPERATOR_ROUTES.filter((route) => route.permissions.length > 0)
 const ALL_SCOPES: readonly ApiKeyScope[] = [
   'events:write',
+  'email:write',
   'segment:match',
   'analytics:read',
   'campaign:read',
@@ -47,12 +48,12 @@ function send(
 }
 
 describe('the route list of the application against SPEC 12', () => {
-  it('registers exactly the endpoints of 12.2 to 12.5: nothing missing, nothing extra', async () => {
+  it('registers exactly the endpoints of 12.2 to 12.6: nothing missing, nothing extra', async () => {
     const test = await createTestApplication()
     const actual = registered(test).map(routeKey).sort()
     const expected = SPEC_ROUTES.map(routeKey).sort()
     expect(actual).toEqual(expected)
-    expect(new Set(expected).size).toBe(94)
+    expect(new Set(expected).size).toBe(99)
   })
 
   it('answers 404 for a path under /v1 that the tables do not list, whatever the method', async () => {

@@ -125,6 +125,7 @@ locals {
   ) : null
 
   plain_env = merge(
+    local.email_env,
     {
       AYUMI_ENV                     = var.env
       AYUMI_ENV_KIND                = var.env_kind

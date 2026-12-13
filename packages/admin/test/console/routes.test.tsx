@@ -25,6 +25,7 @@ const EXPECTED: Readonly<Record<string, RouteExpectation>> = {
     endpoints: ['GET /analytics/campaigns/:id'],
     reachedBy: 'link',
   },
+  email: { sample: '/email', endpoints: ['GET /email'], reachedBy: 'navigation' },
   images: { sample: '/images', endpoints: ['GET /images'], reachedBy: 'navigation' },
   segments: { sample: '/segments', endpoints: ['GET /segments'], reachedBy: 'navigation' },
   'segments/new': {

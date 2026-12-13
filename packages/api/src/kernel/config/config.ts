@@ -8,6 +8,7 @@ import {
   clientKeySchema,
   cloudSchema,
   emailSchema,
+  mailboxSchema,
   envKindSchema,
   environmentNameSchema,
   ianaTimezoneSchema,
@@ -98,7 +99,17 @@ export const PUSH_DEFAULT_ORIGINS = Object.freeze({
   iam: 'https://iamcredentials.googleapis.com',
 })
 
+export interface EmailConfig {
+  readonly from: string
+  readonly monthlyLimit: number
+  readonly transport:
+    | { kind: 'aws'; region: string }
+    | { kind: 'azure'; endpoint: string }
+    | { kind: 'smtp'; host: string; port: number; local: boolean }
+}
+
 export interface Config {
+  readonly email: EmailConfig | null
   readonly env: string
   readonly envKind: EnvKind
   readonly cloud: Cloud
@@ -181,7 +192,16 @@ export const CLIENT_KEY_VARIABLES: Readonly<Record<Platform, string>> = Object.f
   android: 'AYUMI_CLIENT_KEY_ANDROID',
 })
 
+const EMAIL_SETTINGS = [
+  'AYUMI_EMAIL_FROM',
+  'AYUMI_EMAIL_MONTHLY_LIMIT',
+  'AYUMI_EMAIL_AZURE_ENDPOINT',
+  'AYUMI_EMAIL_SMTP_HOST',
+  'AYUMI_EMAIL_SMTP_PORT',
+] as const
+
 export const SETTING_VARIABLES = [
+  ...EMAIL_SETTINGS,
   'AYUMI_ENV',
   'AYUMI_ENV_KIND',
   'AYUMI_CLOUD',
@@ -370,6 +390,14 @@ const switchSchema = z.enum(['on', 'off']).transform((value) => value === 'on')
 const booleanSchema = z.enum(['true', 'false']).transform((value) => value === 'true')
 
 const settingSchemas = {
+  AYUMI_EMAIL_FROM: mailboxSchema,
+  AYUMI_EMAIL_MONTHLY_LIMIT: integerSchema(0, 999999),
+  AYUMI_EMAIL_AZURE_ENDPOINT: z
+    .string()
+    .max(255)
+    .regex(/^https:\/\/[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.communication\.azure\.com$/),
+  AYUMI_EMAIL_SMTP_HOST: z.string().regex(DOMAIN_PATTERN),
+  AYUMI_EMAIL_SMTP_PORT: integerSchema(1, 65535),
   AYUMI_ENV: environmentNameSchema,
   AYUMI_ENV_KIND: envKindSchema,
   AYUMI_CLOUD: cloudSchema,
@@ -563,6 +591,45 @@ function readObjectStorage(reader: Reader): ObjectStorageConfig | undefined {
   return { kind, endpoint, container }
 }
 
+function readEmail(reader: Reader, cloud: Cloud | undefined, url: string | undefined): EmailConfig | null {
+  if (!EMAIL_SETTINGS.some((key) => reader.text(key) !== undefined)) return null
+  const from = reader.required('AYUMI_EMAIL_FROM')
+  const monthlyLimit = reader.required('AYUMI_EMAIL_MONTHLY_LIMIT')
+  if (from === undefined || monthlyLimit === undefined) return null
+  const smtp = cloud === 'local' || cloud === 'gcp'
+  for (const key of [
+    'AYUMI_EMAIL_SMTP_HOST',
+    'AYUMI_EMAIL_SMTP_PORT',
+    'AYUMI_EMAIL_AZURE_ENDPOINT',
+  ] as const) {
+    if (reader.text(key) !== undefined && !(key === 'AYUMI_EMAIL_AZURE_ENDPOINT' ? cloud === 'azure' : smtp))
+      reader.report(key, 'conflict', 'is not supported in this cloud')
+  }
+  if (cloud === 'aws') {
+    const region = reader.required('AYUMI_REGION')
+    if (region && !/^[a-z]{2}(?:-[a-z]+)+-[1-9][0-9]*$/.test(region))
+      reader.report('AYUMI_REGION', 'malformed', 'must be an AWS region')
+    return region ? { from, monthlyLimit, transport: { kind: 'aws', region } } : null
+  }
+  if (cloud === 'azure') {
+    const endpoint = reader.required('AYUMI_EMAIL_AZURE_ENDPOINT')
+    return endpoint ? { from, monthlyLimit, transport: { kind: 'azure', endpoint } } : null
+  }
+  const host = reader.required('AYUMI_EMAIL_SMTP_HOST')
+  if (!host) return null
+  const local =
+    cloud === 'local' &&
+    (host === 'localhost' || host === '127.0.0.1') &&
+    url !== undefined &&
+    LOOPBACK_HOSTS.includes(new URL(url).hostname)
+  if (cloud === 'local' && !local)
+    reader.report('AYUMI_EMAIL_SMTP_HOST', 'insecure', 'must use loopback in a local environment')
+  const port = reader.optional('AYUMI_EMAIL_SMTP_PORT') ?? 465
+  if (!local && port !== 465 && port !== 587)
+    reader.report('AYUMI_EMAIL_SMTP_PORT', 'insecure', 'must be 465 or 587')
+  return { from, monthlyLimit, transport: { kind: 'smtp', host, port, local } }
+}
+
 function readOidc(reader: Reader): OidcConfig | null {
   const issuer = reader.optional('AYUMI_OIDC_ISSUER')
   const clientId = reader.optional('AYUMI_OIDC_CLIENT_ID')
@@ -735,6 +802,7 @@ export function parseConfig(variables: EnvironmentVariables): ConfigResult {
   const manifest = reader.optional('AYUMI_WEB_MANIFEST')
 
   const optional = {
+    email: readEmail(reader, cloud, publicUrl),
     region: reader.optional('AYUMI_REGION') ?? null,
     host: reader.optional('AYUMI_HOST'),
     port: reader.optional('PORT') ?? DEFAULT_PORT,

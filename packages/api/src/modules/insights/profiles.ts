@@ -1,3 +1,4 @@
+import { exportContact } from '../email-contacts.js'
 import {
   formatTimestamp,
   MAX_LOOKUP_DEVICES,
@@ -183,6 +184,10 @@ export function profileRoutes(deps: ModuleDeps): RouteDefinition[] {
       const profile = await readProfile(deps, profileId)
       if (profile === null) throw new ApiError('not_found')
       const devices = await devicePage(deps, profileId, undefined)
+      if (profileId.startsWith(USER_PREFIX)) {
+        const contact = await exportContact(deps, profileId.slice(USER_PREFIX.length))
+        if (contact) response.emailSubscription = contact
+      }
       response.profile = profile
       response.devices = devices.items
       devicesCursor = devices.cursor

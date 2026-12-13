@@ -17,9 +17,9 @@ describe('structure of the source', () => {
     ])
   })
 
-  it('keeps the four modules independent of each other', () => {
-    for (const name of ['auth', 'campaigns', 'ingestion', 'insights']) {
-      const others = ['auth', 'campaigns', 'ingestion', 'insights']
+  it('keeps the modules independent of each other', () => {
+    for (const name of ['auth', 'campaigns', 'email', 'ingestion', 'insights']) {
+      const others = ['auth', 'campaigns', 'email', 'ingestion', 'insights']
         .filter((other) => other !== name)
         .join('|')
       const pattern = new RegExp(`from '\\.\\./(?:${others})/`, 'u')

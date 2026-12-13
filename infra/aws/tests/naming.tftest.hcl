@@ -172,6 +172,11 @@ run "names_follow_the_convention" {
   }
 
   assert {
+    condition     = length(aws_lambda_function.email) == 0 && length(local.email_env) == 0
+    error_message = "Email delivery defaults to disabled."
+  }
+
+  assert {
     condition     = local.name_suffix == "c22c1e67"
     error_message = "The suffix is the first 8 hex characters of SHA-256 of account/project/env."
   }
@@ -343,4 +348,22 @@ run "unknown_current_version_in_the_manifest_fails" {
   }
 
   expect_failures = [output.snippet_url]
+}
+
+run "subscriber_email_worker" {
+  command = plan
+  variables {
+    lambda_email_package_dir = "tests/fixtures/lambda"
+    admin_password_hash      = "scrypt.17.8.1.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    recovery_password_hash   = "scrypt.17.8.1.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    email_delivery = {
+      from          = "hello@example.org"
+      monthly_limit = 17
+      identity      = "example.org"
+    }
+  }
+  assert {
+    condition     = length(aws_lambda_function.email) == 1 && local.email_env.AYUMI_EMAIL_FROM == "hello@example.org" && local.email_env.AYUMI_EMAIL_MONTHLY_LIMIT == "17"
+    error_message = "The enabled worker shares the verified sender and explicit limit with the API."
+  }
 }

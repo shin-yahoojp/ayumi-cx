@@ -694,3 +694,25 @@ variable "push_concurrency" {
     error_message = "push_concurrency must be a whole number from 1 to 50."
   }
 }
+
+variable "email_delivery" {
+  description = "Optional subscriber email worker. Supply a verified sender and an explicit UTC monthly recipient limit."
+  type = object({
+    from             = string
+    monthly_limit    = number
+    interval_minutes = optional(number, 5)
+    resource_id      = string
+    sender_role_id   = string
+  })
+  default = null
+  validation {
+    condition = var.email_delivery == null ? true : (
+      can(regex("^[^@[:space:]]+@[^@[:space:]]+[.][A-Za-z]+$", var.email_delivery.from)) &&
+      floor(var.email_delivery.monthly_limit) == var.email_delivery.monthly_limit &&
+      var.email_delivery.monthly_limit >= 0 && var.email_delivery.monthly_limit <= 999999 &&
+      contains([1, 5, 10, 15, 30], var.email_delivery.interval_minutes)
+      && can(regex("(?i)^/subscriptions/[^/]+/resourcegroups/[^/]+/providers/Microsoft.Communication/CommunicationServices/[a-z0-9-]+$", var.email_delivery.resource_id))
+    )
+    error_message = "Supply a mailbox, a whole monthly limit (0 to 999999), a supported interval and a valid delivery service."
+  }
+}

@@ -44,7 +44,7 @@ function admin(
 
 const REAUTH = { reauth: true } as const
 
-// SPEC 12.2 to 12.5, row by row and in the order of the tables.
+// SPEC 12.2 to 12.6, row by row and in the order of the tables.
 export const SPEC_ROUTES: readonly SpecRoute[] = [
   open('GET', '/v1/health', 'none'),
   open('POST', '/v1/events', 'client_key'),
@@ -69,6 +69,19 @@ export const SPEC_ROUTES: readonly SpecRoute[] = [
     scope: 'segment:match',
   },
 
+  open('POST', '/v1/email/unsubscribe', 'none'),
+  {
+    method: 'POST',
+    path: '/v1/server/email/contacts',
+    credential: 'api_key',
+    permissions: [],
+    states: [],
+    reauth: false,
+    scope: 'email:write',
+  },
+  admin('GET', '/email', ['campaign:read']),
+  admin('POST', '/email', ['campaign:write']),
+  admin('POST', '/email/:id/approve', ['campaign:publish'], REAUTH),
   open('GET', '/v1/admin/meta', 'none'),
   open('POST', '/v1/admin/auth/login', 'none'),
   open('POST', '/v1/admin/auth/sso/start', 'none'),

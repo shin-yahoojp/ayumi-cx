@@ -8,6 +8,7 @@ import type { AuthRuntime } from './services.js'
 export function metaRoutes(runtime: AuthRuntime): RouteDefinition[] {
   const { config } = runtime.deps
   const meta: MetaResponse = Object.freeze({
+    ...(config.email ? { email: 'on' as const } : {}),
     environment: config.env,
     kind: config.envKind,
     version: API_VERSION,

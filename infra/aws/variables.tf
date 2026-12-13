@@ -681,3 +681,30 @@ variable "lambda_push_package_dir" {
     error_message = "lambda_push_package_dir must not be empty."
   }
 }
+
+variable "email_delivery" {
+  description = "Optional subscriber email worker. Supply a verified sender and an explicit UTC monthly recipient limit."
+  type = object({
+    from             = string
+    monthly_limit    = number
+    interval_minutes = optional(number, 5)
+    identity         = string
+  })
+  default = null
+  validation {
+    condition = var.email_delivery == null ? true : (
+      can(regex("^[^@[:space:]]+@[^@[:space:]]+[.][A-Za-z]+$", var.email_delivery.from)) &&
+      floor(var.email_delivery.monthly_limit) == var.email_delivery.monthly_limit &&
+      var.email_delivery.monthly_limit >= 0 && var.email_delivery.monthly_limit <= 999999 &&
+      contains([1, 5, 10, 15, 30], var.email_delivery.interval_minutes)
+      && can(regex("^[A-Za-z0-9@._+-]+$", var.email_delivery.identity))
+    )
+    error_message = "Supply a mailbox, a whole monthly limit (0 to 999999), a supported interval and a valid delivery service."
+  }
+}
+
+variable "lambda_email_package_dir" {
+  type        = string
+  default     = "../../build/lambda-email"
+  description = "Directory containing the built subscriber email Lambda handler."
+}

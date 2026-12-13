@@ -258,3 +258,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     getText,
   }
 }
+
+export async function unsubscribeEmail(token: string): Promise<void> {
+  const response = await fetch('/v1/email/unsubscribe', {
+    method: 'POST',
+    credentials: 'omit',
+    redirect: 'error',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  })
+  if (response.status !== 204) throw new Error('Email unsubscribe request failed')
+}

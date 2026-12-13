@@ -66,6 +66,7 @@ describe('16.2 second factor and recent authentication', () => {
       .sort()
     expect(marked).toEqual(
       [
+        'POST /v1/admin/email/:id/approve',
         'POST /v1/admin/operators/invitations',
         'PATCH /v1/admin/operators/:id',
         'POST /v1/admin/operators/:id/reset-credentials',

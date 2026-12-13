@@ -98,7 +98,12 @@ export function ShellLayout({
   const full = status === 'full'
   const bare = !full && status !== 'loading' && status !== 'error'
   const items = full
-    ? navigation.filter((item) => can(item.permission) && (item.requiresPush !== true || meta?.push === 'on'))
+    ? navigation.filter(
+        (item) =>
+          can(item.permission) &&
+          (item.requiresPush !== true || meta?.push === 'on') &&
+          (item.id !== 'email' || meta?.email === 'on'),
+      )
     : []
   const notices = standingNotices(meta, session)
   const drawer = viewport === 'narrow'

@@ -23,6 +23,11 @@ run "names_follow_the_convention" {
   command = plan
 
   assert {
+    condition     = length(google_cloud_run_v2_job.email) == 0 && length(local.email_env) == 0
+    error_message = "Email delivery defaults to disabled."
+  }
+
+  assert {
     condition     = google_cloud_run_v2_service.api.name == "ayumi-prod-api"
     error_message = "service name"
   }
@@ -124,5 +129,22 @@ run "api_image_replaces_the_repository_of_the_stack" {
   assert {
     condition     = output.image_repository == null
     error_message = "no repository output without a registry"
+  }
+}
+
+run "subscriber_email_worker" {
+  command = plan
+  variables {
+
+    email_delivery = {
+      from          = "hello@example.org"
+      monthly_limit = 17
+      smtp_host     = "relay.example.org"
+      smtp_port     = 587
+    }
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_job.email) == 1 && local.email_env.AYUMI_EMAIL_FROM == "hello@example.org" && local.email_env.AYUMI_EMAIL_MONTHLY_LIMIT == "17"
+    error_message = "The enabled worker shares the verified sender and explicit limit with the API."
   }
 }

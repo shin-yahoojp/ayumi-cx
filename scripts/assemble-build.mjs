@@ -69,6 +69,7 @@ await cp(join(releases, current.file), join(staticDir, 'ayumi.js'))
 await cp(join(webDist, 'ayumi.debug.js'), join(staticDir, 'ayumi.debug.js'))
 await cp(manifestPath, join(staticDir, 'ayumi-manifest.json'))
 
+await cp(join(lambdaDist, '..', 'lambda-email', 'index.mjs'), join(target, 'lambda-email', 'index.mjs'))
 await cp(lambdaDist, lambdaDir, { recursive: true })
 await cp(manifestPath, join(lambdaDir, 'ayumi-manifest.json'))
 await cp(pushLambdaDist, pushLambdaDir, { recursive: true })

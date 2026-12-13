@@ -1,3 +1,4 @@
+import { eraseContact } from '../email-contacts.js'
 import { profileEraseRequestSchema, visitorIdSchema } from '@ayumi-cx/core'
 import type { DeviceRecord, ProfileEraseResponse } from '@ayumi-cx/core'
 import { z } from 'zod'
@@ -72,6 +73,7 @@ async function deleteLinkOf(deps: ModuleDeps, visitorId: string, profileId: stri
 async function deleteProfileDocument(deps: ModuleDeps, profileId: string): Promise<void> {
   if (profileId.startsWith(USER_PREFIX)) {
     await deps.repositories.profiles.deleteProfile(profileId)
+    await eraseContact(deps, profileId.slice(USER_PREFIX.length))
     return
   }
   await deleteAnonymousProfile(deps, profileId)

@@ -148,6 +148,11 @@ run "environment_without_edge" {
   command = plan
 
   assert {
+    condition     = length(azurerm_container_app_job.email) == 0 && length(local.email_env) == 0
+    error_message = "Email delivery defaults to disabled."
+  }
+
+  assert {
     condition = alltrue([
       for name, value in {
         AYUMI_ENV                    = "dev"
@@ -377,5 +382,22 @@ run "no_bootstrap_owner_when_admin_email_is_empty" {
   assert {
     condition     = length([for env in azurerm_container_app.api.template[0].container[0].env : env.name if startswith(env.name, "AYUMI_BOOTSTRAP_ADMIN_")]) == 0
     error_message = "no bootstrap variable reaches the API without a bootstrap owner"
+  }
+}
+
+run "subscriber_email_worker" {
+  command = plan
+  variables {
+
+    email_delivery = {
+      from           = "hello@example.org"
+      monthly_limit  = 17
+      resource_id    = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/mail/providers/Microsoft.Communication/communicationServices/example-mail"
+      sender_role_id = "/subscriptions/11111111-2222-3333-4444-555555555555/providers/Microsoft.Authorization/roleDefinitions/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    }
+  }
+  assert {
+    condition     = length(azurerm_container_app_job.email) == 1 && local.email_env.AYUMI_EMAIL_FROM == "hello@example.org" && local.email_env.AYUMI_EMAIL_MONTHLY_LIMIT == "17"
+    error_message = "The enabled worker shares the verified sender and explicit limit with the API."
   }
 }

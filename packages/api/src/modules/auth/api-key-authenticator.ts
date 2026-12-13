@@ -14,6 +14,7 @@ export const PERMISSION_SCOPES: Readonly<Partial<Record<ApiKeyScope, Permission>
   'campaign:read': 'campaign:read',
   'segment:read': 'segment:read',
   'segment:match': 'profile:read',
+  'email:write': 'operator:manage',
 })
 
 export function createApiKeyAuthenticator(

@@ -30,6 +30,7 @@ export type Operator = z.infer<typeof operatorSchema>
 export const API_KEY_SCOPES = [
   'events:write',
   'segment:match',
+  'email:write',
   'analytics:read',
   'campaign:read',
   'segment:read',

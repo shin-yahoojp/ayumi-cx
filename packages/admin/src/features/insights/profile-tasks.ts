@@ -18,6 +18,7 @@ export class TaskProtocolError extends Error {
 export interface ProfileExportDocument {
   format: 'ayumi-profile-export'
   version: 1
+  emailSubscription?: ProfileExportPage['emailSubscription']
   exportedAt: string
   profile: Profile | null
   devices: DeviceRecord[]
@@ -36,11 +37,13 @@ export async function collectExport(
   const devices = new Map<string, DeviceRecord>()
   const events: StoredEvent[] = []
   const seen = new Set<string>()
+  let emailSubscription: ProfileExportPage['emailSubscription']
   let profile: Profile | null = null
   let cursor: string | null = null
   for (let pages = 1; pages <= MAX_TASK_PAGES; pages += 1) {
     options.signal?.throwIfAborted()
     const page: ProfileExportPage = await fetchPage(cursor, options.signal)
+    emailSubscription ??= page.emailSubscription
     profile ??= page.profile ?? null
     for (const device of page.devices ?? []) devices.set(device.visitorId, device)
     events.push(...page.events)
@@ -51,6 +54,7 @@ export async function collectExport(
         version: 1,
         exportedAt: options.now().toISOString(),
         profile,
+        ...(emailSubscription ? { emailSubscription } : {}),
         devices: [...devices.values()],
         events,
       }

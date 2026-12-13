@@ -9,6 +9,7 @@ import { ConfigError } from '../../src/kernel/config/config.js'
 import { ConditionFailedError, TransientStoreError } from '../../src/kernel/ports/document-store.js'
 import { createAuthModule, createAuthenticators } from '../../src/modules/auth/index.js'
 import { createCampaignsModule } from '../../src/modules/campaigns/index.js'
+import { createEmailModule } from '../../src/modules/email/index.js'
 import { MODULE_FACTORIES, createModules } from '../../src/modules/index.js'
 import { createIngestionModule } from '../../src/modules/ingestion/index.js'
 import { createInsightsModule } from '../../src/modules/insights/index.js'
@@ -53,11 +54,12 @@ describe('openStore', () => {
 })
 
 describe('modules', () => {
-  it('lists the five module factories in a fixed order and each module registers its routes', async () => {
+  it('lists the module factories in a fixed order and each module registers its routes', async () => {
     const test = await createTestApplication()
     expect(MODULE_FACTORIES).toEqual([
       createIngestionModule,
       createAuthModule,
+      createEmailModule,
       createCampaignsModule,
       createInsightsModule,
       createPushModule,
@@ -66,6 +68,7 @@ describe('modules', () => {
     expect(modules.map((module) => module.name)).toEqual([
       'ingestion',
       'auth',
+      'email',
       'campaigns',
       'insights',
       'push',

@@ -32,6 +32,7 @@ export interface ApiOptions {
   readonly allowedOrigin: string
   readonly port?: number
   readonly publicHost?: '127.0.0.1' | 'localhost'
+  readonly email?: boolean
   readonly singleSignOn?: SingleSignOn
   readonly environment?: Readonly<Record<string, string>>
 }
@@ -135,6 +136,13 @@ export async function startApi(options: ApiOptions): Promise<ApiProcess> {
     AYUMI_ENV_KIND: 'test',
     AYUMI_CLOUD: 'local',
     AYUMI_PUBLIC_URL: origin,
+    ...(options.email
+      ? {
+          AYUMI_EMAIL_FROM: 'sender@example.org',
+          AYUMI_EMAIL_MONTHLY_LIMIT: '2',
+          AYUMI_EMAIL_SMTP_HOST: '127.0.0.1',
+        }
+      : {}),
     AYUMI_STORAGE: 'memory',
     AYUMI_OBJECT_STORAGE: 'memory',
     AYUMI_EDGE: 'none',

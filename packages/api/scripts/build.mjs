@@ -18,6 +18,8 @@ const PUSH_LAMBDA_EXTERNAL = ['@google-cloud/*', '@azure/*', 'google-gax', '@grp
 
 const bundles = [
   { name: 'server', entry: 'src/entry/node.ts', external: RUNTIME_RESOLVED },
+  { name: 'email', entry: 'src/entry/email.ts', external: RUNTIME_RESOLVED },
+  { name: 'lambda-email', entry: 'src/entry/email.ts', external: OTHER_CLOUD_SDKS },
   { name: 'lambda', entry: 'src/entry/lambda.ts', external: OTHER_CLOUD_SDKS },
   { name: 'push-worker', entry: 'src/entry/push-worker.ts', external: RUNTIME_RESOLVED },
   { name: 'lambda-push', entry: 'src/entry/push-lambda.ts', external: PUSH_LAMBDA_EXTERNAL },

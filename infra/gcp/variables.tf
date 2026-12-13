@@ -657,3 +657,26 @@ variable "push_concurrency" {
     error_message = "push_concurrency must be a whole number from 1 to 50."
   }
 }
+
+variable "email_delivery" {
+  description = "Optional subscriber email worker. Supply a verified sender and an explicit UTC monthly recipient limit."
+  type = object({
+    from             = string
+    monthly_limit    = number
+    interval_minutes = optional(number, 5)
+    smtp_host        = string
+    smtp_port        = optional(number, 465)
+    smtp_auth        = optional(object({ username_secret = string, password_secret = string }))
+  })
+  default = null
+  validation {
+    condition = var.email_delivery == null ? true : (
+      can(regex("^[^@[:space:]]+@[^@[:space:]]+[.][A-Za-z]+$", var.email_delivery.from)) &&
+      floor(var.email_delivery.monthly_limit) == var.email_delivery.monthly_limit &&
+      var.email_delivery.monthly_limit >= 0 && var.email_delivery.monthly_limit <= 999999 &&
+      contains([1, 5, 10, 15, 30], var.email_delivery.interval_minutes)
+      && contains([465, 587], var.email_delivery.smtp_port) && can(regex("^[a-z0-9.-]+$", var.email_delivery.smtp_host))
+    )
+    error_message = "Supply a mailbox, a whole monthly limit (0 to 999999), a supported interval and a valid delivery service."
+  }
+}

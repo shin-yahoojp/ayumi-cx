@@ -20,6 +20,7 @@ The normative specification is [SPEC.md](SPEC.md) ([日本語](SPEC.ja.md)). Whe
 - [Installing the clients](#installing-the-clients)
 - [Identity proof](#identity-proof)
 - [Push notifications](#push-notifications)
+- [Subscriber email campaigns](#subscriber-email-campaigns)
 - [Reaching people through your own channels](#reaching-people-through-your-own-channels)
 - [Migrating existing instrumentation](#migrating-existing-instrumentation)
 - [Rotation and recovery](#rotation-and-recovery)
@@ -51,20 +52,21 @@ Ayumi answers with three ideas:
 - **Safe message content** — operator-written HTML and CSS pass a strict allow-list sanitizer and are rendered in an isolated surface (two shadow roots on the web, a locked-down web view in apps).
 - **Uploaded images** — PNG, JPEG, GIF and WebP files for messages, kept in a private store in your own cloud and served from the environment's own address; files with GPS location fields are refused.
 - **Push notifications to your apps (optional)** — push campaigns to your own iOS and Android apps through Firebase Cloud Messaging, approved like campaigns and sent once by a private worker that reaches Google with its cloud identity and no key file; nothing is sent while you have not configured it.
-- **Works with your own delivery channels** — for e-mail, SMS and every other channel, your backend asks which of its users belong to which segments and sends through its own service; Ayumi sends nothing out for them.
+- **Email campaigns** — enroll a verified recipient with their consent, review the message in the console and deliver it through the service configured for your cloud.
+- **Works with your own delivery channels** — for SMS and other channels, your backend asks which of its users belong to which segments and sends through its own service; Ayumi sends nothing out for them.
 - **Change control** — roles and permissions, publishing approval, an audit log with a hash chain.
 - **Admin console** — a single-page application served from the same origin as the API.
 - **Four single-file clients** — Web (TypeScript), iOS (Swift), Android (Kotlin) and Flutter (Dart), sharing behavior through conformance vectors.
 - **CLI `ayumi-cx`** — `init` writes one environment's configuration and client files; `migrate` reads existing instrumentation and prepares its move to Ayumi.
 - **Terraform** — one self-contained module per cloud, one isolated stack per environment.
 
-Version 1 deliberately has no e-mail, SMS or web push, no outbound webhooks or exports to other services, no operator-supplied script in messages, and no cross-site identifiers (SPEC §1.5). Push notifications to apps are the one channel that leaves the account, only through Firebase Cloud Messaging and only while you configure it ([Push notifications](#push-notifications)). [Reaching people through your own channels](#reaching-people-through-your-own-channels) shows how to use other channels next to Ayumi.
+Version 1 excludes SMS, web push, outbound webhooks, exports to other services, operator-supplied scripts in messages and cross-site identifiers (SPEC §1.5).
 
 ## Principles and security
 
 In plain words:
 
-- **Your data stays in your account.** No component sends visitor or operator data anywhere outside your cloud account. The clients talk only to your Ayumi endpoint; the API talks only to your database and your secret store. No analytics beacons, no remote fonts, no update checks. The CLI makes no network requests. The two exceptions are yours to switch on: company sign-in talks to your identity provider, and push notifications let a private worker send the device token, the notification text and link, and an open token to Firebase Cloud Messaging (on AWS and Azure after exchanging its cloud identity at Google's token service) — never profile data.
+- **Operator-controlled connections.** Clients contact your Ayumi endpoint. Analytics stay in your account. Optional single sign-on contacts your identity provider. Optional email delivery passes the sender, recipient, subject and body to your configured service. With push notifications enabled, a private worker sends the device token, the notification text and link, and an open token to Firebase Cloud Messaging (on AWS and Azure after exchanging its cloud identity at Google's token service) — never profile data.
 - **Less personal data in the first place.** Identifiers are pseudonymized, IP addresses and raw user-agent strings are never stored, URLs are cleaned of query parameters you have not allowed, and opt-out signals are honored. Profile properties that hold direct identifiers (e-mail, phone, name and the keys you add) are pseudonymized, and e-mail addresses and payment-card numbers found in text are redacted.
 - **Safe by default.** The safest setting is the default: the second factor is required for operators, publishing needs a second person's approval, and identity proofs are required. Weakening any of these needs an explicit setting.
 - **Operators.** Passwords are hashed with scrypt, the second factor is TOTP (time-based one-time codes) or passkeys (WebAuthn, verified without any third-party library) with single-use recovery codes, sessions are server-side, and every change is written to an audit log.
@@ -281,7 +283,7 @@ Operators can also sign in to the console with their company account through one
    The issuer is used exactly as written and must be the `issuer` its discovery document names. `--oidc-allowed-domains` is optional and limits the e-mail domains. The client secret goes to the secret store (cloud) or `.env.<env>` (local), never to `.tfvars`.
 3. Apply. The console now shows *Sign in with your company account*.
 
-Single sign-on never creates operators: invite each person first, with the e-mail address the provider reports. Ayumi's own second factor still applies when the environment requires it. Once company sign-in works, `--password-sign-in off` turns password sign-in off for everyone except the recovery owner (`--reset-admin` keeps working when the provider is down). The API then makes outbound requests to the provider's discovery, key and token addresses only; nothing else leaves the environment.
+Single sign-on never creates operators: invite each person first, with the e-mail address the provider reports. Ayumi's own second factor still applies when the environment requires it. Once company sign-in works, `--password-sign-in off` turns password sign-in off for everyone except the recovery owner (`--reset-admin` keeps working when the provider is down). The API then makes outbound requests to the provider's discovery, key and token addresses only.
 
 ## Installing the clients
 
@@ -449,9 +451,25 @@ Phase 2: `init` with `--push-wif-audience` and `--push-azure-token-audience api:
 | iOS devices could not be reached | The Apple key registered in Firebase. |
 | Not sent within 24 hours of the scheduled time | The worker did not run: the scheduled run in the cloud, the heartbeat on the Settings page, and whether push was switched off meanwhile. |
 
+## Subscriber email campaigns
+
+Email is disabled by default. Supply an `email_delivery` object in a separate Terraform variable file alongside the environment's generated variables. Each module takes `from`, `monthly_limit` (recipient attempts per UTC month, zero pauses sending), and an optional `interval_minutes` (1, 5, 10, 15 or 30, default 5). The job reads the queue on this interval even when it is empty.
+
+| Cloud | Additional fields | Preparation |
+| --- | --- | --- |
+| AWS | `identity` (verified domain or mailbox) | Verify the sender in the same SES region and obtain production access. Build the Lambda bundle with `pnpm build`. The scheduler invokes a separate Lambda whose role can send only from the configured address. |
+| Google Cloud | `smtp_host`, `smtp_port` (465 or 587), optional `smtp_auth = { username_secret = "relay-user", password_secret = "relay-password" }` | Supply a TLS relay authorized for this sender. These two values name existing Secret Manager secrets in this project. Cloud Scheduler starts a Cloud Run job using the API image. |
+| Azure | `resource_id` (Communication Services resource), `sender_role_id` (full role definition ID) | Link a verified email domain to the resource and supply a role authorized for sending email. A scheduled Container Apps job uses the API image and its own managed identity. |
+
+For AWS, for example, `email_delivery = { from = "news@example.org", identity = "example.org", monthly_limit = 1000 }`. Before enabling a job, confirm your sender, provider sending quota and monthly limit.
+
+1. After verifying the address and obtaining consent, your backend calls `POST /v1/server/email/contacts` using a server key scoped to `email:write`. Send `{"userId":"user-123","address":"reader@example.org","status":"subscribed","observedAt":"2026-12-01T00:00:00.000Z"}` with the actual observation time. The identified profile must exist. A mailbox binds to one user. Report opt-outs as `unsubscribed` and confirmed permanent failures or complaints as `rejected`.
+2. Open **Email campaigns**, choose the segment or everyone who opted in, and save the subject and plain text body. Review the saved message and sender, then approve delivery. A second publisher must approve when two-person approval is required.
+3. Each recipient gets a private link to stop delivery. The console counts provider acceptances, rejections, skipped recipients and uncertain outcomes. An uncertain send consumes one slot and is never automatically repeated. Your backend must forward asynchronous provider feedback to the contact endpoint.
+
 ## Reaching people through your own channels
 
-Ayumi sends push notifications to your apps itself ([Push notifications](#push-notifications)). For every other channel — e-mail, SMS or a notification service of your own — it sends nothing out on its own: your backend **asks** Ayumi who belongs to a segment and then sends through the delivery service you already use (SPEC §12.5).
+Your backend can query segment membership and use the answer with its own delivery service (SPEC §12.5).
 
 1. In the admin console, create a segment (for example "has not been here for three days") and an API key with the scopes `segment:match` and `events:write`.
 2. On a schedule of your choice, send your users to Ayumi, up to 100 per request:
@@ -497,6 +515,8 @@ A coding agent can lead you through these steps: start the skill `ayumi-migrate`
 - **Lost owner access:** `init --env <env> --reset-admin --admin-email <recovery owner>` writes a new recovery password hash and raises `secret_versions.recovery_password`; apply (or restart the local server). The API makes that address an active owner, removes its second factor, revokes its sessions and writes an audit entry. Recovery therefore needs deploy-level access to the cloud account and leaves a trace.
 
 ## Estimated monthly cloud cost
+
+**Optional email delivery.** For 10,000 single-recipient messages per month, the AWS SES send charge is $1.60 on Essentials or $1.00 à la carte, plus applicable data charges. The Azure pricing example gives about $2.56 including data at 50 KB per message. On Google Cloud, sending charges depend on the SMTP relay. Add scheduler, worker, database and secret access charges on each cloud. [AWS SES pricing](https://aws.amazon.com/ses/pricing/), [Azure calculation](https://learn.microsoft.com/en-us/azure/communication-services/concepts/email-pricing), [Google Cloud sending options](https://cloud.google.com/compute/docs/tutorials/sending-mail)
 
 > **These are estimates, not quotes.** Unit prices were read on **2026-12-05** from each provider's official public prices (links below), in USD, pay-as-you-go, without tax, commitment discounts or free trial credits. **Permanent free tiers are not subtracted** (they are listed under each table), so a small environment usually costs less than shown. Prices change; your real bill depends on your traffic, payload sizes and settings. Nothing here was measured on a real deployment. Check the providers' calculators and set a billing budget alert.
 

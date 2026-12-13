@@ -41,7 +41,7 @@ Ayumi takes that stance toward the people who use your service: follow each visi
 
 | ID | Principle |
 |---|---|
-| P1 | **Zero egress.** No component sends visitor or operator data to any host outside the operator's cloud account. No analytics beacons, no remote fonts, no update checks. Two exceptions are chosen by the operator, each only while it is configured: with single sign-on, the API talks to the one identity provider the operator named (`SEC-27`); with push notifications, the push worker talks to Firebase Cloud Messaging for the one Firebase project the operator named and, where the cloud needs it, to Google's token exchange (`SEC-80`). Nothing else. |
+| P1 | **Operator-controlled egress.** Analytics stay within the operator’s account. Clients contact only the configured Ayumi endpoint. With single sign-on configured, the API contacts the named issuer (`SEC-27`). With push notifications, the push worker talks to Firebase Cloud Messaging for the one Firebase project the operator named and, where the cloud needs it, to Google's token exchange (`SEC-80`). With email enabled, the worker passes the sender, recipient, subject and body to the configured delivery service (§12.6). |
 | P2 | **Privacy by default.** Collect the minimum, pseudonymize identifiers, never store IP addresses or raw user-agent strings, honor opt-out signals. |
 | P3 | **Secure by default.** The safest configuration is the default configuration; weakening it requires an explicit setting. |
 | P4 | **Pay for what you use.** No always-on compute and no stored state that grows without a bound the operator controls. The few optional components that carry a fixed fee are named per cloud (§19) and can be switched off. |
@@ -53,7 +53,7 @@ Ayumi takes that stance toward the people who use your service: follow each visi
 
 Version 1 deliberately leaves out everything that conflicts with a principle above. Implementers **MUST NOT** add these implicitly.
 
-- Channels that need a delivery network outside the account: e-mail, SMS and web push (P1). E-mail is also left out because every delivery provider charges per message. Push notifications to apps are the one exception, through Firebase Cloud Messaging only and only while the operator configures it (§7.12–§7.15): no other push provider, no direct connection to APNs, no Apple key handled by Ayumi, no service-account key, and no profile values in a notification.
+- SMS and web push (P1). Push notifications to apps are available through Firebase Cloud Messaging only and only while the operator configures it (§7.12–§7.15): no other push provider, no direct connection to APNs, no Apple key handled by Ayumi, no service-account key, and no profile values in a notification.
 - Forwarding of data out of the account: outbound webhooks, exports to other services (P1). The database belongs to the operator, who can read or export it with the cloud's own tools. What the operator's own backend can do is ask: which segments a person belongs to is answered on request (§12.5), and nothing is sent unasked.
 - Operator-supplied script or form fields in messages, and any editing of the host page's own content (P3).
 - Unbounded pattern matching: no regular expressions in any rule; glob matching is provided instead (P3).
@@ -1356,7 +1356,7 @@ Rules (`SEC-23`):
 ### 10.3 API keys
 
 ```ts
-type ApiKeyScope = 'events:write' | 'segment:match' | 'analytics:read' | 'campaign:read' | 'segment:read'
+type ApiKeyScope = 'events:write' | 'email:write' | 'segment:match' | 'analytics:read' | 'campaign:read' | 'segment:read'
 interface ApiKey {
   id: string
   name: string                      // 1–80 chars
@@ -1925,7 +1925,7 @@ interface ImportResult {
 }
 ```
 
-- No secret is ever returned by `/settings`. Invitation and reset tokens are returned once; Ayumi sends no e-mail (P1), so the issuer hands the link `<public URL>/admin/#/redeem?token=…` to the person through a channel of their choice. The token sits in the URL fragment and is never sent to a server as part of a URL. The console keeps the token only in memory and replaces the location, so the token leaves the address bar and the history; a reload needs the link again.
+- No secret is ever returned by `/settings`. Invitation and reset tokens are returned once; invitations and resets are outside campaign delivery, so the issuer hands the link `<public URL>/admin/#/redeem?token=…` to the person through a channel of their choice. The token sits in the URL fragment and is never sent to a server as part of a URL. The console keeps the token only in memory and replaces the location, so the token leaves the address bar and the history; a reload needs the link again.
 - `reset-credentials` answers `409 invalid_state` for an operator that is not `active`. Issuing a reset ends the target's sessions (§10.2); the old password keeps working until the reset is redeemed. What redeeming an invitation or a reset changes is defined in `SEC-07`; `displayName` is accepted only for an invitation (`400 validation_failed` for a reset). An invalid, expired, replaced or used token is `404 not_found` at `inspect` and `redeem`.
 - A serialized `ImportBundle` is at most 4 MiB. `POST /export` answers `409 limit_exceeded` when the selected campaigns exceed that, with one detail `{ path: "campaignIds", message: "<n>" }`, where `<n>` is the number of campaigns (in request order) that fit; the console then exports in several bundles. A selected campaign that references a segment that no longer exists makes the export `409 invalid_state` with the index of that campaign in `details`; the reference is never dropped, since dropping an excluded segment would widen the audience.
 - **Import bundles** (also produced by `ayumi-cx migrate`). Inside a bundle, the segment lists of `targeting.segments` hold `ref` values instead of ids; a `ref` is 1–128 printable ASCII characters without spaces. Import creates new `draft` campaigns and new segments; a segment whose name already exists is reused unchanged. Nothing is published by an import. With `dryRun=true` nothing is written and the result shows what would happen. A campaign with `problems` is not created; the others are. An import that would exceed 200 segments or 500 campaigns is `409 limit_exceeded` and writes nothing. A bundle carries no image files: content names uploaded images by URL. In the environment it came from those URLs keep working. In an environment with another public origin the sanitizer removes them and the result reports it like every other removal, until the same files are uploaded there and inserted again. Where the public origin is the same but the images are not stored — an environment that was built again — the images have to be uploaded before the bundle is imported, because content that names an image that is not stored is refused (§7.9).
@@ -1957,6 +1957,24 @@ The application backend asks which of its people belong to which segments, and a
 - To measure what it did with an answer, the backend reports a custom event through §12.3 (for example one that says a notification was sent). A segment can then leave out people who were notified recently, and a campaign goal can count what followed.
 
 ---
+
+### 12.6 Subscriber e-mail delivery
+
+Delivery is optional. The operator configures a sender address, a transport for the environment's cloud and a recipient limit per UTC calendar month. AWS uses SES, Azure uses Communication Services Email and Google Cloud uses a fixed SMTP relay. Transport endpoints and credentials belong to the operator and cannot be chosen by a recipient or campaign.
+
+The company's backend calls `POST /v1/server/email/contacts` with the dedicated `email:write` scope, a verified user id and mailbox, consent status and observation time. Only existing identified profiles qualify. Mailboxes are encrypted separately from analytics, bound to the profile and covered by profile export and erasure. Unsubscribe and permanent mailbox rejection stop delivery. Replaying an older registration cannot restore consent.
+
+In the console, an operator reviews the sender and creates an immutable draft with all subscribers or a segment, a subject and a plain text body. Publication requires a publisher and recent authentication. When two-person approval is enabled the creator cannot approve. Approval freezes the segment rule. Before dispatch, the sender checks eligibility and consent, reserves a per-campaign recipient receipt and a slot in the environment's monthly budget, then sends a single message with an unsubscribe link. An uncertain delivery is never automatically repeated. Provider acceptance does not imply inbox delivery.
+
+Contact enrollment and its reverse index expire by the profile retention deadline recorded at enrollment. Subsequent enrollment requires a fresh consent observation. Rejection takes precedence over an opt-out at the same time. For later provider bounces or complaints the backend records `rejected`. A result marked accepted means that the provider accepted the send request.
+
+| Endpoint | Access | Operation |
+| --- | --- | --- |
+| `POST /v1/server/email/contacts` | `email:write` | Submit `{userId,address,status,observedAt}`. Status is `subscribed`, `unsubscribed` or `rejected`. |
+| `GET /v1/admin/email` | `campaign:read` | Sender, monthly limit and a page of drafts or delivery counts. |
+| `POST /v1/admin/email` | `campaign:write` | Create `{subject,body,segmentId}`. A null segment selects all eligible recipients. |
+| `POST /v1/admin/email/:id/approve` | `campaign:publish` with recent authentication | Approve the saved draft for dispatch. |
+| `POST /v1/email/unsubscribe` | Bearer of the encrypted link token | Submit `{token}` after confirmation. Opening the link makes no change. |
 
 ## 13. Admin console
 
@@ -2695,7 +2713,7 @@ interface AuditVerification { valid: boolean; checked: number; headSeq: number; 
 
 | ID | Requirement |
 |---|---|
-| `PRIV-01` | Zero egress (P1). The only outbound connections made by any component are to the operator's own database, object store, secret store and log sink, and two exceptions the operator chooses, each only while it is configured: from the API to the three addresses of the one issuer named in `AYUMI_OIDC_ISSUER` (`SEC-27`), carrying only the client credentials, the authorization code and the PKCE verifier; and from the push worker to the addresses of `SEC-80`, carrying for each message only the device token, the notification's title, body and link, and the open token (§7.15), and for the token exchange only the worker's own signed identity. No other visitor data and no operator data leave the account. |
+| `PRIV-01` | Operator-controlled egress (P1). The only outbound connections made by any component are to the operator's own database, object store, secret store and log sink, and three exceptions the operator chooses, each only while it is configured: from the API to the three addresses of the one issuer named in `AYUMI_OIDC_ISSUER` (`SEC-27`), carrying only the client credentials, the authorization code and the PKCE verifier; and from the push worker to the addresses of `SEC-80`, carrying for each message only the device token, the notification's title, body and link, and the open token (§7.15), and for the token exchange only the worker's own signed identity. When the operator enables e-mail delivery, the sender passes the recipient, sender, subject and body to the configured delivery service (§12.6). No other visitor data and no operator data leave the account. |
 | `PRIV-02` | IP addresses and raw user-agent strings are never stored or logged. Two derivatives exist: limiter keys held in memory under a random per-process key, and keyed hashes for sign-in throttling that expire within 24 hours. Edge and platform access logging is off or excluded. |
 | `PRIV-03` | Application user ids are pseudonymized and never stored (§5.2). |
 | `PRIV-04` | Profile properties that are direct identifiers are pseudonymized (§5.5). |
