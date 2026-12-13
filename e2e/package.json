@@ -15,6 +15,6 @@
     "@ayumi-cx/api": "workspace:*",
     "@ayumi-cx/core": "workspace:*",
     "@ayumi-cx/web": "workspace:*",
-    "@playwright/test": "^1.65.1"
+    "@playwright/test": "^1.65.2"
   }
 }
