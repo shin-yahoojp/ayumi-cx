@@ -24,6 +24,7 @@ Ayumi は、Web サイトとアプリにおける行動計測と、サイト内�
 - [プッシュ通知](#プッシュ通知)
 - [メール配信](#メール配信)
 - [自前の配信手段で利用者に届ける](#自前の配信手段で利用者に届ける)
+- [分析用のデータの書き出し](#分析用のデータの書き出し)
 - [既存の計測コードからの移行](#既存の計測コードからの移行)
 - [秘密の入れ替えと復旧](#秘密の入れ替えと復旧)
 - [クラウド利用料の月額の目安](#クラウド利用料の月額の目安)
@@ -53,6 +54,7 @@ Ayumi は、次の 3 つの方針でこれに応えます。
 - **画像のアップロード** — お知らせに使う PNG、JPEG、GIF、WebP のファイルを、自社のクラウドの非公開の置き場所に保存し、環境自身のアドレスから配信します。GPS の位置情報の項目があるファイルは受け付けません。
 - **アプリへのプッシュ通知(任意)** — 自社の iOS と Android のアプリへ、Firebase Cloud Messaging を通してプッシュ通知を送ります。お知らせと同じように承認を受け、外から呼び出せない送信用のワーカーが 1 回だけ送ります。ワーカーは鍵のファイルを使わず、クラウドの ID で Google に認証します。設定していない間は何も送りません。
 - **メール配信** — 自社で同意と本人確認を済ませた宛先を登録し、管理画面で対象と文面を確認して、クラウドに設定した配信サービスから送れます。
+- **自社の分析基盤への書き出し(任意)** — 受信したイベントを、消去の記録とあわせて、1 時間ごとの圧縮ファイルとして自社のクラウドアカウント内の非公開のバケットまたはコンテナーに書き出します。自社の問い合わせ用ツールがそれを読みます。有効にするまでは何も書き出しません。
 - **自前の配信手段との連携** — SMS、そのほかの手段については、各利用者がどのセグメントに該当するかを自社のバックエンドから照会し、自前の配信手段で送信できます。これらについて Ayumi 自体がデータを外部へ送信することはありません。
 - **変更管理** — ロールと権限、公開前の承認、改ざんを検知できる監査ログ。
 - **管理画面** — API と同一オリジンで配信するシングルページアプリケーション。
@@ -60,7 +62,7 @@ Ayumi は、次の 3 つの方針でこれに応えます。
 - **CLI `ayumi-cx`** — `init` は環境 1 つ分の設定とクライアントファイルを生成し、`migrate` は既存の計測コードを解析して Ayumi への移行を準備します。
 - **Terraform** — クラウドごとに自己完結したモジュールを 1 つ、環境ごとに分離したスタックを 1 つ提供します。
 
-バージョン 1 の対象外は SMS、Web プッシュ、外部への Webhook やエクスポート、運用者のスクリプトを含むメッセージ、サイトをまたぐ識別子です（SPEC §1.5）。
+バージョン 1 の対象外は SMS、Web プッシュ、外部への Webhook、他のサービスへ送るエクスポート(自社の保管先へのファイルの書き出しは、上記の任意の機能です)、運用者のスクリプトを含むメッセージ、サイトをまたぐ識別子です（SPEC §1.5）。
 
 ## 原則とセキュリティ
 
@@ -94,7 +96,7 @@ Ayumi は、次の 3 つの方針でこれに応えます。
 | 部品           | 場所                                         | 役割                                                                                                   |
 | -------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | Core           | `packages/core`                              | ドメインモデル、検証、条件式、実験の割り当て、無害化、表示領域、仮名化、トークン、統計。               |
-| API            | `packages/api`                               | HTTP API(Hono)。保存先はメモリ、SQLite、DynamoDB、Firestore、Cosmos DB。プッシュ通知の送信用のワーカー(公開のアドレスを持たない 2 つ目の入口)。 |
+| API            | `packages/api`                               | HTTP API(Hono)。保存先はメモリ、SQLite、DynamoDB、Firestore、Cosmos DB。プッシュ通知の送信用のワーカーと書き出し用のワーカー(公開のアドレスを持たない入口)。 |
 | 管理画面       | `packages/admin`                             | 1 ページのアプリ(React)。                                                                             |
 | CLI            | `packages/cli`                               | `ayumi-cx init` と `ayumi-cx migrate`。                                                                |
 | クライアント   | `packages/clients/{web,ios,android,flutter}` | 1 ファイルのクライアントと、共通の適合性テストのデータ。                                               |
@@ -180,7 +182,7 @@ Terraform 1.11 以上と、対象のアカウントの認証情報をシェル�
 5. 適用: `terraform -chdir=infra/<cloud> apply -var-file="$PWD/environments/<env>/<cloud>.tfvars"`(Google Cloud と Azure は `-var api_image_tag=<tag>` を付けます)。独自ドメインを使うときは、出力 `dns_records` のレコードを作ります。
 6. 最終的なクライアントの埋め込みコードを書く: `node packages/cli/dist/index.js init --env <env> --public-url <出力 public_url の値>`。
 7. 出力 `admin_url` でサインインし、2 段階認証を登録します。
-8. 任意: プッシュ通知を使う場合は、[プッシュ通知](#プッシュ通知)の手順に進みます。
+8. 任意: プッシュ通知を使う場合は、[プッシュ通知](#プッシュ通知)の手順に進みます。自社の分析基盤へデータを書き出す場合は、[分析用のデータの書き出し](#分析用のデータの書き出し)に進みます。
 
 **更新:** 新しいイメージのタグで手順 1、3、4、5 を繰り返します。
 
@@ -500,6 +502,147 @@ gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" --project 
 
 1 つのキーで一度に照会できるのは 2,000 人までで、毎秒 200 人分ずつ回復します。上限を超えると `429` と `Retry-After` が返ります。この照会では、「n 日間来訪がない」を利用者の最終活動時点から起算します。
 
+## 分析用のデータの書き出し
+
+Ayumi は、受信したイベントを 1 時間ごとのファイルにして、自社のクラウドアカウント内の非公開の保管先へ書き出せます。自社の問い合わせ用ツールがそのファイルを読むための機能です。任意の機能で、有効にするまでは無効です。データはアカウントの外へ出ません。書き出し先は Terraform モジュールが作る非公開のバケット(AWS・Google Cloud)またはコンテナー(Azure)で、読み取りを許可した利用者とロールのみがファイルを読めます(SPEC §11.7)。
+
+仕組みは次のとおりです。
+
+- **取り込み時の写し。** 書き出しが有効な間、API は保存したイベントごとに仮名化した写しをデータベースに置きます。写しは、そのイベントの時間が終わってから 72 時間で消えます。書き出しを有効にする前に受信したイベントは書き出せません。データベースは訪問者をまたいで読めないためです。
+- **毎時のワーカー。** 毎時 15 分(UTC)に、クラウドのスケジューラーが非公開の**書き出しワーカー**を起動します。ワーカーは、終了から 10 分以上たった時間を、gzip で圧縮したファイルとして書き出します。イベントが保管先に現れるのは、受信から最長で約 1 時間 25 分後です。ワーカーに公開アドレスはなく、秘密を読みません。AWS では書き出し先の `v1/` 以下への書き込みのみができます。Azure ではコンテナー `export` の中に書き込めます。Google Cloud では、そのバケットに限り、既定のロールにより読み取り・一覧・削除もできます(SPEC `SEC-87`)。
+- **ファイルのみ。** ワーカーはアカウントの外へ通信しません。ファイルを何が読み、データをどこへ渡すかは自社の判断です。
+
+### 有効にする
+
+生成された変数ファイルの隣に、自社の Terraform 変数ファイルを作り、次の変数を指定して `apply` します。
+
+```hcl
+enable_export         = true
+export_retention_days = 30   # 省略可。1 から event_retention_days まで
+```
+
+```sh
+terraform -chdir=infra/<cloud> apply \
+  -var-file="$PWD/environments/<env>/<cloud>.tfvars" -var-file="$PWD/environments/<env>/export.tfvars"
+```
+
+AWS では、事前に `pnpm build` を実行して `build/lambda-export` を生成します。Google Cloud と Azure は API と同じイメージを実行するため、追加の準備は不要です。出力 `export_store` に保管先の名前が出ます。`enable_export` が `false` の間は、何も作成されません。
+
+| クラウド | 保管先 | ワーカー | スケジュール |
+| --- | --- | --- | --- |
+| AWS | S3 バケット `<project>-<env>-export-<ハッシュ>`。暗号化、公開の遮断、TLS 1.2 以上のみ | Lambda 関数 `<project>-<env>-export`(arm64、512 MB、300 秒、同時に 1 つ)。専用のロール | EventBridge Scheduler、`cron(15 * * * ? *)`、再試行なし |
+| Google Cloud | Cloud Storage バケット `<project>-<env>-export-<ハッシュ>`。均一なアクセス制御、公開の防止を強制 | Cloud Run ジョブ `<project>-<env>-export`(タスク 1、300 秒、再試行なし)。専用のサービスアカウント | Cloud Scheduler、`15 * * * *`(UTC) |
+| Azure | 画像用ストレージアカウントのコンテナー `export`。非公開、共有キーなし | Container Apps ジョブ `<project>-<env>-export`(0.25 vCPU、0.5 GiB、300 秒、並列 1、再試行なし)。専用のマネージド ID | スケジュールトリガー `15 * * * *`(UTC) |
+
+ファイルは、書き込みから `export_retention_days` 日後に削除されます(ライフサイクルの規則によるため、最大で約 1 日遅れます。Google Cloud と Azure では保管先のすべてのファイルが対象です)。API の ID は保管先にアクセスできません。ファイルを読めるのは、自社が許可した主体と、Google Cloud ではワーカーのみです。
+
+### 読み取りを許可する
+
+読み取りは、分析を担当する利用者とロールのみに許可してください。ファイルは仮名化された個人データです(後述)。
+
+```sh
+# AWS: 分析担当のロールまたはグループにアタッチする(バケットポリシーでは何も許可していません)
+#   s3:ListBucket(arn:aws:s3:::<export_store>)と s3:GetObject(arn:aws:s3:::<export_store>/v1/*)
+# Google Cloud
+gcloud storage buckets add-iam-policy-binding gs://<export_store> \
+  --member=group:analysts@example.org --role=roles/storage.objectViewer
+# Azure(コンテナーのリソース ID をスコープに指定する)
+az role assignment create --assignee <分析担当のオブジェクト ID> --role "Storage Blob Data Reader" \
+  --scope <ストレージアカウントのリソース ID>/blobServices/default/containers/export
+```
+
+### ファイルと行
+
+```
+v1/events/dt=2026-12-20/09-0000.ndjson.gz     2026-12-20 の 09:00〜09:59(UTC)に受信したイベント
+v1/erasures/dt=2026-12-20/09-0000.ndjson.gz   同じ時間に行った消去
+```
+
+各ファイルは UTF-8 の改行区切り JSON(1 行 1 件)を gzip で圧縮したものです(`Content-Type: application/gzip`、`Content-Encoding` なし)。`dt=` と時間は、イベントの発生時刻ではなく**受信時刻(`received_at`)の UTC** です。イベントは発生から最大 7 日後に届くことがあるため、発生日で集計するときは、パーティションではなく `occurred_at` で絞り込みます。件数の多い時間は複数のファイル(`-0000`、`-0001` など)になります。`v1` には列を追加することがありますが、意味を変える場合は `v2` に分けます。
+
+| 列 | 内容 |
+| --- | --- |
+| `event_key` | イベントの識別子。環境の中で一意です。重複の除去に使います。 |
+| `type`、`name` | イベントの種類、カスタムイベントの名前 |
+| `occurred_at`、`received_at` | UTC の時刻(`yyyy-MM-ddTHH:mm:ss.SSSZ`) |
+| `subject_key`、`subject_kind` | プロフィールの鍵付きの値。`anonymous` または `identified` |
+| `device_key`、`session_key` | 訪問者とセッションの鍵付きの値(不明なときは列なし) |
+| `platform`、`source` | 保存した値 |
+| `page_url`、`page_path`、`referrer_origin`、`screen_name` | 保存したページの URL とパス、参照元のオリジンのみ、保存した画面名 |
+| `dwell_ms`、`max_scroll_percent` | 保存した値 |
+| `properties_json` | 保存したプロパティを JSON の文字列にしたもの |
+| `properties_dropped` | 大きすぎる行でプロパティを除いたときに `true` |
+| `campaign_id`、`campaign_arm`、`campaign_revision`、`campaign_label`、`campaign_dismiss_reason`、`campaign_render_error`、`campaign_applied` | お知らせのイベント(`campaign_label` は、クライアントがクリックに付けて送るラベルで、64 文字までです) |
+| `push_campaign_id`、`push_applied` | プッシュ通知の開封 |
+| `device_type`、`locale`、`timezone`、`app_version`、`os_version` | 端末 |
+
+値のない列は、その行に含めません。鍵付きの値は、環境のマスターシークレットから導出した鍵による HMAC-SHA-256 の先頭 16 バイトを、22 文字で表したものです。同じ環境の中では同じ人に同じ値が付き、環境が違えば値も変わります。外部から再計算することはできません。
+
+### ファイルの読み方
+
+- **重複。** 書き出しは少なくとも 1 回の保証です。同じイベントが 2 回現れることがあるため、`event_key` ごとに 1 行にします。
+- **消去。** プロフィールを消去しても(SPEC §12.4)、書き出し済みのファイルは書き換えません。消去は `v1/erasures/` に `{ "erased_at", "subject_key" }` の行として書き出されます。自社の手元のデータから、`subject_key` が一致し、かつ `received_at` が `erased_at` **より前**の行を削除します。`erased_at` 以後に受信した行は、消去の後に届いたイベントのため残します。
+- **欠け。** ワーカーが 72 時間を超えて遅れると(後述の「追いつけない場合」)、書き出せなかった時間は失われ、欠けた時間として記録されます。
+
+`gzip` と `jq` のみで読む例です。ファイルを 1 つのディレクトリへコピーした後に実行します。
+
+```sh
+# イベント名ごとの件数(イベントごとに 1 回)
+gzip -dc v1/events/dt=*/*.ndjson.gz | jq -s -c 'unique_by(.event_key) | group_by(.name) | map({name: .[0].name, events: length})'
+
+# 消去を反映する
+gzip -dc v1/erasures/dt=*/*.ndjson.gz | jq -s 'group_by(.subject_key) | map({key: .[0].subject_key, value: (map(.erased_at) | max)}) | from_entries' > erased.json
+gzip -dc v1/events/dt=*/*.ndjson.gz | jq -s -c --slurpfile erased erased.json \
+  'unique_by(.event_key) | map(select(($erased[0][.subject_key] // "") <= .received_at))'
+```
+
+ファイルのコピーには、クラウドの標準のコマンドを使います。`aws s3 sync s3://<export_store>/v1/ v1/`、`gcloud storage cp -r gs://<export_store>/v1 .`、`az storage blob download-batch --auth-mode login --account-name <アカウント> -s export -d .` のいずれかです。
+
+保管先のファイルをその場で問い合わせる場合は、クラウドの問い合わせサービスで保管先を指定し、`dt` をパーティションにします。次の文は例であり、各サービスでは実行を確認していません。自社のアカウントで確かめてから使ってください。
+
+```sql
+-- AWS: Athena のクエリエディタでテーブルを 1 回定義し、dt で絞り込んで問い合わせる
+CREATE EXTERNAL TABLE ayumi_events (
+  event_key string, type string, name string, occurred_at string, received_at string,
+  subject_key string, subject_kind string, device_key string, session_key string,
+  platform string, source string, page_url string, page_path string, referrer_origin string,
+  screen_name string, dwell_ms bigint, max_scroll_percent int, properties_json string
+)
+PARTITIONED BY (dt string)
+ROW FORMAT SERDE 'org.openx.data.jsonserde.JsonSerDe'
+LOCATION 's3://<export_store>/v1/events/'
+TBLPROPERTIES ('projection.enabled' = 'true', 'projection.dt.type' = 'date',
+  'projection.dt.format' = 'yyyy-MM-dd', 'projection.dt.range' = '<書き出しを始めた日>,NOW',
+  'storage.location.template' = 's3://<export_store>/v1/events/dt=${dt}/');
+```
+
+```sh
+# Google Cloud: 日付をパーティション列にした外部テーブル
+bq mkdef --source_format=NEWLINE_DELIMITED_JSON --autodetect \
+  --hive_partitioning_mode=AUTO --hive_partitioning_source_uri_prefix=gs://<export_store>/v1/events \
+  "gs://<export_store>/v1/events/*" > events.def
+bq mk --external_table_definition=events.def <dataset>.ayumi_events
+```
+
+Azure では、上記の `az storage blob download-batch` でコピーするか、利用中のデータウェアハウスのストレージコンテナーからの取り込み機能で読み込みます。
+
+### 個人データと保存期間
+
+- **ファイルは仮名化された個人データです。** 訪問者 ID、ユーザー ID、メールアドレス、IP アドレス、ユーザーエージェント、ページタイトル、プッシュトークンを入れる列はありません。ただし、人ごとの鍵付きの値により、同じ人の行を結び付けられます。また、ページの URL、パス、画面名、`campaign_label`、`properties_json` は保存した値のまま書き出されます。自社のコードがそこへ会員番号や氏名などを記録していれば、それも書き出されます(保存時の処理は SPEC §5.5、残る点は `PRIV-16` を参照)。保管先を読め、かつ既知の訪問者またはユーザーとしてイベントを 1 件送れる利用者は、その人の鍵を知り、全ファイルでその人を追跡できます。個人データとして扱い、読める利用者を絞ってください。
+- **保存期間。** 書き込んだファイルは `export_retention_days` 日(既定 30 日)に最大で約 1 日を加えた期間残ります。設定を最大にした場合、書き出した行は元のイベントより最長で約 11 日長く残ることがあります(SPEC `PRIV-07`)。ローカルの構成(`AYUMI_EXPORT_STORAGE=directory`)では、ファイルを削除する仕組みはありません。自社で削除してください。消去は書き出し済みのファイルを変更しません。自社の分析ツールへ取り込んだデータは、消去の行をもとに自社で削除します。
+- **無効に戻す場合。** `enable_export = false` にすると、API は写しを書かなくなります。消去の記録は無効の間も書くため、再び有効にしたとき、その間に消去したプロフィールの行は書き出されません。ただし、無効の間に行った消去は、取り込み済みのデータへ伝わりません。無効にするときに取り込み済みのデータを自社で削除するか、有効のままにしてください。AWS と Google Cloud では、無効にすると、`deletion_protection` にかかわらず書き出し先のバケットをファイルごと削除します。ライフサイクルの規則がなくなると、ファイルを削除するものがなくなるためです。必要なファイルは無効にする前に取り込んでください。`apply` が保管先の削除に失敗した場合は、ファイルを手で削除してください。有効のまま保管先を手で削除しないでください。Google Cloud では同じ名前のバケットを他者が作成でき、ワーカーがそこへ書き込むおそれがあります。再び有効にした後、管理コンソールには、無効だった間の時間が欠けた時間として表示されることがあります。この場合、イベントは失われていません。
+- **書き出さないもの。** 書き出しを有効にする前に受信したイベント、プレビューのイベント、集計、プロフィールのプロパティ。
+
+### 追いつけない場合
+
+ワーカーはデータベースを制限した速さ(`AYUMI_EXPORT_READ_BYTES_PER_SECOND`、既定は毎秒 409,600 バイト)で読み、1 回の実行は最長 220 秒です。1 時間あたり約 90 MB、0.6 KB のイベントで約 15 万件まで読めます。月に約 1 億件を超えると追いつかなくなり、72 時間を過ぎた時間のイベントは失われます。AWS では、速さは `max_read_request_units` の 4 分の 1(4 KiB 単位)なので、この変数を上げると速くなります。写しは取り込みと同じ表の書き込み上限(`max_write_request_units`)を使うため、上限の近くで運用している場合はこちらも上げてください。Google Cloud と Azure では、Firestore と Cosmos DB サーバーレスに自社で設定できる上限がないため、速さは固定です。
+
+### 動作の確認
+
+1. イベントを送り、次の正時の 15 分(UTC)を過ぎてから保管先を一覧します。ワーカーは、終わったばかりの時間を書き出し、そのファイルが `v1/events/dt=<日付>/` 以下に現れます。イベントを 1 件も受信しなかった時間のファイルは作られません。
+2. ワーカーは実行ごとに 1 行を記録します。成功は `export_run_done`(ファイル数と行数)、失敗は `export_run_failed` で、関数またはジョブのログに出ます。行の中身、キー、保管先の認証情報は記録しません。
+3. `GET /v1/admin/export/status`(権限 `settings:read`)で、書き出しの設定の有無、保存日数、最後に書き出した時間の終わり、最後の実行、欠けた時間、消去の記録が多すぎることによる停止(`erasure_backlog`、SPEC §11.7)を確認できます。管理コンソールの「設定」画面の「分析用のデータの書き出し」にも同じ内容を表示し、3 時間以上の遅れ、欠けた時間、停止を警告として示します。
+
 ## 既存の計測コードからの移行
 
 `ayumi-cx migrate` は、既存の計測の呼び出し、スクリプトタグ、メッセージのテンプレート、配信の定義(JavaScript、TypeScript、HTML、Swift、Kotlin、Java、Dart、CSS、JSON)を読み、Ayumi へ移すのに必要なものを書き出します。`--apply` を付けない限りソースは一切変えません。付けた場合も、2 回目の確認のあとで、未コミットの変更がないファイルだけを変えます。
@@ -687,6 +830,52 @@ GiB で課金されるものも GB として計算しています(差は 8 % 未
 - **この数字の前提にした判断:** 送る相手が多い場合、プッシュ通知に少額の費用がかかることを受け入れています。送信のたびに登録されたすべての端末(セグメントを指定した場合はプロフィールも)を読むことは、3 つのクラウドのどれでも読み取りごとに課金されるためです。DynamoDB オンデマンドと Cosmos DB サーバーレスにはリクエストの無料枠がなく、Firestore の無料の読み取りは、1 日 3 回送る場合でおよそ 13,000 台分です。保存と計算資源は、どのクラウドでも無料枠に収まります。設計時の見積もり(0.6 / 2.9 / 3.6 USD)と少し違うのは、ここでは登録の CloudFront のリクエストを含めているためです。
 - **プッシュ通知の支出の上限は `dailyLimit` です**(`AYUMI_PUSH_DAILY_LIMIT`、既定は 1 日に調べる端末 50,000 台、`SEC-86`)。既定値では、Google Cloud で無料の読み取りを超える分は、すべての端末へ送る場合で月におよそ $0.10、セグメントを指定した場合でおよそ $0.90 が最大です。AWS では送信の読み取りが月におよそ 24 万 RRU(およそ $0.03、セグメントを指定した場合はおよそ $0.31)、Azure では月におよそ 180 万 RU(およそ $0.51、セグメントを指定した場合はおよそ $1.07)が最大です。`maxDevices`(既定 200,000)が保存する登録の数を抑えます。送る相手が多いときに `dailyLimit` を上げると、上限もそれに比例して上がります。
 - **使っていない間にかかる費用:** 既存のデータベースに保存した登録と受け取りの記録(100,000 台でおよそ 110 MB)と、AWS ではその時点復旧だけです。ワーカー、そのスケジュール、その ID は、使っていない間は費用がかかりません。プッシュ通知のものは `always_billed` に加えません。
+
+### 分析用データの書き出し
+
+書き出しは有効にするまで無効で、作成されるものも待機中は課金されません。ただし、保管先のファイル(容量課金)と、データベースの写しは別です。写しはイベントごとに 1 件増え、そのイベントの時間が終わってから 72 時間で期限切れになります。以下の数字は、末尾に挙げた公式の料金表から **2026-12-20** に単価を取り直して計算した値で、**実測ではありません**。
+
+**仮定:** 月を通して同じ通信量で、API リクエスト 1 件につきイベント 1 件(イベントごとに写しが 1 件増える、最も高くなる場合です。1 リクエストに複数のイベントをまとめて送るクライアントでは、文書数で課金される Firestore の写しの料金が下がります)。データベース内の写しは 1 件 0.6 KB。書き出す行は 1 件 400 バイトで、圧縮後は 50 バイト。ファイルは 1 時間に 1 つと消去用に最大 1 つ(月 750 個)。ファイルは 30 日保持。期限切れの削除は遅れて実行されるため、写しは最大 5 日分が残ります。ワーカーの 1 回の実行時間は、月 100 万件のとき AWS 3 秒・Google Cloud 10 秒・Azure 20 秒、月 1,000 万件のとき AWS 25 秒・Google Cloud 30 秒・Azure 40 秒です。毎秒 409,600 バイトで写しを読む時間に起動の時間を足したもので、仮定です。消去の記録は件数が少ないため数えていません。Cosmos DB は、写しの書き込み 1 件あたり 6 RU、読み取り 1 件あたり 1 RU と仮定します(`x-ms-request-charge` ヘッダーで実測してください)。
+
+| 項目(AWS) | 単価 | 100 万件 | 1,000 万件 |
+| --- | --- | ---: | ---: |
+| 写しの DynamoDB 書き込み | $0.715 / 100 万 WRU | $0.72 | $7.15 |
+| ワーカーの DynamoDB 読み取り(強い整合性、4 KB で 1 RRU) | $0.1425 / 100 万 RRU | $0.02 | $0.21 |
+| 写しの DynamoDB 保存とポイントインタイムリカバリ(0.1 GB、1 GB) | $0.285 + $0.228 / GB 月 | $0.05 | $0.51 |
+| S3 の保存(30 日分のファイル)と PUT(750 回) | $0.025 / GB 月、$0.0047 / 1,000 回 | $0.00 | $0.02 |
+| Lambda の実行時間(arm64、720 回、512 MB) | $0.0000133334 / GB 秒 | $0.01 | $0.12 |
+| **合計** | | **$0.80** | **$8.01** |
+
+Lambda のリクエスト(月 720 回)と EventBridge Scheduler の起動(720 回。月 1,400 万回まで無料、超過分は 100 万回あたり $1.00)は $0.00 に丸まります。100 万件の列の計算は、100 万 × $0.715 / 100 万、0.15 M RRU × $0.1425 / 100 万、0.1 GB × ($0.285 + $0.228)、0.05 GB × $0.025 + 750 × $0.0047 / 1,000、720 × 3 秒 × 0.5 GB × $0.0000133334 です。1,000 万件の列は、件数を 10 倍にし、1 回の実行を 25 秒にしています。合計は、上の丸めた各行の和です。
+
+| 項目(Google Cloud) | 単価 | 100 万件 | 1,000 万件 |
+| --- | --- | ---: | ---: |
+| 写しの Firestore 文書の書き込み | $0.115 / 10 万件 | $1.15 | $11.50 |
+| ワーカーの Firestore 文書の読み取り | $0.038 / 10 万件 | $0.38 | $3.80 |
+| 写しの Firestore 期限切れ(TTL)による削除 | $0.013 / 10 万件 | $0.13 | $1.30 |
+| 写しの Firestore 保存とポイントインタイムリカバリ(0.1 GiB、1 GiB) | $0.115 + $0.195 / GiB 月 | $0.03 | $0.31 |
+| Cloud Storage の保存(Standard、30 日分のファイル)と Class A 操作(750 回) | $0.023 / GiB 月、$0.005 / 1,000 回 | $0.00 | $0.02 |
+| Cloud Run ジョブ(720 回、1 vCPU、512 MiB。1 回あたり最低 1 分の課金) | $0.000018 / vCPU 秒、$0.000002 / GiB 秒 | $0.82 | $0.82 |
+| **合計** | | **$2.51** | **$17.75** |
+| Cloud Scheduler のジョブ(請求先アカウントの無料の 3 ジョブを超える場合のみ) | $0.10 / ジョブ / 31 日 | +$0.10 | +$0.10 |
+
+100 万件の列の計算は、100 万 ÷ 10 万 × $0.115・$0.038・$0.013、0.1 GiB × ($0.115 + $0.195)、0.05 GiB × $0.023 + 750 × $0.005 / 1,000、720 × 60 秒 × 1 vCPU × $0.000018 + 720 × 60 秒 × 0.5 GiB × $0.000002 です。Cloud Run のジョブは 1 回あたり最低 1 分で課金されるためです。1,000 万件の列は件数を 10 倍にしています。1 回 30 秒の実行も 1 分として課金されます。請求先アカウントごとの無料の 3 ジョブには、書き出しのジョブがプッシュ通知とメールのジョブとあわせて数えられます。ライフサイクルの規則によるオブジェクトの削除は無料です。
+
+| 項目(Azure) | 単価 | 100 万件 | 1,000 万件 |
+| --- | --- | ---: | ---: |
+| Cosmos DB サーバーレスのリクエストユニット(写し 1 件あたり書き込み 6 RU + 読み取り 1 RU) | $0.285 / 100 万 RU | $2.00 | $19.95 |
+| Cosmos DB の保存(0.1 GB、1 GB。7 日間の継続バックアップは無料) | $0.2825 / GB 月 | $0.03 | $0.28 |
+| Blob の保存(Hot LRS、30 日分のファイル)と書き込み操作(750 回) | $0.02 / GB 月、$0.05 / 1 万回 | $0.00 | $0.01 |
+| Container Apps のジョブ(720 回、0.25 vCPU、0.5 GiB) | $0.000024 / vCPU 秒、$0.000003 / GiB 秒 | $0.11 | $0.22 |
+| **合計** | | **$2.14** | **$20.46** |
+
+100 万件の列の計算は、700 万 RU × $0.285 / 100 万、0.1 GB × $0.2825、0.05 GB × $0.02 + 750 × $0.05 / 1 万、720 × 20 秒 × 0.25 vCPU × $0.000024 + 720 × 20 秒 × 0.5 GiB × $0.000003 です。1,000 万件の列は、件数を 10 倍にし、1 回の実行を 40 秒にしています。ライフサイクルの規則による Blob の削除は無料です。
+
+- **無料枠(差し引いていません):** AWS Lambda は月 100 万リクエストと 40 万 GB 秒です(720 回の実行で、100 万件のときリクエストの 0.07 %・GB 秒の 0.27 %、1,000 万件のとき GB 秒の 2.25 %)。DynamoDB と Cosmos DB にはリクエストの無料枠がありません。Firestore は 1 日あたり書き込み 2 万件・読み取り 5 万件・削除 2 万件ですが、環境の通常の通信で既に使うため、Firestore の行は全額が課金されるものとして扱ってください。Cloud Run のジョブは月 24 万 vCPU 秒と 45 万 GiB 秒です(us-central1 の単価に基づく。書き出しのジョブは、1 回を 1 分として、vCPU 秒の 18 %、GiB 秒の 5 %)。Container Apps は、サブスクリプションごとに月 18 万 vCPU 秒と 36 万 GiB 秒で、プッシュ通知のジョブと共有します(100 万件のとき各 2 %、1,000 万件のとき各 4 %)。
+- **待機中も課金されるもの(`always_billed`):** 保管先のファイル(容量課金。`export_retention_days` 日後に期限切れ)と、データベースの写しとその復旧用の履歴です。ワーカー、そのスケジュール、ID は待機中は課金されません。保管先が存在する間は、モジュールが `always_billed` にその名前を出します。
+- **ワーカーの読み取り速度による上限:** 毎秒 409,600 バイトを 1 回最長 220 秒読むため、1 回に約 90 MB、0.6 KB の写しで約 15 万件、月に 1.08 億件が上限です。この上限まで読むと、読み取りの料金は、DynamoDB で月約 $2.26(1,584 万 RRU)、Firestore で約 $41.04(1.08 億文書)、Cosmos DB サーバーレスで約 $30.78(1 件 1 RU と仮定した 1.08 億 RU)になります。ワーカー自体は最大でも月に 720 回 × 300 秒で、Lambda 約 $1.44、Cloud Run 約 $4.10、Container Apps 約 $1.62 です。読み取りは、書き込んだ量を、失敗した実行の再読み込みを除いて超えません。写しの書き込みは取り込みに連動し、取り込みの上限(`SEC-37`)に従います。AWS では表の書き込み上限を取り込みと共有します。
+- **含めていないもの:** ファイルを読むときの料金(問い合わせサービスの料金、クラウドやリージョンの外への転送)、API リクエストごとに増えるハッシュ計算の時間(鍵付きの値ごとに HMAC 1 回。小さいと見込んでいますが実測していません)、ログ、税金。
+- 出典: AWS Price List API の価格ファイル([S3](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/ap-northeast-1/index.json)、[DynamoDB](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonDynamoDB/current/ap-northeast-1/index.json)、[Lambda](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSLambda/current/ap-northeast-1/index.json))、[EventBridge](https://aws.amazon.com/eventbridge/pricing/) と [Lambda](https://aws.amazon.com/lambda/pricing/) の料金ページ、[Firestore](https://cloud.google.com/firestore/pricing)、[Cloud Storage](https://cloud.google.com/storage/pricing)、[Cloud Run](https://cloud.google.com/run/pricing)(ジョブ)、[Cloud Scheduler](https://cloud.google.com/scheduler/pricing)、[Azure Retail Prices API](https://prices.azure.com/api/retail/prices)(`japaneast`、Cosmos DB サーバーレス、Storage Hot LRS)、[Container Apps](https://azure.microsoft.com/en-us/pricing/details/container-apps/) のページ。
 
 ### ローカル
 

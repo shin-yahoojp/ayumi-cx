@@ -66,6 +66,7 @@ output "always_billed" {
     "Log Analytics workspace: ingested and retained logs are billed.",
     "Key Vault: secret operations are billed.",
     "Storage account ${local.names.uploads_account}: stored uploaded images are billed by size while idle.",
+    local.has_export ? "Storage container export in ${local.names.uploads_account}: exported files are billed by size until they expire after ${var.export_retention_days} days, and Cosmos DB keeps the copies of the last three days." : "",
     var.create_registry ? "Container registry (Basic): a daily charge for the registry." : "",
     local.edge_enabled ? "Front Door Standard profile: a fixed base charge for the profile, plus transfer and requests." : "",
     local.waf_owned ? "Front Door WAF policy: a fixed charge for the policy and for its custom rules." : "",
@@ -94,6 +95,10 @@ output "warnings" {
     local.has_push_identity && !local.has_push ? "Push notifications stay off: push_fcm_project_id is set without push_wif_audience, so only the push worker's managed identity (push_worker_identity) exists. Create the Entra application, the workload identity provider and a service account without a key that holds the send role on the Firebase project (README), then set push_wif_audience, push_azure_token_audience and push_wif_service_account and apply again." : "",
     local.has_push ? "PRIV-01: push notifications are on; the push job sends device tokens, notification texts, open tokens and links to fcm.googleapis.com and exchanges its managed identity's token at sts.googleapis.com${var.push_wif_service_account == "" ? "" : " and iamcredentials.googleapis.com"}." : "",
     local.has_push && var.push_wif_service_account == "" ? "SEC-83: push_wif_service_account is empty, so the push job sends the federated token to FCM, which refuses it. Create a service account without a key, grant it the send role and let push_google_member use it (README), then set push_wif_service_account and apply again." : "",
+    local.has_export ? "PRIV-16: the exported files are personal data under a pseudonym; whoever can read the container export of ${local.names.uploads_account} can follow one person across the files. Grant read access only to the people and roles that analyse the data." : "",
+    local.has_export ? "PRIV-07: an exported file stays up to ${var.export_retention_days} days (export_retention_days) plus the delay of the lifecycle policy; erasing a profile does not rewrite a file already written, it adds an erasure record under v1/erasures/." : "",
+    local.has_export ? "SEC-87: the export job reads no secret and may only write blobs of the container export; on Cosmos DB it holds the data role of the other workers, because the database cannot restrict access by partition." : "",
+    local.has_export ? "SEC-37: Cosmos DB serverless has no ceiling that the operator sets; the export job reads at most ${local.export_read_bytes_per_second} bytes of documents per second." : "",
     local.has_push ? "SEC-86: the push job examines at most ${var.push_daily_limit} devices per day (push_daily_limit); every device examined is billed in Cosmos DB request units." : "",
   ])
 }
@@ -109,4 +114,9 @@ output "push_worker_identity" {
 output "push_google_member" {
   description = "Federated IAM member to grant roles/iam.workloadIdentityUser on the service account to impersonate; <project-number> and <pool> stay to be filled while push_wif_audience is empty. Empty without push."
   value       = local.has_push_identity ? "principal://iam.googleapis.com/projects/${local.push_project_number}/locations/global/workloadIdentityPools/${local.push_pool}/subject/${azurerm_user_assigned_identity.push[0].principal_id}" : ""
+}
+
+output "export_store" {
+  description = "Address of the private container that holds the exported analytics files; empty without enable_export."
+  value       = local.has_export ? "${azurerm_storage_account.uploads.primary_blob_endpoint}${azurerm_storage_container.export[0].name}" : ""
 }

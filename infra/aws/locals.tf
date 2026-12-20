@@ -99,6 +99,7 @@ locals {
 
   api_environment = merge(
     local.email_env,
+    local.export_api_environment,
     {
       AYUMI_ENV                     = var.env
       AYUMI_ENV_KIND                = var.env_kind

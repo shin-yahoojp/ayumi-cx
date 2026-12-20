@@ -23,6 +23,8 @@ import { createEventsRepository } from './events.js'
 import type { EventsRepository } from './events.js'
 import { createLiveFeedRepository } from './feed.js'
 import type { LiveFeedRepository } from './feed.js'
+import { createExportRepository } from './export.js'
+import type { ExportRepository } from './export.js'
 import { createImageLibrary } from './images.js'
 import type { ImageLibrary } from './images.js'
 import { createInstallationRepository } from './installation.js'
@@ -56,6 +58,7 @@ export * from './documents.js'
 export * from './environment.js'
 export * from './event-names.js'
 export * from './events.js'
+export * from './export.js'
 export * from './feed.js'
 export * from './images.js'
 export * from './installation.js'
@@ -88,6 +91,7 @@ export interface Repositories {
   readonly credentialTokens: CredentialTokensRepository
   readonly throttles: ThrottlesRepository
   readonly push: PushRepository
+  readonly exports: ExportRepository
 }
 
 export interface StorageDependencies {
@@ -160,6 +164,14 @@ export function createStorage(deps: StorageDependencies): Storage {
     credentialTokens: createCredentialTokensRepository({ store }),
     throttles: createThrottlesRepository({ store, clock, throttleKey: keys.throttle }),
     push: createPushRepository({ store, clock }),
+    exports: createExportRepository({
+      store,
+      clock,
+      random,
+      key: keys.export,
+      retention: config,
+      retentionDays: config.export?.retentionDays ?? null,
+    }),
   })
   const auditLog = createAuditLog({
     store,

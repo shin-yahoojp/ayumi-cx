@@ -13,7 +13,7 @@ export interface ObjectStore {
 
 export const MAX_OBJECT_BYTES = 4_194_304
 export const OBJECT_CALL_TIMEOUT_MS = 10_000
-export const OBJECT_KEY_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}(?:\/[a-z0-9][a-z0-9._-]{0,127}){0,3}$/
+export const OBJECT_KEY_PATTERN = /^[a-z0-9][a-z0-9._=-]{0,127}(?:\/[a-z0-9][a-z0-9._=-]{0,127}){0,3}$/
 
 export class ObjectStoreError extends Error {
   override readonly name: string = 'ObjectStoreError'

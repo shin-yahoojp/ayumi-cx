@@ -22,6 +22,7 @@ The normative specification is [SPEC.md](SPEC.md) ([日本語](SPEC.ja.md)). Whe
 - [Push notifications](#push-notifications)
 - [Subscriber email campaigns](#subscriber-email-campaigns)
 - [Reaching people through your own channels](#reaching-people-through-your-own-channels)
+- [Exporting data to your own analytics store](#exporting-data-to-your-own-analytics-store)
 - [Migrating existing instrumentation](#migrating-existing-instrumentation)
 - [Rotation and recovery](#rotation-and-recovery)
 - [Estimated monthly cloud cost](#estimated-monthly-cloud-cost)
@@ -53,6 +54,7 @@ Ayumi answers with three ideas:
 - **Uploaded images** — PNG, JPEG, GIF and WebP files for messages, kept in a private store in your own cloud and served from the environment's own address; files with GPS location fields are refused.
 - **Push notifications to your apps (optional)** — push campaigns to your own iOS and Android apps through Firebase Cloud Messaging, approved like campaigns and sent once by a private worker that reaches Google with its cloud identity and no key file; nothing is sent while you have not configured it.
 - **Email campaigns** — enroll a verified recipient with their consent, review the message in the console and deliver it through the service configured for your cloud.
+- **Export to your own analytics store (optional)** — the events you receive, written hour by hour as compressed files into a private bucket or container of your own cloud account, with erasure records, for your own query tools to read; nothing is written until you enable it.
 - **Works with your own delivery channels** — for SMS and other channels, your backend asks which of its users belong to which segments and sends through its own service; Ayumi sends nothing out for them.
 - **Change control** — roles and permissions, publishing approval, an audit log with a hash chain.
 - **Admin console** — a single-page application served from the same origin as the API.
@@ -60,7 +62,7 @@ Ayumi answers with three ideas:
 - **CLI `ayumi-cx`** — `init` writes one environment's configuration and client files; `migrate` reads existing instrumentation and prepares its move to Ayumi.
 - **Terraform** — one self-contained module per cloud, one isolated stack per environment.
 
-Version 1 excludes SMS, web push, outbound webhooks, exports to other services, operator-supplied scripts in messages and cross-site identifiers (SPEC §1.5).
+Version 1 excludes SMS, web push, outbound webhooks, exports sent to other services (files written to your own store are the optional export above), operator-supplied scripts in messages and cross-site identifiers (SPEC §1.5).
 
 ## Principles and security
 
@@ -94,7 +96,7 @@ The full list of security and privacy requirements is in SPEC §16 and §17.
 | Component      | Location                                     | Role                                                                                                              |
 | -------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Core           | `packages/core`                              | Domain model, validation, rule engine, experiments, sanitizer, surfaces, pseudonymization, tokens, statistics.    |
-| API            | `packages/api`                               | HTTP API (Hono) with storage drivers for memory, SQLite, DynamoDB, Firestore and Cosmos DB, and the push worker (a second entry point without a public address). |
+| API            | `packages/api`                               | HTTP API (Hono) with storage drivers for memory, SQLite, DynamoDB, Firestore and Cosmos DB, and the push worker and the export worker (further entry points without a public address). |
 | Admin console  | `packages/admin`                             | Single-page application (React).                                                                                  |
 | CLI            | `packages/cli`                               | `ayumi-cx init` and `ayumi-cx migrate`.                                                                           |
 | Clients        | `packages/clients/{web,ios,android,flutter}` | Single-file clients and their shared conformance vectors.                                                         |
@@ -180,7 +182,7 @@ You need Terraform 1.11 or newer and credentials for the target account in your 
 5. Apply: `terraform -chdir=infra/<cloud> apply -var-file="$PWD/environments/<env>/<cloud>.tfvars"` (Google Cloud and Azure add `-var api_image_tag=<tag>`). With a custom domain, create the records of the `dns_records` output.
 6. Write the final client snippets: `node packages/cli/dist/index.js init --env <env> --public-url <the public_url output>`.
 7. Sign in at the `admin_url` output and enroll the second factor.
-8. Optional: push notifications, as described in [Push notifications](#push-notifications).
+8. Optional: push notifications, as described in [Push notifications](#push-notifications), and the export of your data to your own analytics store, as described in [Exporting data to your own analytics store](#exporting-data-to-your-own-analytics-store).
 
 **Upgrade:** repeat steps 1, 3, 4 and 5 with a new image tag.
 
@@ -500,6 +502,147 @@ Your backend can query segment membership and use the answer with its own delive
 
 One key may ask about 2,000 people at once and 200 more every second; beyond that the answer is `429` with `Retry-After`. In such a request "has not been here for n days" is measured from the person's last activity.
 
+## Exporting data to your own analytics store
+
+Ayumi can write the events it receives, hour by hour, as files into a private store in your own cloud account, so that your own query tools can read them. It is optional and off until you enable it. Nothing leaves your account: the files go to a bucket (AWS, Google Cloud) or a container (Azure) that the Terraform module creates, and only the people and roles you grant can read them (SPEC §11.7).
+
+How it fits together:
+
+- **Copy at ingest.** While export is on, the API keeps a pseudonymized copy of every stored event in the database for 72 hours after the end of its hour. Events received before you enabled export are never exported, because the database cannot be read across visitors.
+- **Hourly worker.** At minute 15 of every hour (UTC) the cloud's own scheduler starts a private **export worker**. It writes the hours that ended at least 10 minutes earlier as gzip-compressed files, so an event appears in the store within about 1 hour and 25 minutes of its arrival. The worker has no public address and reads no secret. On AWS it can only write files under `v1/` of the export store; on Azure it can write anywhere in the container `export`; on Google Cloud its predefined role on that one bucket also reads, lists and deletes (SPEC `SEC-87`).
+- **Files, not a service.** The worker never calls anything outside your account. What reads the files, and where the data goes next, is your decision.
+
+### Turning it on
+
+Add the variables to a Terraform variable file of your own, next to the generated one, and apply:
+
+```hcl
+enable_export         = true
+export_retention_days = 30   # optional; 1 to event_retention_days
+```
+
+```sh
+terraform -chdir=infra/<cloud> apply \
+  -var-file="$PWD/environments/<env>/<cloud>.tfvars" -var-file="$PWD/environments/<env>/export.tfvars"
+```
+
+Run `pnpm build` first on AWS so that `build/lambda-export` exists (Google Cloud and Azure run the API image, which already contains the worker). The `export_store` output names the store, and nothing is created while `enable_export` is `false`.
+
+| Cloud | Store | Worker | Schedule |
+| --- | --- | --- | --- |
+| AWS | S3 bucket `<project>-<env>-export-<hash>`, encrypted, public access blocked, TLS 1.2 or later only | Lambda function `<project>-<env>-export` (arm64, 512 MB, 300 seconds, one at a time) with its own role | EventBridge Scheduler, `cron(15 * * * ? *)`, no retry |
+| Google Cloud | Cloud Storage bucket `<project>-<env>-export-<hash>`, uniform access, public access prevention enforced | Cloud Run job `<project>-<env>-export` (one task, 300 seconds, no retry) with its own service account | Cloud Scheduler, `15 * * * *` UTC |
+| Azure | Container `export` in the storage account of the uploaded images, private, no shared key | Container Apps job `<project>-<env>-export` (0.25 vCPU, 0.5 GiB, 300 seconds, parallelism 1, no retry) with its own managed identity | Schedule trigger `15 * * * *` UTC |
+
+Files are deleted `export_retention_days` days after they were written (a lifecycle rule, up to about a day late; on Google Cloud and Azure it covers every file of the store). The API's identity has no access to the store. Only the principals you grant, and on Google Cloud the worker, can read the files.
+
+### Granting read access
+
+Grant read access only to the people and roles that analyse the data. The files are pseudonymous personal data (see below).
+
+```sh
+# AWS: attach to the analysts' role or group (the bucket has no bucket policy that grants anything)
+#   s3:ListBucket on arn:aws:s3:::<export_store>      s3:GetObject on arn:aws:s3:::<export_store>/v1/*
+# Google Cloud
+gcloud storage buckets add-iam-policy-binding gs://<export_store> \
+  --member=group:analysts@example.org --role=roles/storage.objectViewer
+# Azure (the container is the export_store output; use its resource id as scope)
+az role assignment create --assignee <analyst object id> --role "Storage Blob Data Reader" \
+  --scope <storage account id>/blobServices/default/containers/export
+```
+
+### Files and rows
+
+```
+v1/events/dt=2026-12-20/09-0000.ndjson.gz     events received 09:00–09:59 UTC on 2026-12-20
+v1/erasures/dt=2026-12-20/09-0000.ndjson.gz   erasures made 09:00–09:59 UTC
+```
+
+Each file is UTF-8 newline-delimited JSON, one row per line, compressed with gzip (`Content-Type: application/gzip`, no `Content-Encoding`). `dt=` and the hour are the **UTC time of receipt** (`received_at`), not of the event: an event can arrive up to 7 days after it occurred, so filter on `occurred_at` when you analyse by the day of occurrence. A busy hour has several files (`-0000`, `-0001`, …). New columns may be added to `v1`; a change of meaning would start `v2`.
+
+| Column | Content |
+| --- | --- |
+| `event_key` | Identifies the event; unique within the environment. Use it to remove duplicates. |
+| `type`, `name` | Event type; the name of a custom event |
+| `occurred_at`, `received_at` | UTC timestamps `yyyy-MM-ddTHH:mm:ss.SSSZ` |
+| `subject_key`, `subject_kind` | Keyed value of the profile; `anonymous` or `identified` |
+| `device_key`, `session_key` | Keyed values of the visitor and of the session (absent when unknown) |
+| `platform`, `source` | As stored |
+| `page_url`, `page_path`, `referrer_origin`, `screen_name` | The stored page URL and path, the origin of the referrer only, the stored screen name |
+| `dwell_ms`, `max_scroll_percent` | As stored |
+| `properties_json` | The stored properties as JSON text |
+| `properties_dropped` | `true` when an oversized row lost its properties |
+| `campaign_id`, `campaign_arm`, `campaign_revision`, `campaign_label`, `campaign_dismiss_reason`, `campaign_render_error`, `campaign_applied` | Campaign events (`campaign_label` is the label the client sends with a click, up to 64 characters) |
+| `push_campaign_id`, `push_applied` | Push opens |
+| `device_type`, `locale`, `timezone`, `app_version`, `os_version` | Device |
+
+A column without a value is left out of the row. The keyed values are the first 16 bytes of an HMAC-SHA-256 under a key derived from the environment's master secret, written as 22 characters; they are the same for the same person within one environment, differ between environments, and cannot be recomputed from outside.
+
+### Reading the files
+
+- **Duplicates.** Export is at least once. The same event can appear twice, so keep one row per `event_key`.
+- **Erasures.** When a profile is erased (SPEC §12.4), the files already written are not rewritten. The erasure is written as a row `{ "erased_at", "subject_key" }` under `v1/erasures/`. Remove from your own copy the rows whose `subject_key` matches and whose `received_at` is **before** `erased_at`; rows received later belong to events that arrived after the erasure and stay.
+- **Gaps.** If the worker falls behind by more than 72 hours (see "Keeping up"), the hours it could not write are lost and recorded as missed.
+
+With only `gzip` and `jq`, after copying the files to a directory:
+
+```sh
+# events per name, once per event
+gzip -dc v1/events/dt=*/*.ndjson.gz | jq -s -c 'unique_by(.event_key) | group_by(.name) | map({name: .[0].name, events: length})'
+
+# apply the erasures
+gzip -dc v1/erasures/dt=*/*.ndjson.gz | jq -s 'group_by(.subject_key) | map({key: .[0].subject_key, value: (map(.erased_at) | max)}) | from_entries' > erased.json
+gzip -dc v1/events/dt=*/*.ndjson.gz | jq -s -c --slurpfile erased erased.json \
+  'unique_by(.event_key) | map(select(($erased[0][.subject_key] // "") <= .received_at))'
+```
+
+Copy the files with the cloud's own tool: `aws s3 sync s3://<export_store>/v1/ v1/`, `gcloud storage cp -r gs://<export_store>/v1 .` or `az storage blob download-batch --auth-mode login --account-name <account> -s export -d .`.
+
+To query the files in place, point your cloud's own query service at the store with the partition `dt`. The statements below are examples that have not been run against the services; check them with your own account.
+
+```sql
+-- AWS: define the table once in the Athena query editor, then query it with a dt filter
+CREATE EXTERNAL TABLE ayumi_events (
+  event_key string, type string, name string, occurred_at string, received_at string,
+  subject_key string, subject_kind string, device_key string, session_key string,
+  platform string, source string, page_url string, page_path string, referrer_origin string,
+  screen_name string, dwell_ms bigint, max_scroll_percent int, properties_json string
+)
+PARTITIONED BY (dt string)
+ROW FORMAT SERDE 'org.openx.data.jsonserde.JsonSerDe'
+LOCATION 's3://<export_store>/v1/events/'
+TBLPROPERTIES ('projection.enabled' = 'true', 'projection.dt.type' = 'date',
+  'projection.dt.format' = 'yyyy-MM-dd', 'projection.dt.range' = '<first day of export>,NOW',
+  'storage.location.template' = 's3://<export_store>/v1/events/dt=${dt}/');
+```
+
+```sh
+# Google Cloud: an external table with the date as a partition column
+bq mkdef --source_format=NEWLINE_DELIMITED_JSON --autodetect \
+  --hive_partitioning_mode=AUTO --hive_partitioning_source_uri_prefix=gs://<export_store>/v1/events \
+  "gs://<export_store>/v1/events/*" > events.def
+bq mk --external_table_definition=events.def <dataset>.ayumi_events
+```
+
+On Azure, copy the files with `az storage blob download-batch` as above, or load them into the warehouse you use with its own import from a storage container.
+
+### Personal data and retention
+
+- **The files are pseudonymous personal data.** No column holds a visitor id, user id, e-mail address, IP address, user-agent string, page title or push token. But the person-level keys link all rows of one person, and the page URL, page path, screen name, `campaign_label` and `properties_json` are exported as stored: whatever your code recorded in them, a member number or a name for instance, is exported too (SPEC §5.5 filters what is stored, and `PRIV-16` describes the rest). Anyone who can read the store and send one event as a known visitor or user can find that person's keys and then follow them through every file. Treat the files like personal data and keep the readers few.
+- **Retention.** A written file stays `export_retention_days` days (30 by default) plus up to about a day, and an exported row can outlive its event by up to about 11 days at the longest setting (SPEC `PRIV-07`). In the local topology (`AYUMI_EXPORT_STORAGE=directory`) nothing deletes the files; remove them yourself. An erasure does not change files already written. The data you load into your own analytics tools is yours to delete, using the erasure rows.
+- **Switching it off.** With `enable_export = false` the API stops writing the copies. It keeps writing the erasure records, so when export is switched on again, the rows of profiles erased in the meantime are left out of the files. Erasures made while export is off still cannot reach what you already loaded: delete that data yourself when you switch it off, or leave export on. On AWS and Google Cloud, switching it off deletes the export bucket together with its files, whatever `deletion_protection` says, because nothing would delete the files once the lifecycle rule is gone; load what you need first. If `apply` fails to delete the store, delete the files by hand. Do not delete the store by hand while export is on: on Google Cloud the bucket name could then be taken by someone else, and the worker would write to it. After export is switched on again, the console can list the hours while it was off as missed, although no event was lost.
+- **Not exported.** Events received before export was enabled, preview events, aggregates and profile properties.
+
+### Keeping up
+
+The worker reads the database at a limited pace (`AYUMI_EXPORT_READ_BYTES_PER_SECOND`, 409,600 bytes per second by default), for at most 220 seconds per run: about 90 MB, or about 150,000 stored events of 0.6 KB, per hour. At about 100 million events a month or more it falls behind, and hours older than 72 hours are lost. On AWS the pace is a quarter of `max_read_request_units` in 4 KiB units, so raise that variable to raise the pace; the copies also use the table's write ceiling (`max_write_request_units`) together with ingestion, so raise it as well when you run close to it. On Google Cloud and Azure the pace is fixed because Firestore and Cosmos DB serverless have no ceiling you set.
+
+### Checking that it works
+
+1. Send some events and, after 15 minutes past the next full hour (UTC), list the store: the worker exports the hour that has just ended, and its files appear under `v1/events/dt=<date>/`. An hour in which no event was received produces no file.
+2. The worker logs one line per run, `export_run_done` with the numbers of files and rows (and `export_run_failed` when a run fails), in the log group of the function or job. It logs no row, key or location credential.
+3. `GET /v1/admin/export/status` (permission `settings:read`) answers whether export is configured, the retention, the end of the last exported hour, the last run, the hours that were missed and a stop caused by too many erasures (`erasure_backlog`, SPEC §11.7). The Settings page of the admin console shows the same status in its section “Export for analytics”, with warnings for a delay of three hours or more, missed hours and a stop.
+
 ## Migrating existing instrumentation
 
 `ayumi-cx migrate` reads existing tracking calls, script tags, message templates and delivery definitions (JavaScript, TypeScript, HTML, Swift, Kotlin, Java, Dart, CSS, JSON) and writes everything needed to move them to Ayumi. It never touches your source tree unless you pass `--apply`, and then only after a second confirmation and only for files without uncommitted changes.
@@ -687,6 +830,52 @@ Arithmetic: 10.8 M RU for the sends + 26,000 for idle starts + 1.5 M for registr
 - **The decision behind these figures:** push is allowed to cost a small amount for large audiences, because reading every registered device (and, for segments, the profiles) on every send is billed per read on all three clouds: DynamoDB on demand and Cosmos DB serverless have no free request tier, and Firestore's free reads cover about 13,000 devices at 3 sends a day. Storage and compute stay within the free tiers everywhere. The figures differ slightly from the design estimate (0.6 / 2.9 / 3.6 USD) because the CloudFront requests of registrations are included here.
 - **The spend ceiling of push is `dailyLimit`** (`AYUMI_PUSH_DAILY_LIMIT`, default 50,000 devices examined per day, `SEC-86`). At the default, Google Cloud's overrun above the free reads is at most about $0.10 a month for sends to every device and about $0.90 with segments; on AWS the reads of sends come to at most about 0.24 M read units a month (about $0.03, about $0.31 with segments), and on Azure to about 1.8 M RU a month (about $0.51, about $1.07 with segments). `maxDevices` (default 200,000) bounds the stored registrations. Raising `dailyLimit` for large audiences raises the ceiling in proportion.
 - **Charged while idle:** only the stored registrations and receipts in the existing database (about 110 MB at 100,000 devices) and, on AWS, their point-in-time recovery. The worker, its schedule and its identity cost nothing while idle; nothing of push is added to `always_billed`.
+
+### Exporting data to your own store
+
+Export is off unless you enable it, and nothing it creates is charged while idle except the files in the store (by size) and the copies in the database, which each event adds and which expire 72 hours after the end of their hour. The figures below use unit prices read again on **2026-12-20** from the official price lists linked at the end, and are **not measured**.
+
+**Assumptions:** the same traffic for the whole month, one event per API request (every event adds one copy, the most expensive case; a client that sends several events in one request pays less for the copies on Firestore, which bills per document); each copy 0.6 KB in the database; each exported row 400 bytes, 50 bytes compressed; one file per hour and one more for erasures at most (750 files a month); 30 days of files kept; copies in the database for up to 5 days, because the expiry runs late; a run of the worker takes 3 seconds at 1 million events a month and 25 seconds at 10 million on AWS, 10 and 30 seconds on Google Cloud, 20 and 40 seconds on Azure, the time to read the copies at 409,600 bytes per second plus a start (an assumption). Erasure records are too few to count. Cosmos DB: 6 RU per copy written and 1 RU per copy read (an assumption; measure with the `x-ms-request-charge` header).
+
+| Item (AWS) | Unit price | 1 M events | 10 M events |
+| --- | --- | ---: | ---: |
+| DynamoDB writes of the copies | $0.715 / million WRU | $0.72 | $7.15 |
+| DynamoDB reads of the worker (strongly consistent, 4 KB per RRU) | $0.1425 / million RRU | $0.02 | $0.21 |
+| DynamoDB storage and point-in-time recovery of the copies (0.1 and 1 GB) | $0.285 + $0.228 / GB-month | $0.05 | $0.51 |
+| S3 storage (30 days of files) and PUT requests (750) | $0.025 / GB-month, $0.0047 / 1,000 | $0.00 | $0.02 |
+| Lambda duration (arm64, 720 runs, 512 MB) | $0.0000133334 / GB-second | $0.01 | $0.12 |
+| **Total** | | **$0.80** | **$8.01** |
+
+The Lambda requests (720 a month) and the EventBridge Scheduler invocations (720; the first 14 million a month are free, then $1.00 / million) round to $0.00. Arithmetic, 1 M column: 1 M × $0.715 / M; 0.15 M RRU × $0.1425 / M; 0.1 GB × ($0.285 + $0.228); 0.05 GB × $0.025 + 750 × $0.0047 / 1,000; 720 × 3 s × 0.5 GB × $0.0000133334. The 10 M column uses 10 times the events and 25 seconds per run. Each total is the sum of the rounded rows above it.
+
+| Item (Google Cloud) | Unit price | 1 M events | 10 M events |
+| --- | --- | ---: | ---: |
+| Firestore document writes of the copies | $0.115 / 100,000 | $1.15 | $11.50 |
+| Firestore document reads of the worker | $0.038 / 100,000 | $0.38 | $3.80 |
+| Firestore expiry (TTL) deletes of the copies | $0.013 / 100,000 | $0.13 | $1.30 |
+| Firestore storage and point-in-time recovery of the copies (0.1 and 1 GiB) | $0.115 + $0.195 / GiB-month | $0.03 | $0.31 |
+| Cloud Storage storage (Standard, 30 days of files) and Class A operations (750) | $0.023 / GiB-month, $0.005 / 1,000 | $0.00 | $0.02 |
+| Cloud Run job (720 runs, 1 vCPU, 512 MiB, billed for at least 1 minute a run) | $0.000018 / vCPU-second, $0.000002 / GiB-second | $0.82 | $0.82 |
+| **Total** | | **$2.51** | **$17.75** |
+| Cloud Scheduler job, only beyond the 3 free jobs of the billing account | $0.10 / job / 31 days | +$0.10 | +$0.10 |
+
+Arithmetic, 1 M column: 1 M ÷ 100,000 × $0.115, $0.038 and $0.013; 0.1 GiB × ($0.115 + $0.195); 0.05 GiB × $0.023 + 750 × $0.005 / 1,000; 720 × 60 s × 1 vCPU × $0.000018 + 720 × 60 s × 0.5 GiB × $0.000002, because Cloud Run bills a job for at least 1 minute a run. The 10 M column uses 10 times the events; its runs of 30 seconds are billed as 1 minute too. The export job counts with the push and e-mail jobs towards the 3 free Cloud Scheduler jobs of a billing account. Deleting objects by the lifecycle rule is free.
+
+| Item (Azure) | Unit price | 1 M events | 10 M events |
+| --- | --- | ---: | ---: |
+| Cosmos DB serverless request units (6 RU write + 1 RU read per copy) | $0.285 / million RU | $2.00 | $19.95 |
+| Cosmos DB stored data (0.1 and 1 GB; the 7-day continuous backup is free) | $0.2825 / GB-month | $0.03 | $0.28 |
+| Blob storage (Hot LRS, 30 days of files) and write operations (750) | $0.02 / GB-month, $0.05 / 10,000 | $0.00 | $0.01 |
+| Container Apps job (720 runs, 0.25 vCPU, 0.5 GiB) | $0.000024 / vCPU-second, $0.000003 / GiB-second | $0.11 | $0.22 |
+| **Total** | | **$2.14** | **$20.46** |
+
+Arithmetic, 1 M column: 7 M RU × $0.285 / M; 0.1 GB × $0.2825; 0.05 GB × $0.02 + 750 × $0.05 / 10,000; 720 × 20 s × 0.25 vCPU × $0.000024 + 720 × 20 s × 0.5 GiB × $0.000003. The 10 M column uses 10 times the events and 40 seconds per run. Deleting blobs by the lifecycle policy is free.
+
+- **Free tiers, not subtracted:** AWS Lambda 1 million requests and 400,000 GB-seconds a month (the 720 runs use 0.07 % of the requests and 0.27 % of the seconds at 1 M events, 2.25 % of the seconds at 10 M); DynamoDB and Cosmos DB have no free request tier; Firestore 20,000 writes, 50,000 reads and 20,000 deletes a day, which the normal traffic of the environment already uses, so treat the Firestore rows as fully charged; Cloud Run jobs 240,000 vCPU-seconds and 450,000 GiB-seconds a month (based on us-central1 prices; the export job uses 18 % of the vCPU-seconds and 5 % of the GiB-seconds, billed as 1 minute a run); Container Apps 180,000 vCPU-seconds and 360,000 GiB-seconds per subscription a month, shared with the push job (2 % of each at 1 M events, 4 % at 10 M).
+- **Charged while idle (`always_billed`):** the files in the store, by size, until they expire after `export_retention_days`, and the copies and their recovery history in the database. The worker, its schedule and its identity cost nothing while idle. The module names the store in `always_billed` while it exists.
+- **What the worker's pace amounts to:** it reads at most 409,600 bytes per second for at most 220 seconds per run, about 90 MB, which is about 150,000 copies of 0.6 KB, 108 million a month. At that ceiling the reads cost about $2.26 a month on DynamoDB (15.84 million RRU), about $41.04 on Firestore (108 million document reads) and about $30.78 on Cosmos DB serverless (108 million RU at 1 RU per copy, an assumption), and the worker itself runs at most 720 times 300 seconds: about $1.44 on Lambda, $4.10 on Cloud Run and $1.62 on Container Apps. The reads cannot exceed what was written, apart from the repeats after a failed run. The writes of the copies follow ingestion and are bounded by its ceilings (`SEC-37`): on AWS they share the table's write ceiling.
+- **Not included:** what reading the files costs (your query service's charges, and transfer out of the cloud or the region), the hashing time added to each API request (one HMAC per keyed value, assumed small, not measured), logs, and taxes.
+- Sources: AWS Price List API offer files for [S3](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/ap-northeast-1/index.json), [DynamoDB](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonDynamoDB/current/ap-northeast-1/index.json) and [Lambda](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSLambda/current/ap-northeast-1/index.json), [EventBridge](https://aws.amazon.com/eventbridge/pricing/) and [Lambda](https://aws.amazon.com/lambda/pricing/) pricing pages; [Firestore](https://cloud.google.com/firestore/pricing), [Cloud Storage](https://cloud.google.com/storage/pricing), [Cloud Run](https://cloud.google.com/run/pricing) (jobs) and [Cloud Scheduler](https://cloud.google.com/scheduler/pricing); the [Azure Retail Prices API](https://prices.azure.com/api/retail/prices) (`japaneast`, Cosmos DB serverless, Storage Hot LRS) and the [Container Apps](https://azure.microsoft.com/en-us/pricing/details/container-apps/) page.
 
 ### Local
 

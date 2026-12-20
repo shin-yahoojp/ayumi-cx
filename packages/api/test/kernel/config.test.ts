@@ -103,6 +103,7 @@ describe('parseConfig', () => {
       email: null,
       passwordSignIn: true,
       push: null,
+      export: null,
     } satisfies Config)
   })
 
@@ -196,8 +197,8 @@ describe('parseConfig', () => {
     })
   })
 
-  it('knows 79 variables besides PORT', () => {
-    expect(KNOWN_VARIABLES.size).toBe(79)
+  it('knows 87 variables besides PORT', () => {
+    expect(KNOWN_VARIABLES.size).toBe(87)
     expect([...KNOWN_VARIABLES].every((name) => name.startsWith('AYUMI_'))).toBe(true)
   })
 

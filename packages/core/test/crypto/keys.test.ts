@@ -167,9 +167,10 @@ describe('deriveKeys', () => {
     ['pushField', 'push-field', 'AES-GCM'],
     ['pushIndex', 'push-index', 'HMAC'],
     ['pushReceipt', 'push-receipt', 'HMAC'],
+    ['export', 'export', 'HMAC'],
   ] as const
 
-  it('returns exactly the fourteen keys of the key table, none of them extractable', async () => {
+  it('returns exactly the fifteen keys of the key table, none of them extractable', async () => {
     const keys = await deriveKeys(MASTER, 'prod')
     const pushFields = pushPurposes.map(([field]) => field)
     expect(Object.keys(keys).sort()).toEqual(

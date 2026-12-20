@@ -6,6 +6,7 @@ locals {
       "aws_s3_bucket.uploads (${local.names.uploads_bucket}): stored uploaded images are billed by size while idle",
       "aws_cloudwatch_log_group.api (${local.names.log_group}): stored log data is billed by size until it expires",
     ],
+    local.has_export ? ["aws_s3_bucket.export (${local.export_bucket_name}): exported files are billed by size until they expire after ${var.export_retention_days} days, and the table keeps the copies of the last three days"] : [],
     local.waf_owned ? ["aws_wafv2_web_acl.edge (${local.names.web_acl}): the web ACL and its rule carry a fixed charge while idle, and every request is inspected"] : [],
   )
 
@@ -48,6 +49,11 @@ locals {
     ] : [],
     local.has_push && var.push_wif_service_account == "" ? [
       "SEC-83: push_wif_service_account is empty, so the push worker sends the federated token to FCM, which refuses it. Create a service account without a key, grant it the send role and let push_google_member use it (README), then set push_wif_service_account and apply again.",
+    ] : [],
+    local.has_export ? [
+      "PRIV-16: the exported files are personal data under a pseudonym; whoever can read ${local.export_bucket_name} can follow one person across the files. Grant read access only to the people and roles that analyse the data.",
+      "PRIV-07: an exported file stays up to ${var.export_retention_days} days (export_retention_days) plus the delay of the lifecycle rule; erasing a profile does not rewrite a file already written, it adds an erasure record under v1/erasures/.",
+      "SEC-87: the export worker writes to the bucket of this account only and reads no secret; its read rate on the table is ${local.export_read_bytes_per_second} bytes per second, a quarter of max_read_request_units.",
     ] : [],
     ["A billing budget alert on the account is recommended; the ceilings above bound the request rate, not the monthly total."],
   )
@@ -147,4 +153,9 @@ output "push_worker_identity" {
 output "push_google_member" {
   description = "Federated IAM member to grant roles/iam.workloadIdentityUser on the service account to impersonate; <project-number> and <pool> stay to be filled while push_wif_audience is empty. Empty without push."
   value       = local.has_push_identity ? local.push_google_member : ""
+}
+
+output "export_store" {
+  description = "Name of the private bucket that holds the exported analytics files; empty without enable_export."
+  value       = local.has_export ? aws_s3_bucket.export[0].id : ""
 }

@@ -105,6 +105,8 @@ async function eraseDeviceStep(deps: ModuleDeps, profileId: string, progress: Pr
   }
   const { device } = current
   const limit = Math.min(ERASE_PAGE, progress.budget)
+  const subjects = device.merged ? [profileId, VISITOR_PREFIX + device.visitorId] : [profileId]
+  await deps.repositories.exports.recordErasure(subjects)
   const page = await deps.repositories.events.erase(VISITOR_PREFIX + device.visitorId, {
     limit,
     select: deviceSelector(profileId, device),
@@ -126,6 +128,7 @@ async function eraseOwnStep(deps: ModuleDeps, profileId: string, progress: Progr
   const state = progress.state
   if (state.s !== 'own') return
   const limit = Math.min(ERASE_PAGE, progress.budget)
+  await deps.repositories.exports.recordErasure([profileId])
   const page = await deps.repositories.events.erase(profileId, {
     limit,
     select: ownSelector(profileId),

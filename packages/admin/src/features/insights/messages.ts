@@ -388,6 +388,10 @@ export const insightMessages = defineMessages({
       'Aggregated counts are not changed, because they contain no identifiers. Copies in the live event view expire within 24 hours.',
     profileEraseBackups:
       'The erased data remains in the database’s point-in-time recovery until that recovery window has passed.',
+    profileEraseExported:
+      'Export for analytics is set up. Later exports leave this profile’s events out, but files already exported are not rewritten: their rows stay in the export store for {days} days after they were written, and the deletion can take up to about one more day. The next export writes a file that records this erasure; remove the profile’s data from your own analytics store with it.',
+    profileEraseExportUnknown:
+      'Whether export for analytics is set up could not be checked. If it is, files already exported are not rewritten: their rows stay in the export store until it deletes them after the retention set for export. The next export writes a file that records this erasure; remove the profile’s data from your own analytics store with it.',
     profileEraseWord: 'erase',
     profileEraseConfirm: 'Erase profile',
     profileEraseProgress: 'Erasing… {pages} pages done, {erased} records deleted.',
@@ -783,6 +787,10 @@ export const insightMessages = defineMessages({
     profileEraseKept:
       '集計済みの数値は個人を特定する情報を含まないため、変わりません。ライブイベントの写しは 24 時間以内に消えます。',
     profileEraseBackups: '消したデータも、バックアップにはしばらく残ります。',
+    profileEraseExported:
+      '分析用のデータの書き出しが設定されています。この利用者のイベントは、これからの書き出しには含まれません。ただし、すでに書き出したファイルは書き換えないので、そこにある行は書き出してから {days} 日、置き場所に残ります。削除までに、さらに 1 日ほどかかることがあります。消去したことを記録したファイルを次の書き出しで出すので、自社の分析基盤に取り込んだデータは、その記録をもとに消してください。',
+    profileEraseExportUnknown:
+      '分析用のデータの書き出しが設定されているかを確かめられませんでした。設定されている場合、すでに書き出したファイルは書き換えないので、そこにある行は書き出しの保存日数が過ぎて削除されるまで置き場所に残ります。消去したことを記録したファイルを次の書き出しで出すので、自社の分析基盤に取り込んだデータは、その記録をもとに消してください。',
     profileEraseWord: '消去',
     profileEraseConfirm: 'プロフィールを消去',
     profileEraseProgress: '消去中… {pages} ページ完了、{erased} 件を削除しました。',

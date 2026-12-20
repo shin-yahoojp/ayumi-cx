@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { statSync } from 'node:fs'
-import { createServer as createHttp2Server } from 'node:http2'
+import { createServer } from 'node:http2'
 import type { Http2Server } from 'node:http2'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
@@ -23,30 +23,7 @@ const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const serverBundle = join(packageRoot, 'dist', 'server', 'index.mjs')
 const lambdaBundle = join(packageRoot, 'dist', 'lambda', 'index.mjs')
 const children: ChildProcess[] = []
-const stubDatabases: Http2Server[] = []
-
-// A gRPC peer that answers every call with NOT_FOUND, an error neither the SDK nor the driver retries.
-// An unreachable host is retried by both and keeps the start-up waiting for minutes.
-function startStubFirestore(): Promise<string> {
-  const server = createHttp2Server()
-  stubDatabases.push(server)
-  server.on('stream', (stream) => {
-    stream.respond(
-      {
-        ':status': 200,
-        'content-type': 'application/grpc',
-        'grpc-status': '5',
-        'grpc-message': 'the database does not exist',
-      },
-      { endStream: true },
-    )
-  })
-  return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
-      resolve(`127.0.0.1:${String((server.address() as AddressInfo).port)}`)
-    })
-  })
-}
+const fakeServers: Http2Server[] = []
 
 function bundleEnvironment(overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   return {
@@ -138,6 +115,31 @@ function sendFromClient(base: string, path: string, fields: Record<string, unkno
   })
 }
 
+// A refused connection is UNAVAILABLE, which the SDK and the driver both retry for minutes at
+// start-up. NOT_FOUND is retried by neither, so the start-up gives up within seconds.
+function startUnusableFirestore(): Promise<string> {
+  const server = createServer()
+  fakeServers.push(server)
+  server.on('stream', (stream) => {
+    stream.on('error', () => undefined)
+    stream.resume()
+    stream.respond(
+      {
+        ':status': 200,
+        'content-type': 'application/grpc',
+        'grpc-status': '5',
+        'grpc-message': 'database not found',
+      },
+      { endStream: true },
+    )
+  })
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve(`127.0.0.1:${String((server.address() as AddressInfo).port)}`)
+    })
+  })
+}
+
 async function collect(stream: NodeJS.ReadableStream | null): Promise<string> {
   if (stream === null) return ''
   let text = ''
@@ -154,7 +156,7 @@ beforeAll(() => {
 
 afterAll(() => {
   for (const child of children) if (child.exitCode === null) child.kill('SIGKILL')
-  for (const server of stubDatabases) server.close()
+  for (const server of fakeServers) server.close()
 })
 
 describe('bundles', () => {
@@ -399,15 +401,15 @@ describe('bundles', () => {
   it.each([
     [
       'firestore',
-      async () => ({
+      async (): Promise<Record<string, string>> => ({
         AYUMI_STORAGE: 'firestore',
         AYUMI_FIRESTORE_DATABASE: 'ayumi-test',
-        FIRESTORE_EMULATOR_HOST: await startStubFirestore(),
+        FIRESTORE_EMULATOR_HOST: await startUnusableFirestore(),
       }),
     ],
     [
       'cosmosdb',
-      () =>
+      (): Promise<Record<string, string>> =>
         Promise.resolve({
           AYUMI_STORAGE: 'cosmosdb',
           AYUMI_COSMOS_ENDPOINT: 'https://127.0.0.1:9/',

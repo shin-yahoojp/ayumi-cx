@@ -447,6 +447,55 @@ describe('Profiles', () => {
     expect(result.api.requestsTo('POST', '/profiles/lookup')).toHaveLength(2)
   })
 
+  it('names the export retention in the erasure dialog while export is set up', async () => {
+    const result = renderWithApp('/profiles', { role: 'admin' })
+    serveLookup(result.api)
+    result.api.on(
+      'GET',
+      '/export/status',
+      json({ configured: true, retentionDays: 14, missed: [], missedErasures: [] }),
+    )
+    await lookUp(result)
+    expect(result.api.requestsTo('GET', '/export/status')).toHaveLength(0)
+    await chooseErase(result.user)
+    const dialog = screen.getByRole('alertdialog', { name: 'Erase this profile?' })
+    expect(await within(dialog).findByText(/stay in the export store for 14 days/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/up to about one more day/)).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(/The next export writes a file that records this erasure/),
+    ).toBeInTheDocument()
+  })
+
+  it('says nothing about export in the erasure dialog while export is not set up', async () => {
+    const result = renderWithApp('/profiles', { role: 'admin' })
+    serveLookup(result.api)
+    await lookUp(result)
+    await chooseErase(result.user)
+    const dialog = screen.getByRole('alertdialog', { name: 'Erase this profile?' })
+    await vi.waitFor(() => {
+      expect(result.api.requestsTo('GET', '/export/status')).toHaveLength(1)
+    })
+    expect(within(dialog).getByText(/point-in-time recovery/)).toBeInTheDocument()
+    await vi.waitFor(() => {
+      expect(within(dialog).queryByText(/export store/)).not.toBeInTheDocument()
+    })
+  })
+
+  it('says that exported rows may stay when the export status cannot be read', async () => {
+    const result = renderWithApp('/profiles', { role: 'admin' })
+    serveLookup(result.api)
+    result.api.on('GET', '/export/status', apiError(500, 'internal_error'))
+    await lookUp(result)
+    await chooseErase(result.user)
+    const dialog = screen.getByRole('alertdialog', { name: 'Erase this profile?' })
+    await vi.waitFor(() => {
+      expect(result.api.requestsTo('GET', '/export/status')).toHaveLength(1)
+    })
+    expect(
+      within(dialog).getByText(/Whether export for analytics is set up could not be checked/),
+    ).toBeInTheDocument()
+  })
+
   it('cancels the erasure dialog without calling the API', async () => {
     const result = renderWithApp('/profiles', { role: 'admin' })
     serveLookup(result.api)

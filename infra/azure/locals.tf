@@ -127,6 +127,7 @@ locals {
 
   api_plain_env = merge(
     local.email_env,
+    local.export_api_env,
     {
       PORT                         = tostring(local.api_port)
       AYUMI_ENV                    = var.env

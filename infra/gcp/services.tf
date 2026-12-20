@@ -10,7 +10,7 @@ locals {
       "storage.googleapis.com",
     ],
     var.enable_edge ? ["compute.googleapis.com"] : [],
-    local.has_email || var.push_fcm_project_id != "" ? ["cloudscheduler.googleapis.com"] : [],
+    local.has_email || local.has_export || var.push_fcm_project_id != "" ? ["cloudscheduler.googleapis.com"] : [],
   ))
 }
 

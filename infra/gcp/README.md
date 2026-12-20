@@ -11,6 +11,7 @@ One self-contained Terraform root module that creates one Ayumi environment in o
 | Secrets | Secret Manager secrets for the master, token, identity and (with an edge) edge secrets and for the password hashes, replicated only to the chosen region. |
 | Identity | One service account for the API with read and write on the one database (an IAM condition on the database name), `secretmanager.secretAccessor` on each of its own secrets, `storage.objectUser` on the image bucket, and nothing else. |
 | Uploaded images | Cloud Storage bucket `<project>-<env>-uploads-<suffix>` (private, not versioned), the API's object role on it, and the `storage.googleapis.com` service. |
+| Optional, `enable_export` | Export bucket, export job, its service account and schedule (see "Export to your own analytics store") |
 | Images | Artifact Registry repository `<project>-<env>-images-<suffix>` (immutable tags, old images expire) when `create_registry` is true. |
 | Logs | A log bucket with `log_retention_days` retention that receives the application logs of the service; an exclusion that keeps the service's request logs, which record client addresses, and its duplicate application logs out of the project's default bucket. |
 | Edge (`enable_edge = true`) | Global external Application Load Balancer with a Google-managed certificate for `custom_domain`, a TLS policy with TLS 1.2 as the minimum and the restricted cipher profile, an HTTP listener that only redirects to HTTPS, a serverless endpoint group, two backend services (`/v1/*` without cache, everything else with Cloud CDN honoring the origin's cache headers), redirects of `/` and `/admin` to `/admin/`, request headers carrying the edge secret and the client address, load balancer request logs switched off, and an optional Cloud Armor rate-limit policy (`enable_waf`). The Cloud Run service then accepts traffic from the load balancer only and has no default address. |
@@ -104,6 +105,8 @@ Google Cloud variables:
 | `push_fcm_project_id` | string | `""` | Firebase project of the apps (`AYUMI_PUSH_FCM_PROJECT_ID`); empty means no push resource |
 | `push_max_devices`, `push_daily_limit`, `push_tick_minutes`, `push_concurrency` | number | `200000`, `50000`, `1`, `20` | 1–1000000, 0–1000000 (0 pauses sending), 1–15, 1–50 |
 | `push_wif_audience`, `push_wif_service_account` | string | `""` | Refused on GCP: the worker uses its own service account |
+| `enable_export` | bool | `false` | Writes the received events, hour by hour, as files into a private bucket of this project (`AYUMI_EXPORT`); off creates no export resource |
+| `export_retention_days` | number | `30` | Days an exported file stays in the bucket (`AYUMI_EXPORT_RETENTION_DAYS`), at least 1, and at most `event_retention_days` while `enable_export` is true |
 | `max_request_concurrency` | number | `40` | Spend ceiling, 1 to 40. The specification fixes the value at most 40 and names it a ceiling variable in `SEC-37`, but lists no variable for it. |
 
 ## Outputs
@@ -123,6 +126,7 @@ Google Cloud variables:
 | `image_repository` | Path to tag and push the API image to; `null` when `create_registry` is false |
 | `push_worker_identity` | E-mail of the push worker's service account; empty without push |
 | `push_google_member` | `serviceAccount:<that e-mail>`, the member to grant the send role on the Firebase project; empty without push |
+| `export_store` | Name of the private bucket that holds the exported analytics files; empty without `enable_export` |
 
 ## Uploaded images
 
@@ -145,6 +149,18 @@ Off while `push_fcm_project_id` is empty: no push resource exists. With it (one 
 
 The worker authenticates to Google with its own service account through the metadata server; no key exists (`SEC-83`), and `push_wif_audience` and `push_wif_service_account` are refused on GCP. Its request logs are kept out of the default bucket like the API's. Nothing of push is billed while idle; `push_daily_limit` bounds the Firestore reads of a day (`SEC-86`).
 
+## Export to your own analytics store
+
+Off while `enable_export` is `false`: no export resource exists, the Cloud Scheduler API stays off unless push or e-mail needs it, and the API gets no `AYUMI_EXPORT*` variable (SPEC §11.7, §19.1). With `enable_export = true` the module creates:
+
+- a Cloud Storage bucket `<project>-<env>-export-<hash>` in the region (uniform bucket-level access, public access prevention enforced, not versioned, no soft delete) with a lifecycle rule that deletes every object `export_retention_days` days after it was written. The bucket has `force_destroy` whatever `deletion_protection` says: switching export off deletes it with its files, because nothing else would delete them once the lifecycle rule is gone (`PRIV-07`);
+- the service account `<project>-<env>-export` with `roles/datastore.user` limited to the environment's database like the API, `roles/storage.objectUser` on the export bucket alone, and no access to Secret Manager or to the image bucket;
+- the Cloud Run job `<project>-<env>-export` from the API image with the command `node /app/dist/export-worker/index.mjs --once` (one task, no retry, 300 seconds, the default 1 vCPU and 512 MiB), whose environment holds only the variables the worker reads and no secret reference;
+- the service account `<project>-<env>-export-tick`, which holds `roles/run.invoker` on that job alone (`SEC-85`), and a Cloud Scheduler job `15 * * * *` (UTC) that starts it with an OAuth token of that account, without retry;
+- on the API, `AYUMI_EXPORT=on` and `AYUMI_EXPORT_RETENTION_DAYS`.
+
+Limits to know. The worker holds the predefined role `roles/storage.objectUser` on the export bucket, which also reads, lists and deletes there; it touches no other bucket. A custom role with only `storage.objects.create` and `storage.objects.delete` would also let it overwrite files, but is not used. Firestore cannot restrict access by partition, so the worker has the same database role as the API and the push worker. The worker writes to the bucket by its name and does not check the owning project: do not delete the bucket by hand while export is on, because a bucket of the same name created elsewhere could then receive the files; switch export off instead. The module sets no minimum TLS version for Cloud Storage. The export job is one more Cloud Scheduler job; its cost is in the root README. The worker reads at most 409,600 bytes per second. The files and the way to read them are described in the README at the repository root.
+
 ## Spend ceilings (SEC-37)
 
 - At most `max_instances` instances, each accepting at most `max_request_concurrency` concurrent requests: with the defaults 10 instances and 400 concurrent requests, each instance with `memory_mb` of memory and one vCPU. A request runs for at most 60 seconds.
@@ -158,6 +174,7 @@ Cloud Run scales to zero and is not charged while idle. These are charged withou
 - Firestore storage, index entries and the point-in-time-recovery history.
 - Every active Secret Manager secret version.
 - Stored log data, stored container images and the uploaded images in the image bucket.
+- With `enable_export`: the exported files in the export bucket, by size, until they expire.
 - With `enable_edge`: both forwarding rules of the load balancer.
 - With `enable_waf` and no `waf_policy_id`: the Cloud Armor policy.
 

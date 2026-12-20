@@ -25,7 +25,11 @@ export interface EraseOutcome {
 }
 
 export interface EventsRepository {
-  store(subject: string, events: readonly StoredEvent[]): Promise<void>
+  store(
+    subject: string,
+    events: readonly StoredEvent[],
+    extra?: readonly DocumentInput<unknown>[],
+  ): Promise<void>
   history(subject: string, page: EventPageOptions): Promise<EventPage>
   erase(subject: string, options: EraseOptions): Promise<EraseOutcome>
 }
@@ -50,9 +54,9 @@ export function createEventsRepository(deps: EventsDependencies): EventsReposito
   }
 
   return {
-    async store(subject, events): Promise<void> {
+    async store(subject, events, extra = []): Promise<void> {
       if (events.length === 0) return
-      await store.batchPut(events.map((event) => document(subject, event)))
+      await store.batchPut([...events.map((event) => document(subject, event)), ...extra])
     },
 
     async history(subject, page): Promise<EventPage> {

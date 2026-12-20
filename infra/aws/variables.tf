@@ -719,3 +719,36 @@ variable "lambda_email_package_dir" {
   default     = "../../build/lambda-email"
   description = "Directory containing the built subscriber email Lambda handler."
 }
+
+variable "enable_export" {
+  type        = bool
+  default     = false
+  description = "Writes the received events, hour by hour, as files into a private bucket of this account (AYUMI_EXPORT). Off creates no export resource."
+
+  validation {
+    condition     = !var.enable_export || var.max_read_request_units >= 4
+    error_message = "enable_export needs max_read_request_units of at least 4, because the export worker reads with a quarter of it."
+  }
+}
+
+variable "export_retention_days" {
+  type        = number
+  default     = 30
+  description = "Days an exported file stays in the bucket (AYUMI_EXPORT_RETENTION_DAYS), at least 1, and at most event_retention_days while enable_export is true."
+
+  validation {
+    condition     = var.export_retention_days == floor(var.export_retention_days) && var.export_retention_days >= 1 && (!var.enable_export || var.export_retention_days <= var.event_retention_days)
+    error_message = "export_retention_days must be a whole number of at least 1, and at most event_retention_days while enable_export is true."
+  }
+}
+
+variable "lambda_export_package_dir" {
+  type        = string
+  default     = "../../build/lambda-export"
+  description = "Directory with the export worker bundle (index.mjs) produced by the build. Read only while enable_export is true."
+
+  validation {
+    condition     = var.lambda_export_package_dir != ""
+    error_message = "lambda_export_package_dir must not be empty."
+  }
+}

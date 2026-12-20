@@ -80,7 +80,7 @@ function customNames(events: readonly StoredEvent[], registered: ReadonlySet<str
 
 export function createIngestion(deps: IngestionDeps): Ingestion {
   const { config, logger } = deps
-  const { profiles, events, statistics, eventNames, feed, installation } = deps.repositories
+  const { profiles, events, statistics, eventNames, feed, installation, exports } = deps.repositories
 
   function charge(input: IngestInput, progress: Progress, profileId: string): void {
     if (input.beforeNewProfile === undefined || progress.charged.has(profileId)) return
@@ -133,7 +133,8 @@ export function createIngestion(deps: IngestionDeps): Ingestion {
     if (resolved.profile === null && (created || result.stored.length > 0)) {
       charge(input, progress, resolved.profileId)
     }
-    await events.store(partitionOf(input.subject), result.stored)
+    const partition = partitionOf(input.subject)
+    await events.store(partition, result.stored, await exports.bufferDocuments(partition, result.stored))
     let current: Current = { ...resolved }
     if (created || changed) {
       const condition: PutCondition =

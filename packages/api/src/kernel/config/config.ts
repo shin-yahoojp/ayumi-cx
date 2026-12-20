@@ -99,6 +99,15 @@ export const PUSH_DEFAULT_ORIGINS = Object.freeze({
   iam: 'https://iamcredentials.googleapis.com',
 })
 
+export interface ExportConfig {
+  readonly retentionDays: number
+}
+
+export const EXPORT_DEFAULTS = Object.freeze({
+  retentionDays: 30,
+  readBytesPerSecond: 409_600,
+})
+
 export interface EmailConfig {
   readonly from: string
   readonly monthlyLimit: number
@@ -154,6 +163,7 @@ export interface Config {
   readonly webManifestPath: string | null
   readonly logLevel: LogLevel
   readonly push: PushConfig | null
+  readonly export: ExportConfig | null
 }
 
 export type ViolationProblem = 'missing' | 'malformed' | 'unknown' | 'weak_secret' | 'insecure' | 'conflict'
@@ -266,6 +276,14 @@ export const SETTING_VARIABLES = [
   'AYUMI_PUSH_FCM_ORIGIN',
   'AYUMI_PUSH_STS_ORIGIN',
   'AYUMI_PUSH_IAM_ORIGIN',
+  'AYUMI_EXPORT',
+  'AYUMI_EXPORT_RETENTION_DAYS',
+  'AYUMI_EXPORT_READ_BYTES_PER_SECOND',
+  'AYUMI_EXPORT_STORAGE',
+  'AYUMI_EXPORT_DIR',
+  'AYUMI_EXPORT_S3_BUCKET',
+  'AYUMI_EXPORT_GCS_BUCKET',
+  'AYUMI_EXPORT_BLOB_CONTAINER',
 ] as const
 
 export const KNOWN_VARIABLES: ReadonlySet<string> = new Set<string>([
@@ -292,6 +310,7 @@ const DOMAIN_PATTERN =
   /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/
 const MAX_ALLOWED_DOMAINS = 50
 const LARGE_INTEGER_PATTERN = /^(?:0|[1-9][0-9]{0,6})$/
+const BYTE_RATE_PATTERN = /^[1-9][0-9]{3,8}$/
 const WIF_AUDIENCE_PATTERN =
   /^\/\/iam\.googleapis\.com\/projects\/[0-9]{1,20}\/locations\/global\/workloadIdentityPools\/[a-z0-9-]{4,32}\/providers\/[a-z0-9-]{4,32}$/
 const WIF_SERVICE_ACCOUNT_PATTERN =
@@ -466,6 +485,18 @@ const settingSchemas = {
   AYUMI_PUSH_FCM_ORIGIN: originSchema,
   AYUMI_PUSH_STS_ORIGIN: originSchema,
   AYUMI_PUSH_IAM_ORIGIN: originSchema,
+  AYUMI_EXPORT: switchSchema,
+  AYUMI_EXPORT_RETENTION_DAYS: integerSchema(1, 3650),
+  AYUMI_EXPORT_READ_BYTES_PER_SECOND: z
+    .string()
+    .regex(BYTE_RATE_PATTERN)
+    .transform(Number)
+    .pipe(z.int().min(4096).max(100_000_000)),
+  AYUMI_EXPORT_STORAGE: z.enum(['memory', 'directory', 's3', 'gcs', 'azure-blob']),
+  AYUMI_EXPORT_DIR: pathSchema,
+  AYUMI_EXPORT_S3_BUCKET: z.string().regex(BUCKET_NAME_PATTERN),
+  AYUMI_EXPORT_GCS_BUCKET: z.string().regex(BUCKET_NAME_PATTERN),
+  AYUMI_EXPORT_BLOB_CONTAINER: z.string().regex(CONTAINER_NAME_PATTERN),
 } as const
 
 type SettingName = keyof typeof settingSchemas
@@ -754,6 +785,23 @@ function readPush(
   return { projectId, credentials, ...push }
 }
 
+// §11.7, §18.2: the API reads only the switch and the retention of the files; the rest belongs to the worker.
+function readExport(reader: Reader, eventRetentionDays: number): ExportConfig | null {
+  const enabled = reader.optional('AYUMI_EXPORT') ?? false
+  const retentionDays = reader.optional('AYUMI_EXPORT_RETENTION_DAYS')
+  if (!enabled) {
+    if (reader.text('AYUMI_EXPORT_RETENTION_DAYS') !== undefined) {
+      reader.report('AYUMI_EXPORT_RETENTION_DAYS', 'conflict', 'is set while AYUMI_EXPORT is not on')
+    }
+    return null
+  }
+  const days = retentionDays ?? EXPORT_DEFAULTS.retentionDays
+  if (days > eventRetentionDays) {
+    reader.report('AYUMI_EXPORT_RETENTION_DAYS', 'conflict', 'is greater than AYUMI_EVENT_RETENTION_DAYS')
+  }
+  return { retentionDays: days }
+}
+
 function readSecrets(reader: Reader, provider: SecretsProvider): SecretValues {
   const values: Partial<Record<SecretName, string>> = {}
   for (const name of Object.keys(SECRET_VARIABLES) as SecretName[]) {
@@ -833,6 +881,7 @@ export function parseConfig(variables: EnvironmentVariables): ConfigResult {
     logLevel: reader.optional('AYUMI_LOG_LEVEL') ?? 'info',
     imageTotalBytes: (reader.optional('AYUMI_IMAGE_TOTAL_MB') ?? DEFAULT_IMAGE_TOTAL_MB) * MEBIBYTE,
   }
+  const exportConfig = readExport(reader, optional.eventRetentionDays)
   const secrets = readSecrets(reader, secretsProvider)
 
   if (
@@ -867,6 +916,7 @@ export function parseConfig(variables: EnvironmentVariables): ConfigResult {
     staticDir,
     webManifestPath: manifest ?? (staticDir === null ? null : join(staticDir, WEB_MANIFEST_FILE)),
     push,
+    export: exportConfig,
   })
   environmentSecrets.set(config, secrets)
   return { ok: true, config }
@@ -874,6 +924,108 @@ export function parseConfig(variables: EnvironmentVariables): ConfigResult {
 
 export function loadConfig(variables: EnvironmentVariables): Config {
   const result = parseConfig(variables)
+  if (!result.ok) throw new ConfigError(result.violations)
+  return result.config
+}
+
+export type ExportStorageConfig = Exclude<ObjectStorageConfig, { readonly kind: 'none' }>
+
+export interface ExportWorkerConfig {
+  readonly enabled: boolean
+  readonly cloud: Cloud
+  readonly region: string | null
+  readonly storage: StorageConfig
+  readonly exportStorage: ExportStorageConfig | null
+  readonly readBytesPerSecond: number
+  readonly eventRetentionDays: number
+  readonly logLevel: LogLevel
+}
+
+export type ExportWorkerConfigResult =
+  | { readonly ok: true; readonly config: ExportWorkerConfig }
+  | { readonly ok: false; readonly violations: readonly ConfigViolation[] }
+
+function readExportStorage(reader: Reader): ExportStorageConfig | undefined {
+  const kind = reader.required('AYUMI_EXPORT_STORAGE')
+  if (kind === undefined) return undefined
+  if (kind === 'memory') return { kind }
+  if (kind === 'directory') {
+    const path = reader.required('AYUMI_EXPORT_DIR')
+    return path === undefined ? undefined : { kind, path }
+  }
+  if (kind === 's3' || kind === 'gcs') {
+    const bucket = reader.required(kind === 's3' ? 'AYUMI_EXPORT_S3_BUCKET' : 'AYUMI_EXPORT_GCS_BUCKET')
+    return bucket === undefined ? undefined : { kind, bucket }
+  }
+  const endpoint = reader.required('AYUMI_BLOB_ENDPOINT')
+  const container = reader.required('AYUMI_EXPORT_BLOB_CONTAINER')
+  if (endpoint === undefined || container === undefined) return undefined
+  return { kind, endpoint, container }
+}
+
+// §18.2, SEC-87: the export worker reads no secret, so a secret given to it is a mistake of the deployment.
+function refuseSecrets(reader: Reader): void {
+  for (const variable of Object.values(SECRET_VARIABLES)) {
+    if (reader.text(variable) !== undefined) {
+      reader.report(variable, 'conflict', 'is a secret, and the export worker reads no secret')
+    }
+  }
+}
+
+function refuseLocalDrivers(
+  reader: Reader,
+  cloud: Cloud,
+  storage: StorageConfig,
+  exportStorage: ExportStorageConfig | null,
+): void {
+  if (cloud === 'local') return
+  if (storage.kind === 'memory' || storage.kind === 'sqlite') {
+    reader.report(
+      'AYUMI_STORAGE',
+      'insecure',
+      'must be the database of the cloud outside a local environment',
+    )
+  }
+  if (exportStorage?.kind === 'memory' || exportStorage?.kind === 'directory') {
+    reader.report(
+      'AYUMI_EXPORT_STORAGE',
+      'insecure',
+      'must be the object store of the cloud outside a local environment',
+    )
+  }
+}
+
+export function parseExportWorkerConfig(variables: EnvironmentVariables): ExportWorkerConfigResult {
+  const reader = new Reader(variables)
+  reader.unknownVariables()
+  refuseSecrets(reader)
+  const cloud = reader.required('AYUMI_CLOUD')
+  const storage = readStorage(reader)
+  const enabled = reader.optional('AYUMI_EXPORT') ?? false
+  const exportStorage = enabled ? readExportStorage(reader) : null
+  const settings = {
+    region: reader.optional('AYUMI_REGION') ?? null,
+    readBytesPerSecond:
+      reader.optional('AYUMI_EXPORT_READ_BYTES_PER_SECOND') ?? EXPORT_DEFAULTS.readBytesPerSecond,
+    eventRetentionDays: reader.optional('AYUMI_EVENT_RETENTION_DAYS') ?? 180,
+    logLevel: reader.optional('AYUMI_LOG_LEVEL') ?? 'info',
+  }
+  if (cloud !== undefined && storage !== undefined && exportStorage !== undefined) {
+    refuseLocalDrivers(reader, cloud, storage, exportStorage)
+  }
+  if (
+    reader.violations.length > 0 ||
+    cloud === undefined ||
+    storage === undefined ||
+    exportStorage === undefined
+  ) {
+    return { ok: false, violations: Object.freeze([...reader.violations]) }
+  }
+  return { ok: true, config: deepFreeze({ ...settings, enabled, cloud, storage, exportStorage }) }
+}
+
+export function loadExportWorkerConfig(variables: EnvironmentVariables): ExportWorkerConfig {
+  const result = parseExportWorkerConfig(variables)
   if (!result.ok) throw new ConfigError(result.violations)
   return result.config
 }

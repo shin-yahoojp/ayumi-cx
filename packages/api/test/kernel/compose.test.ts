@@ -13,6 +13,7 @@ import { createEmailModule } from '../../src/modules/email/index.js'
 import { MODULE_FACTORIES, createModules } from '../../src/modules/index.js'
 import { createIngestionModule } from '../../src/modules/ingestion/index.js'
 import { createInsightsModule } from '../../src/modules/insights/index.js'
+import { createExportModule } from '../../src/modules/export/index.js'
 import { createPushModule } from '../../src/modules/push/index.js'
 import {
   createFakeClock,
@@ -63,6 +64,7 @@ describe('modules', () => {
       createCampaignsModule,
       createInsightsModule,
       createPushModule,
+      createExportModule,
     ])
     const modules = createModules(test.deps)
     expect(modules.map((module) => module.name)).toEqual([
@@ -72,6 +74,7 @@ describe('modules', () => {
       'campaigns',
       'insights',
       'push',
+      'export',
     ])
     for (const module of modules) expect(module.routes.length).toBeGreaterThan(0)
     expect((await test.request('/v1/health')).status).toBe(200)

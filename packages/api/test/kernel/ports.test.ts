@@ -284,6 +284,7 @@ describe('secrets', () => {
       'audit',
       'auditTarget',
       'csrf',
+      'export',
       'field',
       'handle',
       'meta',

@@ -255,6 +255,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   api.on('GET', '/meta', () => json(api.meta))
   api.on('GET', '/auth/session', () => (api.session ? json(api.session) : apiError(401, 'unauthenticated')))
   api.on('GET', '/auth/passkeys', json({ items: [] }))
+  api.on('GET', '/export/status', json({ configured: false, missed: [], missedErasures: [] }))
   api.on('POST', '/auth/logout', () => {
     api.session = null
     return noContent()

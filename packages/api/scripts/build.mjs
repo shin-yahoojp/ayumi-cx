@@ -23,6 +23,8 @@ const bundles = [
   { name: 'lambda', entry: 'src/entry/lambda.ts', external: OTHER_CLOUD_SDKS },
   { name: 'push-worker', entry: 'src/entry/push-worker.ts', external: RUNTIME_RESOLVED },
   { name: 'lambda-push', entry: 'src/entry/push-lambda.ts', external: PUSH_LAMBDA_EXTERNAL },
+  { name: 'export-worker', entry: 'src/entry/export-worker.ts', external: RUNTIME_RESOLVED },
+  { name: 'lambda-export', entry: 'src/entry/export-lambda.ts', external: OTHER_CLOUD_SDKS },
 ]
 
 async function bundle({ name, entry, external }) {
@@ -64,6 +66,18 @@ function assertSeparation(results) {
   )
   if (pushLeaked.length > 0)
     throw new Error(`the push Lambda bundle contains a database SDK: ${pushLeaked[0]}`)
+  const exportLambda = results.find((entry) => entry.name === 'lambda-export')
+  const exportLeaked = exportLambda.inputs.filter((input) =>
+    /node_modules\/(?:\.pnpm\/)?(?:@google-cloud|@azure|google-auth-library)/.test(input),
+  )
+  if (exportLeaked.length > 0)
+    throw new Error(`the export Lambda bundle contains another cloud's SDK: ${exportLeaked[0]}`)
+  for (const name of ['export-worker', 'lambda-export']) {
+    const reader = results
+      .find((entry) => entry.name === name)
+      .inputs.find((input) => /^src\/(?:secrets\/|compose\.ts$)/.test(input))
+    if (reader !== undefined) throw new Error(`the ${name} bundle can read secrets: ${reader}`)
+  }
 }
 
 await rm(distRoot, { recursive: true, force: true })

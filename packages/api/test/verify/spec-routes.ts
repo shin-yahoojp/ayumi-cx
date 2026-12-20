@@ -143,6 +143,7 @@ export const SPEC_ROUTES: readonly SpecRoute[] = [
   admin('GET', '/push-campaigns/:id/tests', ['campaign:read']),
   admin('GET', '/analytics/push-campaigns/:id', ['analytics:read']),
   admin('GET', '/push/status', ['settings:read']),
+  admin('GET', '/export/status', ['settings:read']),
 
   admin('GET', '/segments', ['segment:read'], { scope: 'segment:read' }),
   admin('POST', '/segments', ['segment:write']),
