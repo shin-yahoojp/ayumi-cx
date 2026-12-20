@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>Ayumi — 自社のクラウドで完結する行動計測と接客</title>
+    <meta
+      name="description"
+      content="Ayumi は、Web サイトとアプリの行動計測と、サイト内・アプリ内の接客を、自社の AWS、Google Cloud、Azure のアカウント内で完結させるオープンソースの基盤です。"
+    />
+    <link rel="stylesheet" href="../site.css" />
+    <link rel="alternate" hreflang="en" href="https://shin-yahoojp.github.io/ayumi-cx/" />
+    <link rel="alternate" hreflang="ja" href="https://shin-yahoojp.github.io/ayumi-cx/ja/" />
+  </head>
+  <body>
+    <a class="skip" href="#main">本文へ移動</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="./" aria-label="Ayumi、ページの先頭">
+          <svg class="mark" viewBox="0 0 26 26" aria-hidden="true">
+            <rect width="26" height="26" rx="7" />
+            <path d="M6 19h4.6v-4.6h4.6V9.8" />
+            <circle cx="19.3" cy="7.3" r="2.3" />
+          </svg>
+          Ayumi
+        </a>
+        <nav aria-label="ページ内の節">
+          <ul>
+            <li><a href="#why">背景と方針</a></li>
+            <li><a href="#offers">できること</a></li>
+            <li><a href="#screens">画面</a></li>
+            <li><a href="#try">試す</a></li>
+            <li><a class="lang" href="../" hreflang="en" lang="en">English</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="opening">
+        <div class="wrap">
+          <div>
+            <p class="kicker">オープンソース · MIT ライセンス</p>
+            <h1>行動計測と接客を、自社のクラウドアカウントの中で動かす</h1>
+            <p class="lead">
+              Ayumi は、Web
+              サイトとアプリにおける行動計測と、サイト内・アプリ内の接客(ポップアップ、バナー、アプリ内メッセージ)のためのオープンソース基盤です。すべての処理が自社のクラウドアカウント(AWS、Google
+              Cloud、Azure)内で完結し、外部 SaaS
+              に依存しません。ページ閲覧、タップ、顧客属性などのデータを、自社アカウントの外部へ送信することはありません。ソフトウェアは無償で、発生する費用はクラウドの利用料のみです。
+            </p>
+            <div class="actions">
+              <a class="button primary" href="https://github.com/shin-yahoojp/ayumi-cx"
+                >GitHub のソースコード</a
+              >
+              <a class="button" href="https://github.com/shin-yahoojp/ayumi-cx/blob/main/SPEC.ja.md"
+                >仕様書</a
+              >
+            </div>
+            <div class="status" role="note">
+              <p>
+                <strong>現在の版: 0.1.6(試験版)。</strong
+                >動作は仕様で定め、テストで確かめていますが、まだ本番で運用した実績はありません。AWS
+                のスタックは、開発用のアカウント 1 つに適用して動かしています。Google Cloud と Azure
+                のスタックは、資格情報なしで動く Terraform のテストだけを通しています。iOS と Android
+                のクライアントは、シミュレーターと単体テストで確かめていて、実機ではまだ確かめていません。1.0
+                までに変わることがあります。
+              </p>
+            </div>
+          </div>
+
+          <figure class="boundary" aria-labelledby="boundary-caption">
+            <div class="from">
+              <div class="node"><b>利用者の端末</b><span>Web とアプリのクライアント</span></div>
+              <div class="node"><b>運用者のブラウザー</b><span>管理画面</span></div>
+            </div>
+            <p class="arrow">HTTPS</p>
+            <div class="account">
+              <p>自社のクラウドアカウント · 環境ごとに 1 つのスタック</p>
+              <ol>
+                <li class="node"><b>エッジ</b><span>CDN。Google Cloud と Azure では任意</span></li>
+                <li class="node"><b>/v1/*</b><span>API(関数またはコンテナ)</span></li>
+                <li class="node">
+                  <b>/admin/*, /ayumi*.js</b><span>管理画面と Web クライアントのファイル(静的ファイル)</span>
+                </li>
+                <li class="node"><b>データ</b><span>ドキュメントデータベースと秘密の保管先</span></li>
+              </ol>
+            </div>
+            <figcaption id="boundary-caption">
+              クライアントの接続先は自社の Ayumi
+              のエンドポイントだけです。すべての構成要素が自社アカウント内でサーバーレスに動作します。
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <section id="why" class="tint" aria-labelledby="why-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">仕様書 §1</p>
+            <div>
+              <h2 id="why-title">背景と方針</h2>
+              <p>
+                行動計測と接客の多くは、外部 SaaS
+                を組み込み、ページ閲覧や顧客属性をすべて送信する構成です。この構成には、3
+                つの構造的な問題があります。
+              </p>
+            </div>
+          </div>
+          <ul class="problems" aria-label="3 つの構造的な問題">
+            <li>
+              <b>データ主権とセキュリティ</b
+              >行動データと個人情報が、外部システムへ継続的に複製されます。提供元での漏えいが、そのまま自社のインシデントになります。
+            </li>
+            <li>
+              <b>成長に比例して増える費用</b
+              >料金は月間利用者数やイベント数に連動するため、サービスの成長とともに増加します。一方で、処理の大半はデータの保存と単純な集計です。
+            </li>
+            <li>
+              <b>ネイティブ SDK の保守負担</b>バイナリの SDK
+              は他の依存ライブラリと競合しやすく、イベントが送信されない場合の原因調査も困難です。古い OS
+              のサポートは提供元の都合で打ち切られます。
+            </li>
+          </ul>
+          <p class="answer">Ayumi は、次の 3 つの方針でこれに応えます。</p>
+          <ol class="ideas">
+            <li>
+              <h3>自社クラウドでの稼働</h3>
+              <p>
+                すべての構成要素が、自社アカウント(AWS、Google Cloud、Azure)内でサーバーレスに動作します。
+              </p>
+            </li>
+            <li>
+              <h3>SDK ではなく単一ファイル</h3>
+              <p>
+                Web、iOS、Android、Flutter の各クライアントは 1
+                つのソースファイルで、チームが自ら読み、所有し、管理できます。
+              </p>
+            </li>
+            <li>
+              <h3>AI を前提とした導入</h3>
+              <p>
+                初期設定、クライアントの組み込み、既存の計測からの移行を、対話式 CLI と AI
+                コーディングエージェントで進めます。変更はすべて人が承認します。
+              </p>
+            </li>
+          </ol>
+          <p class="note">
+            Ayumi(あゆみ、歩み)は「歩んできた道」を意味し、日本の小学校で担任が子ども一人ひとりの 1
+            年間の成長を書き記す通知表の伝統的な名前でもあります。監視のための記録ではなく、その子に責任を持つ人が丁寧に残す記録です。クライアントの
+            API が「track(追跡する)」ではなく <code>record</code> と呼ぶのはこのためです。
+          </p>
+        </div>
+      </section>
+
+      <section id="offers" aria-labelledby="offers-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">README · できること</p>
+            <div>
+              <h2 id="offers-title">できること</h2>
+            </div>
+          </div>
+          <dl class="offers">
+            <div>
+              <dt>行動計測</dt>
+              <dd>
+                イベント、ページ表示・画面表示、セッション、属性付きプロフィール、サーバー署名の証明によるサインイン済み利用者との紐付け、保存期間の上限、同意管理とオプトアウト。
+              </dd>
+            </div>
+            <div>
+              <dt>セグメントとお知らせ</dt>
+              <dd>
+                正規表現を使わない条件式によるセグメント、ターゲティング、配信期間、表示のきっかけ(即時、滞在時間、スクロール、イベント)、表示頻度の上限、表示しないグループとの比較を含むバリエーションの出し分け、目標設定と効果測定。
+              </dd>
+            </div>
+            <div>
+              <dt>安全なメッセージ</dt>
+              <dd>
+                運用者が記述した HTML と CSS
+                は、許可リスト方式で無害化し、ページ本体から隔離した領域に表示します(Web は二重の Shadow
+                DOM、アプリは機能を制限した WebView)。
+              </dd>
+            </div>
+            <div>
+              <dt>変更管理</dt>
+              <dd>ロールと権限、公開前の承認、改ざんを検知できる監査ログ。</dd>
+            </div>
+            <div>
+              <dt>プッシュ通知とメール配信(任意)</dt>
+              <dd>
+                自社の iOS と Android のアプリへの Firebase Cloud Messaging
+                を通したプッシュ通知と、同意と本人確認を済ませた宛先へのメール配信。設定していない間は何も送りません。
+              </dd>
+            </div>
+            <div>
+              <dt>自前の配信手段との連携</dt>
+              <dd>
+                SMS
+                などの手段については、各利用者がどのセグメントに該当するかを自社のバックエンドから照会し、自前の配信手段で送信できます。
+              </dd>
+            </div>
+            <div>
+              <dt>CLI <code>ayumi-cx</code></dt>
+              <dd>
+                <code>init</code> は環境 1 つ分の設定とクライアントファイルを生成し、<code>migrate</code>
+                は既存の計測コードを解析して Ayumi への移行を準備します。
+              </dd>
+            </div>
+            <div>
+              <dt>Terraform</dt>
+              <dd>
+                クラウドごとに自己完結したモジュールを 1 つ、環境ごとに分離したスタックを 1 つ提供します。
+              </dd>
+            </div>
+          </dl>
+          <p class="note">
+            バージョン 1 の対象外は SMS、Web プッシュ、外部への Webhook
+            やエクスポート、運用者のスクリプトを含むメッセージ、サイトをまたぐ識別子です(仕様書 §1.5)。
+          </p>
+        </div>
+      </section>
+
+      <section id="screens" class="tint" aria-labelledby="screens-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">管理画面</p>
+            <div>
+              <h2 id="screens-title">下書きからレポートまで</h2>
+              <p>
+                管理画面は、API と同一オリジンで配信する 1 ページのアプリです。お知らせ 1
+                件を作って結果を見るまでの流れを、運用マニュアルから抜き出して示します。
+              </p>
+            </div>
+          </div>
+          <p class="screens-note">
+            画像は、テスト用の環境で日本語の表示にして撮影したものです。管理画面は英語でも表示できます。画像を選ぶと、元の大きさで開きます。
+          </p>
+          <ol class="flow">
+            <li>
+              <div class="text">
+                <h3>テンプレートから始める</h3>
+                <p>
+                  「大きな告知」「上の帯」「クーポン」「おすすめ度(0〜10)」などのテンプレートから選ぶか、空から始めます。文面はあとで編集画面で直せます。
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="../images/06-template-gallery.png">
+                  <img
+                    src="../images/06-template-gallery.png"
+                    width="1140"
+                    height="680"
+                    loading="lazy"
+                    alt="テンプレートの画面。左に見本が並び、右に選んだクーポンの大きな見本がある。"
+                  />
+                </a>
+              </figure>
+            </li>
+            <li>
+              <div class="text">
+                <h3>対象者を決める</h3>
+                <p>
+                  プラットフォーム、訪問者、表示する場所(「パスが /tea
+                  で始まる」などの条件)を指定します。続いて、表示のきっかけと表示回数の上限を決めます。
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="../images/08-audience.png">
+                  <img
+                    src="../images/08-audience.png"
+                    width="904"
+                    height="800"
+                    loading="lazy"
+                    alt="対象者の区分。プラットフォームは Web、訪問者はすべての訪問者、表示する場所にパスの条件がある。"
+                  />
+                </a>
+              </figure>
+            </li>
+            <li>
+              <div class="text">
+                <h3>バリエーションと表示しないグループを分ける</h3>
+                <p>
+                  バリエーションごとに見せる割合を決めます。残りの人には何も表示せず、結果を比べる相手にします。
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="../images/10-variants.png">
+                  <img
+                    src="../images/10-variants.png"
+                    width="904"
+                    height="800"
+                    loading="lazy"
+                    alt="バリエーションの区分。割合の帯でバリエーション A が 90 %、表示しないグループが 10 %。その下に HTML の編集欄がある。"
+                  />
+                </a>
+              </figure>
+            </li>
+            <li>
+              <div class="text">
+                <h3>2 つの幅でプレビューする</h3>
+                <p>
+                  プレビューは、実際の配信と同じ安全のための処理を通した見た目です。本物のサイトやアプリの上での見え方は、端末に表示されたコードを入力して確かめます。
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="../images/12-preview-mobile.png">
+                  <img
+                    src="../images/12-preview-mobile.png"
+                    width="739"
+                    height="799"
+                    loading="lazy"
+                    alt="プレビューの列。スマートフォンが選ばれ、スマートフォンの枠の中にクーポンのメッセージが表示されている。"
+                  />
+                </a>
+              </figure>
+            </li>
+            <li>
+              <div class="text">
+                <h3>別の人が承認する</h3>
+                <p>
+                  承認が必要な環境では、承認を依頼した本人は自分の版を承認できません。承認する人は、公開先・だれに・いつ・期間・割合・目標を確かめてから公開します。
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="../images/18-approve-confirm.png">
+                  <img
+                    src="../images/18-approve-confirm.png"
+                    width="720"
+                    height="480"
+                    loading="lazy"
+                    alt="承認して公開する前の確認の画面。公開先、だれに、いつ、期間、割合、目標が並ぶ。"
+                  />
+                </a>
+              </figure>
+            </li>
+            <li>
+              <div class="text">
+                <h3>レポートを読む</h3>
+                <p>
+                  レポートは、いちばん上の結論の文と、その根拠になるバリエーション別の結果の表、日ごとのグラフで構成します。
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="../images/23-report.png">
+                  <img
+                    src="../images/23-report.png"
+                    width="1440"
+                    height="900"
+                    loading="lazy"
+                    alt="お知らせのレポート。結論の文、バリエーション別の結果の表、日ごとのグラフがある。"
+                  />
+                </a>
+              </figure>
+            </li>
+          </ol>
+          <p class="note">
+            操作の全体は
+            <a href="https://github.com/shin-yahoojp/ayumi-cx/blob/main/docs/operations-manual.ja.md"
+              >運用マニュアル</a
+            >
+            にあります。
+          </p>
+        </div>
+      </section>
+
+      <section id="principles" aria-labelledby="principles-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">仕様書 §16 · §17</p>
+            <div>
+              <h2 id="principles-title">原則とセキュリティ</h2>
+              <p>セキュリティとプライバシーの要件の一覧は、仕様書の §16 と §17 にあります。</p>
+            </div>
+          </div>
+          <ul class="rules">
+            <li>
+              <h3>通信先は運用者が管理する</h3>
+              <p>
+                クライアントの接続先は自社の Ayumi
+                エンドポイントで、計測データは自社アカウントに保存します。シングルサインオン、メール配信、プッシュ通知は、有効にしたときだけ外部と通信します。プッシュ通知でプロフィールのデータは送りません。
+              </p>
+            </li>
+            <li>
+              <h3>個人情報の収集を最小限にする</h3>
+              <p>
+                識別子は仮名化し、IP アドレスと User-Agent 文字列は保存しません。URL
+                からは許可リストにないクエリパラメーターを除去します。
+              </p>
+            </li>
+            <li>
+              <h3>安全な既定値</h3>
+              <p>
+                運用者の 2
+                段階認証、別の運用者による公開承認、本人確認の証明は、いずれも既定で必須です。緩和するには、明示的な設定が必要です。
+              </p>
+            </li>
+            <li>
+              <h3>運用者の認証</h3>
+              <p>
+                パスワードは scrypt でハッシュ化し、2
+                段階目には時刻ベースのワンタイムパスワードまたはパスキーと、使い捨ての復旧コードを使用します。すべての変更を監査ログに記録します。
+              </p>
+            </li>
+            <li>
+              <h3>メッセージの内容</h3>
+              <p>
+                運用者が記述した内容は、無害化のうえ隔離して表示します。スクリプトの実行や、ホストページの外観の改変はできません。
+              </p>
+            </li>
+            <li>
+              <h3>インフラ</h3>
+              <p>
+                最小権限、非公開ストレージ、データベースの時点復旧と削除保護、攻撃者が引き上げられない支出上限を基本とします。
+              </p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="clouds" class="tint" aria-labelledby="clouds-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">README · 構成</p>
+            <div>
+              <h2 id="clouds-title">動かす場所</h2>
+              <p>
+                クラウドごとに Terraform のモジュールを 1
+                つ提供します。名前の下の札は、どこまで確かめたかを示します。
+              </p>
+            </div>
+          </div>
+          <ul class="clouds">
+            <li>
+              <h3>AWS</h3>
+              <span class="applied">開発用のアカウント 1 つに適用済み</span>
+              <dl>
+                <dt>エッジ</dt>
+                <dd>CloudFront(常に)</dd>
+                <dt>API</dt>
+                <dd>API Gateway HTTP API → Lambda(arm64)</dd>
+                <dt>データベース</dt>
+                <dd>DynamoDB オンデマンド</dd>
+                <dt>秘密の保管先</dt>
+                <dd>SSM Parameter Store</dd>
+              </dl>
+            </li>
+            <li>
+              <h3>Google Cloud</h3>
+              <span class="applied">資格情報なしのテストのみ</span>
+              <dl>
+                <dt>エッジ</dt>
+                <dd>Application Load Balancer + Cloud CDN(任意)</dd>
+                <dt>API</dt>
+                <dd>Cloud Run(アクセスがなければインスタンス 0)</dd>
+                <dt>データベース</dt>
+                <dd>Firestore(ネイティブモード)</dd>
+                <dt>秘密の保管先</dt>
+                <dd>Secret Manager</dd>
+              </dl>
+            </li>
+            <li>
+              <h3>Azure</h3>
+              <span class="applied">資格情報なしのテストのみ</span>
+              <dl>
+                <dt>エッジ</dt>
+                <dd>Front Door Standard(任意)</dd>
+                <dt>API</dt>
+                <dd>Container Apps(アクセスがなければインスタンス 0)</dd>
+                <dt>データベース</dt>
+                <dd>Cosmos DB サーバーレス</dd>
+                <dt>秘密の保管先</dt>
+                <dd>Key Vault</dd>
+              </dl>
+            </li>
+            <li>
+              <h3>手元のマシン</h3>
+              <span class="applied">試すための構成</span>
+              <dl>
+                <dt>エッジ</dt>
+                <dd>なし</dd>
+                <dt>API</dt>
+                <dd>Node.js のプロセス 1 つ</dd>
+                <dt>データベース</dt>
+                <dd>SQLite またはメモリ</dd>
+                <dt>秘密の保管先</dt>
+                <dd>環境ファイル</dd>
+              </dl>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="try" aria-labelledby="try-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">README · 手元のマシンで試す</p>
+            <div>
+              <h2 id="try-title">手元のマシンで試す</h2>
+              <p>
+                手元のマシンで動かす場合、クラウドの利用料はかかりません。必要なものは Node.js 24 と pnpm 12
+                です(<code>corepack enable</code> で固定した版が使えます)。
+              </p>
+            </div>
+          </div>
+          <div class="try">
+            <ol>
+              <li>リポジトリを取得し、最上位でコマンドを実行します。</li>
+              <li>
+                <code>init</code>
+                は、クライアント、Web
+                クライアントを組み込むサイトのオリジン、タイムゾーン、最初の管理者を対話形式で尋ねます。生成物はすべて
+                <code>environments/dev/</code> 配下に置かれます。
+              </li>
+              <li>生成された環境ファイルを指定して、サーバーを起動します。</li>
+              <li>
+                <code>http://localhost:8787/admin/</code> を開いてサインインします。<code>local</code>
+                では、2 段階認証は任意、公開の承認は無しが初期値です。
+              </li>
+            </ol>
+            <pre tabindex="0" aria-label="コマンド"><code>pnpm install --frozen-lockfile
+pnpm build
+node packages/cli/dist/index.js init \
+  --cloud local --env dev
+
+<span class="c"># 続いてサーバーを起動する</span>
+node --env-file=environments/dev/.env.dev \
+  packages/api/dist/server/index.mjs</code></pre>
+          </div>
+          <p class="note">
+            非対話での <code>init</code>、クラウドへのデプロイ、AI エージェントとの対話によるセットアップは
+            <a href="https://github.com/shin-yahoojp/ayumi-cx/blob/main/README.ja.md#手元のマシンで試す"
+              >README</a
+            >
+            を参照してください。
+          </p>
+        </div>
+      </section>
+
+      <section id="cost" class="tint" aria-labelledby="cost-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">README · クラウド利用料の月額の目安</p>
+            <div class="cost">
+              <h2 id="cost-title">費用</h2>
+              <p>
+                ソフトウェアは MIT
+                ライセンスで無償です。発生する費用はクラウドの利用料のみで、通信量、データの大きさ、設定によって変わります。
+              </p>
+              <p>
+                README に、クラウドごとの月額の目安を 2
+                つの通信量で載せています。各社の公開価格から算出した見積もりで、実際の環境で測った値ではありません。
+              </p>
+              <a
+                class="button"
+                href="https://github.com/shin-yahoojp/ayumi-cx/blob/main/README.ja.md#クラウド利用料の月額の目安"
+              >
+                README の月額の目安を見る
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap">
+        <p>MIT ライセンス。Copyright (c) 2026 The Ayumi Authors.</p>
+        <ul>
+          <li><a href="https://github.com/shin-yahoojp/ayumi-cx">リポジトリ</a></li>
+          <li><a href="https://github.com/shin-yahoojp/ayumi-cx/blob/main/SPEC.ja.md">仕様書</a></li>
+          <li><a href="https://github.com/shin-yahoojp/ayumi-cx/security/advisories/new">脆弱性の報告</a></li>
+          <li><a href="../" hreflang="en" lang="en">English</a></li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>

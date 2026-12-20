@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>Ayumi — measurement and messages inside your own cloud</title>
+    <meta
+      name="description"
+      content="Ayumi is an open-source platform for first-party behavioral measurement and on-site / in-app messages that runs entirely inside your own AWS, Google Cloud or Azure account."
+    />
+    <link rel="stylesheet" href="site.css" />
+    <link rel="alternate" hreflang="ja" href="https://shin-yahoojp.github.io/ayumi-cx/ja/" />
+    <link rel="alternate" hreflang="en" href="https://shin-yahoojp.github.io/ayumi-cx/" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="./" aria-label="Ayumi, top of the page">
+          <svg class="mark" viewBox="0 0 26 26" aria-hidden="true">
+            <rect width="26" height="26" rx="7" />
+            <path d="M6 19h4.6v-4.6h4.6V9.8" />
+            <circle cx="19.3" cy="7.3" r="2.3" />
+          </svg>
+          Ayumi
+        </a>
+        <nav aria-label="Sections">
+          <ul>
+            <li><a href="#why">Why</a></li>
+            <li><a href="#offers">Features</a></li>
+            <li><a href="#screens">Screens</a></li>
+            <li><a href="#try">Try it</a></li>
+            <li><a class="lang" href="ja/" hreflang="ja" lang="ja">日本語</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="opening">
+        <div class="wrap">
+          <div>
+            <p class="kicker">Open source · MIT License</p>
+            <h1>Behavioral measurement and on-site messages, run inside your own cloud account</h1>
+            <p class="lead">
+              Ayumi is an open-source platform for first-party behavioral measurement and on-site / in-app
+              engagement (pop-ups, banners and in-app messages). It runs entirely inside your own cloud
+              account — AWS, Google Cloud or Azure — and depends on no third-party SaaS: page views, taps and
+              customer attributes are never sent outside your account. The software is free; what you pay is
+              your cloud provider's bill.
+            </p>
+            <div class="actions">
+              <a class="button primary" href="https://github.com/shin-yahoojp/ayumi-cx">Source on GitHub</a>
+              <a class="button" href="https://github.com/shin-yahoojp/ayumi-cx/blob/main/SPEC.md"
+                >Specification</a
+              >
+            </div>
+            <div class="status" role="note">
+              <p>
+                <strong>Status: 0.1.6, a beta.</strong> The behaviour is fixed by the specification and
+                covered by tests, but the project has not yet run in production. The AWS stack has been
+                applied to one development account; the Google Cloud and Azure stacks pass their offline
+                Terraform tests only. The iOS and Android clients are tested on simulators and with unit
+                tests, not yet on physical devices. Expect changes before 1.0.
+              </p>
+            </div>
+          </div>
+
+          <figure class="boundary" aria-labelledby="boundary-caption">
+            <div class="from">
+              <div class="node"><b>Visitor device</b><span>web client / app client</span></div>
+              <div class="node"><b>Operator browser</b><span>admin console</span></div>
+            </div>
+            <p class="arrow">HTTPS</p>
+            <div class="account">
+              <p>Your own cloud account · one stack per environment</p>
+              <ol>
+                <li class="node"><b>Edge</b><span>CDN; optional on Google Cloud and Azure</span></li>
+                <li class="node"><b>/v1/*</b><span>API, as a function or a container</span></li>
+                <li class="node">
+                  <b>/admin/*, /ayumi*.js</b
+                  ><span>admin console and web client files, served as static files</span>
+                </li>
+                <li class="node"><b>Data</b><span>document database and secret store</span></li>
+              </ol>
+            </div>
+            <figcaption id="boundary-caption">
+              Clients talk only to your own Ayumi endpoint. Every part runs serverless in your account.
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <section id="why" class="tint" aria-labelledby="why-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">SPEC §1</p>
+            <div>
+              <h2 id="why-title">Why Ayumi</h2>
+              <p>
+                Measurement and messages usually mean embedding a third-party SaaS and sending it every page
+                view and customer attribute. That arrangement has three structural problems.
+              </p>
+            </div>
+          </div>
+          <ul class="problems" aria-label="Three structural problems">
+            <li>
+              <b>Data sovereignty and security</b>Behavioral data and personal information are continuously
+              copied to an external system; a breach on the other side becomes your incident.
+            </li>
+            <li>
+              <b>Cost that scales with success</b>Charges tied to monthly active users or event volume grow
+              exactly when your product grows, for work that is mostly storage and simple arithmetic.
+            </li>
+            <li>
+              <b>Native SDK maintenance</b>Binary SDKs collide with other dependencies, drop old OS versions
+              on their own schedule and are opaque when an event does not fire.
+            </li>
+          </ul>
+          <p class="answer">Ayumi answers with three ideas:</p>
+          <ol class="ideas">
+            <li>
+              <h3>Bring your own cloud</h3>
+              <p>Everything runs serverless in your account: AWS, Google Cloud or Azure.</p>
+            </li>
+            <li>
+              <h3>One file instead of an SDK</h3>
+              <p>
+                Each client platform — Web, iOS, Android and Flutter — is a single source file that your team
+                owns and reads.
+              </p>
+            </li>
+            <li>
+              <h3>AI-native integration</h3>
+              <p>
+                Setup, client embedding and migration are driven by an interactive CLI and by coding agents,
+                with a person approving every change.
+              </p>
+            </li>
+          </ol>
+          <p class="note">
+            <i lang="ja-Latn">Ayumi</i> (<span lang="ja">あゆみ, 歩み</span>) means “steps” or “the path one
+            has walked”. It is also the traditional name of the report booklet in which a Japanese
+            elementary-school teacher records each child's growth — not a surveillance file, but a careful
+            record kept by someone responsible for the child. That is why the client API says
+            <code>record</code>, not “track”.
+          </p>
+        </div>
+      </section>
+
+      <section id="offers" aria-labelledby="offers-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">README · What it offers</p>
+            <div>
+              <h2 id="offers-title">What it offers</h2>
+            </div>
+          </div>
+          <dl class="offers">
+            <div>
+              <dt>Behavioral measurement</dt>
+              <dd>
+                Events, page and screen views, sessions, profiles with properties, identity resolution with a
+                server-signed identity proof, retention limits, consent and opt-out.
+              </dd>
+            </div>
+            <div>
+              <dt>Segments and campaigns</dt>
+              <dd>
+                A rule language without regular expressions, targeting, schedules, triggers (immediately,
+                after a dwell time, on scroll, on an event), frequency caps, variants with a holdout, goals
+                and attribution.
+              </dd>
+            </div>
+            <div>
+              <dt>Safe message content</dt>
+              <dd>
+                Operator-written HTML and CSS pass a strict allow-list sanitizer and are rendered in an
+                isolated surface: two shadow roots on the web, a locked-down web view in apps.
+              </dd>
+            </div>
+            <div>
+              <dt>Change control</dt>
+              <dd>Roles and permissions, publishing approval, and an audit log with a hash chain.</dd>
+            </div>
+            <div>
+              <dt>Push notifications and email (optional)</dt>
+              <dd>
+                Push campaigns to your own iOS and Android apps through Firebase Cloud Messaging, and email to
+                verified recipients enrolled with their consent. Nothing is sent while you have not configured
+                them.
+              </dd>
+            </div>
+            <div>
+              <dt>Your own delivery channels</dt>
+              <dd>
+                For SMS and other channels, your backend asks which of its users belong to which segments and
+                sends through its own service.
+              </dd>
+            </div>
+            <div>
+              <dt>CLI <code>ayumi-cx</code></dt>
+              <dd>
+                <code>init</code> writes one environment's configuration and client files;
+                <code>migrate</code> reads existing instrumentation and prepares its move to Ayumi.
+              </dd>
+            </div>
+            <div>
+              <dt>Terraform</dt>
+              <dd>One self-contained module per cloud, one isolated stack per environment.</dd>
+            </div>
+          </dl>
+          <p class="note">
+            Version 1 excludes SMS, web push, outbound webhooks, exports to other services, operator-supplied
+            scripts in messages and cross-site identifiers (SPEC §1.5).
+          </p>
+        </div>
+      </section>
+
+      <section id="screens" class="tint" aria-labelledby="screens-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">Admin console</p>
+            <div>
+              <h2 id="screens-title">From a draft to a report</h2>
+              <p>
+                The admin console is a single-page application served from the same origin as the API. These
+                are the steps of one message, taken from the operations manual (in Japanese).
+              </p>
+            </div>
+          </div>
+          <p class="screens-note">
+            The screens were taken in a test environment with the console set to Japanese; the console can
+            also be shown in English. Select a screen to open it at full size.
+          </p>
+          <ol class="flow">
+            <li>
+              <div class="text">
+                <h3>Start from a template</h3>
+                <p>
+                  Pick one of the built-in messages — a large announcement, a top bar, a coupon, a rating
+                  question and more — or start empty. The text can be edited afterwards.
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="images/06-template-gallery.png">
+                  <img
+                    src="images/06-template-gallery.png"
+                    width="1140"
+                    height="680"
+                    loading="lazy"
+                    alt="The template screen: built-in messages listed on the left and a large preview of the selected coupon on the right."
+                  />
+                </a>
+              </figure>
+            </li>
+            <li>
+              <div class="text">
+                <h3>Choose who sees it</h3>
+                <p>
+                  Set the platform, the visitors and the places where the message may appear, such as paths
+                  that start with a given prefix. Then choose the trigger and how often it may be shown.
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="images/08-audience.png">
+                  <img
+                    src="images/08-audience.png"
+                    width="904"
+                    height="800"
+                    loading="lazy"
+                    alt="The audience section of the editor: platform Web, all visitors, and a condition on the page path."
+                  />
+                </a>
+              </figure>
+            </li>
+            <li>
+              <div class="text">
+                <h3>Split variants and keep a holdout</h3>
+                <p>
+                  Give each variant its share. The people left over see nothing and become the group the
+                  results are compared with.
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="images/10-variants.png">
+                  <img
+                    src="images/10-variants.png"
+                    width="904"
+                    height="800"
+                    loading="lazy"
+                    alt="The variants section: a share bar with variant A at 90 percent and the holdout at 10 percent, above the HTML editor."
+                  />
+                </a>
+              </figure>
+            </li>
+            <li>
+              <div class="text">
+                <h3>Preview at both widths</h3>
+                <p>
+                  The preview passes through the same safety processing as delivery. To see the message on a
+                  real site or app, pair a device with the code it shows.
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="images/12-preview-mobile.png">
+                  <img
+                    src="images/12-preview-mobile.png"
+                    width="739"
+                    height="799"
+                    loading="lazy"
+                    alt="The preview column set to smartphone, with the coupon message inside a phone frame."
+                  />
+                </a>
+              </figure>
+            </li>
+            <li>
+              <div class="text">
+                <h3>A second person approves</h3>
+                <p>
+                  Where approval is required, the person who asked for it cannot approve their own version.
+                  The approver checks where, to whom, when, for how long, in what shares and toward which goal
+                  before publishing.
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="images/18-approve-confirm.png">
+                  <img
+                    src="images/18-approve-confirm.png"
+                    width="720"
+                    height="480"
+                    loading="lazy"
+                    alt="The approve-and-publish confirmation listing the environment, audience, trigger, period, shares and goal."
+                  />
+                </a>
+              </figure>
+            </li>
+            <li>
+              <div class="text">
+                <h3>Read the report</h3>
+                <p>
+                  The report opens with a one-sentence conclusion, followed by the results per variant and a
+                  daily chart that support it.
+                </p>
+              </div>
+              <figure class="shot">
+                <a href="images/23-report.png">
+                  <img
+                    src="images/23-report.png"
+                    width="1440"
+                    height="900"
+                    loading="lazy"
+                    alt="A campaign report: a conclusion sentence, a table of results per variant and a daily chart."
+                  />
+                </a>
+              </figure>
+            </li>
+          </ol>
+          <p class="note">
+            Every step of the console is described in the
+            <a href="https://github.com/shin-yahoojp/ayumi-cx/blob/main/docs/operations-manual.ja.md"
+              >operations manual</a
+            >, which is written in Japanese.
+          </p>
+        </div>
+      </section>
+
+      <section id="principles" aria-labelledby="principles-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">SPEC §16 · §17</p>
+            <div>
+              <h2 id="principles-title">Principles and security</h2>
+              <p>The full list of security and privacy requirements is in SPEC §16 and §17.</p>
+            </div>
+          </div>
+          <ul class="rules">
+            <li>
+              <h3>You control the connections</h3>
+              <p>
+                Clients contact your Ayumi endpoint and analytics stay in your account. Single sign-on, email
+                and push notifications reach outside only when you enable them, and push never carries profile
+                data.
+              </p>
+            </li>
+            <li>
+              <h3>Less personal data in the first place</h3>
+              <p>
+                Identifiers are pseudonymized, IP addresses and raw user-agent strings are never stored, and
+                URLs are cleaned of query parameters you have not allowed.
+              </p>
+            </li>
+            <li>
+              <h3>Safe by default</h3>
+              <p>
+                The second factor for operators, a second person's approval before publishing and identity
+                proofs are required by default. Weakening any of them needs an explicit setting.
+              </p>
+            </li>
+            <li>
+              <h3>Operators</h3>
+              <p>
+                Passwords are hashed with scrypt; the second factor is a time-based one-time code or a
+                passkey, with single-use recovery codes. Every change is written to an audit log.
+              </p>
+            </li>
+            <li>
+              <h3>Message content</h3>
+              <p>
+                What operators write is sanitized and rendered in isolation; it cannot run script or restyle
+                the host page.
+              </p>
+            </li>
+            <li>
+              <h3>Infrastructure</h3>
+              <p>
+                Least-privilege identities, private storage, point-in-time recovery and deletion protection on
+                the database, and spend ceilings that an attacker cannot raise.
+              </p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="clouds" class="tint" aria-labelledby="clouds-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">README · Architecture</p>
+            <div>
+              <h2 id="clouds-title">Where it runs</h2>
+              <p>One Terraform module per cloud. The label under each name says how far it has been tried.</p>
+            </div>
+          </div>
+          <ul class="clouds">
+            <li>
+              <h3>AWS</h3>
+              <span class="applied">Applied to one development account</span>
+              <dl>
+                <dt>Edge</dt>
+                <dd>CloudFront (always)</dd>
+                <dt>API</dt>
+                <dd>API Gateway HTTP API → Lambda (arm64)</dd>
+                <dt>Database</dt>
+                <dd>DynamoDB on-demand</dd>
+                <dt>Secrets</dt>
+                <dd>SSM Parameter Store</dd>
+              </dl>
+            </li>
+            <li>
+              <h3>Google Cloud</h3>
+              <span class="applied">Offline Terraform tests only</span>
+              <dl>
+                <dt>Edge</dt>
+                <dd>Application Load Balancer + Cloud CDN (optional)</dd>
+                <dt>API</dt>
+                <dd>Cloud Run, scaling to zero</dd>
+                <dt>Database</dt>
+                <dd>Firestore (Native mode)</dd>
+                <dt>Secrets</dt>
+                <dd>Secret Manager</dd>
+              </dl>
+            </li>
+            <li>
+              <h3>Azure</h3>
+              <span class="applied">Offline Terraform tests only</span>
+              <dl>
+                <dt>Edge</dt>
+                <dd>Front Door Standard (optional)</dd>
+                <dt>API</dt>
+                <dd>Container Apps, scaling to zero</dd>
+                <dt>Database</dt>
+                <dd>Cosmos DB serverless</dd>
+                <dt>Secrets</dt>
+                <dd>Key Vault</dd>
+              </dl>
+            </li>
+            <li>
+              <h3>Your own machine</h3>
+              <span class="applied">For trying it out</span>
+              <dl>
+                <dt>Edge</dt>
+                <dd>None</dd>
+                <dt>API</dt>
+                <dd>One Node.js process</dd>
+                <dt>Database</dt>
+                <dd>SQLite or in memory</dd>
+                <dt>Secrets</dt>
+                <dd>Environment file</dd>
+              </dl>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="try" aria-labelledby="try-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">README · Quick start on your own machine</p>
+            <div>
+              <h2 id="try-title">Try it on your own machine</h2>
+              <p>
+                Running Ayumi on your own machine has no cloud cost. You need Node.js 24 and pnpm 12 (<code
+                  >corepack enable</code
+                >
+                provides the pinned version).
+              </p>
+            </div>
+          </div>
+          <div class="try">
+            <ol>
+              <li>Clone the repository and run the commands from its root.</li>
+              <li>
+                <code>init</code> asks for the clients, the allowed web origins, the time zone and the first
+                administrator. Everything it writes goes under <code>environments/dev/</code>.
+              </li>
+              <li>Start the server with the generated environment file.</li>
+              <li>
+                Open <code>http://localhost:8787/admin/</code> and sign in. On <code>local</code>, the second
+                factor is optional and publishing approval is off by default.
+              </li>
+            </ol>
+            <pre tabindex="0" aria-label="Commands"><code>pnpm install --frozen-lockfile
+pnpm build
+node packages/cli/dist/index.js init \
+  --cloud local --env dev
+
+<span class="c"># then start the server</span>
+node --env-file=environments/dev/.env.dev \
+  packages/api/dist/server/index.mjs</code></pre>
+          </div>
+          <p class="note">
+            For the scripted form of <code>init</code>, deployment to a cloud and the guided setup with a
+            coding agent, see the
+            <a
+              href="https://github.com/shin-yahoojp/ayumi-cx/blob/main/README.md#quick-start-on-your-own-machine"
+              >README</a
+            >.
+          </p>
+        </div>
+      </section>
+
+      <section id="cost" class="tint" aria-labelledby="cost-title">
+        <div class="wrap">
+          <div class="head">
+            <p class="ref">README · Estimated monthly cloud cost</p>
+            <div class="cost">
+              <h2 id="cost-title">Cost</h2>
+              <p>
+                The software is free under the MIT License. What you pay is your cloud provider's bill, which
+                depends on your traffic, payload sizes and settings.
+              </p>
+              <p>
+                The README estimates the monthly cloud cost for each cloud at two traffic levels, from the
+                providers' public prices. They are estimates, not quotes; nothing there was measured on a real
+                deployment.
+              </p>
+              <a
+                class="button"
+                href="https://github.com/shin-yahoojp/ayumi-cx/blob/main/README.md#estimated-monthly-cloud-cost"
+              >
+                Read the cost estimates in the README
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap">
+        <p>MIT License. Copyright (c) 2026 The Ayumi Authors.</p>
+        <ul>
+          <li><a href="https://github.com/shin-yahoojp/ayumi-cx">Repository</a></li>
+          <li><a href="https://github.com/shin-yahoojp/ayumi-cx/blob/main/SPEC.md">Specification</a></li>
+          <li>
+            <a href="https://github.com/shin-yahoojp/ayumi-cx/security/advisories/new"
+              >Report a security issue</a
+            >
+          </li>
+          <li><a href="ja/" hreflang="ja" lang="ja">日本語</a></li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>
