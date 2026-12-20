@@ -1,6 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { statSync } from 'node:fs'
+import { createServer as createHttp2Server } from 'node:http2'
+import type { Http2Server } from 'node:http2'
+import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -20,6 +23,30 @@ const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const serverBundle = join(packageRoot, 'dist', 'server', 'index.mjs')
 const lambdaBundle = join(packageRoot, 'dist', 'lambda', 'index.mjs')
 const children: ChildProcess[] = []
+const stubDatabases: Http2Server[] = []
+
+// A gRPC peer that answers every call with NOT_FOUND, an error neither the SDK nor the driver retries.
+// An unreachable host is retried by both and keeps the start-up waiting for minutes.
+function startStubFirestore(): Promise<string> {
+  const server = createHttp2Server()
+  stubDatabases.push(server)
+  server.on('stream', (stream) => {
+    stream.respond(
+      {
+        ':status': 200,
+        'content-type': 'application/grpc',
+        'grpc-status': '5',
+        'grpc-message': 'the database does not exist',
+      },
+      { endStream: true },
+    )
+  })
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve(`127.0.0.1:${String((server.address() as AddressInfo).port)}`)
+    })
+  })
+}
 
 function bundleEnvironment(overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   return {
@@ -127,6 +154,7 @@ beforeAll(() => {
 
 afterAll(() => {
   for (const child of children) if (child.exitCode === null) child.kill('SIGKILL')
+  for (const server of stubDatabases) server.close()
 })
 
 describe('bundles', () => {
@@ -371,25 +399,26 @@ describe('bundles', () => {
   it.each([
     [
       'firestore',
-      {
+      async () => ({
         AYUMI_STORAGE: 'firestore',
         AYUMI_FIRESTORE_DATABASE: 'ayumi-test',
-        FIRESTORE_EMULATOR_HOST: '127.0.0.1:9',
-      },
+        FIRESTORE_EMULATOR_HOST: await startStubFirestore(),
+      }),
     ],
     [
       'cosmosdb',
-      {
-        AYUMI_STORAGE: 'cosmosdb',
-        AYUMI_COSMOS_ENDPOINT: 'https://127.0.0.1:9/',
-        AYUMI_COSMOS_DATABASE: 'ayumi',
-        AYUMI_COSMOS_CONTAINER: 'ayumi',
-      },
+      () =>
+        Promise.resolve({
+          AYUMI_STORAGE: 'cosmosdb',
+          AYUMI_COSMOS_ENDPOINT: 'https://127.0.0.1:9/',
+          AYUMI_COSMOS_DATABASE: 'ayumi',
+          AYUMI_COSMOS_CONTAINER: 'ayumi',
+        }),
     ],
   ])(
-    'loads the %s SDK inside the server bundle while the database is unreachable',
+    'loads the %s SDK inside the server bundle while the database cannot be used',
     async (_name, storage) => {
-      const child = startChild(bundleEnvironment(storage))
+      const child = startChild(bundleEnvironment(await storage()))
       const stderr = collect(child.stderr)
       const listened = await waitForPort(child).then(
         () => true,

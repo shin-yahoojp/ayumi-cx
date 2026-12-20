@@ -6,6 +6,7 @@ import {
   totpStep,
 } from '@ayumi-cx/core'
 import type { AuditEntry } from '@ayumi-cx/core'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   TEST_PASSWORD,
@@ -120,6 +121,14 @@ describe('POST /auth/mfa/verify', () => {
       { method: 'recovery_code' },
       { method: 'recovery_code' },
     ])
+    const verified = await test.operator(await signInOperator(test, owner)).get('/v1/admin/audit-logs/verify')
+    expect(await verified.json()).toMatchObject({ valid: true })
+  })
+
+  it('SEC-70: names the method of a recovery code in the specification as the API writes it', () => {
+    const spec = readFileSync(new URL('../../../../SPEC.md', import.meta.url), 'utf8')
+    const line = spec.split('\n').find((text) => text.startsWith('- `SEC-70` '))
+    expect(line).toContain('`totp`, `recovery_code` or `passkey`')
   })
 
   it('validates the body', async () => {
