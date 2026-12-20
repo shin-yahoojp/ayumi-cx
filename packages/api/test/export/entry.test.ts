@@ -1,10 +1,30 @@
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+import type * as Drivers from '../../src/drivers/index.js'
 import { isExportTickEvent, runExport } from '../../src/entry/export.js'
 import { ConfigError } from '../../src/kernel/config/index.js'
 import { createFakeClock } from '../support/fake-clock.js'
+
+const { closedObjectStores } = vi.hoisted(() => ({ closedObjectStores: { count: 0 } }))
+vi.mock('../../src/drivers/index.js', async (importOriginal) => {
+  const drivers = await importOriginal<typeof Drivers>()
+  return {
+    ...drivers,
+    openObjectStore: async (...args: Parameters<typeof drivers.openObjectStore>) => {
+      const objects = await drivers.openObjectStore(...args)
+      if (objects === null) return null
+      return {
+        ...objects,
+        close: () => {
+          closedObjectStores.count += 1
+          return objects.close()
+        },
+      }
+    },
+  }
+})
 
 const directory = mkdtempSync(join(tmpdir(), 'ayumi-export-'))
 
@@ -65,6 +85,7 @@ describe('the entry points of the export worker', () => {
       { logSink: logs, clock: createFakeClock(), sleep: () => Promise.resolve() },
     )
     expect(result).toEqual({ ok: true, outcome: 'done', files: 0, rows: 0 })
+    expect(closedObjectStores.count).toBe(1)
     expect(readdirSync(directory)).toEqual([])
     const records = logs.lines.map((line) => JSON.parse(line) as Record<string, unknown>)
     expect(records.map((record) => record.event)).toEqual(['export_run_done'])

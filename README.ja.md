@@ -536,6 +536,23 @@ AWS では、事前に `pnpm build` を実行して `build/lambda-export` を生
 
 ファイルは、書き込みから `export_retention_days` 日後に削除されます(ライフサイクルの規則によるため、最大で約 1 日遅れます。Google Cloud と Azure では保管先のすべてのファイルが対象です)。API の ID は保管先にアクセスできません。ファイルを読めるのは、自社が許可した主体と、Google Cloud ではワーカーのみです。
 
+**手元の環境(`local`)。** `init` は書き出しを有効にしません。リポジトリのルートで、「手元のマシンで試す」のサーバーの起動コマンドの前に `AYUMI_EXPORT=on` を付けて起動し、写しを残すようにします(コマンドラインで指定した変数は、ファイルの値より優先されます)。
+
+```sh
+AYUMI_EXPORT=on node --env-file=environments/dev/.env.dev packages/api/dist/server/index.mjs
+```
+
+ワーカーは、ある時間が終わってからさらに 10 分たった後に、手で実行します。`.env.<env>` はワーカーに渡しません。このファイルにはシークレットが含まれ、ワーカーは環境にシークレットが 1 つでもあると起動を拒否するためです。ワーカーが読む変数だけを渡します。`env -i` により、シェルのほかの環境変数はワーカーに渡りません。
+
+```sh
+env -i PATH="$PATH" AYUMI_CLOUD=local AYUMI_STORAGE=sqlite \
+  AYUMI_SQLITE_PATH=environments/dev/ayumi.sqlite AYUMI_EVENT_RETENTION_DAYS=180 \
+  AYUMI_EXPORT=on AYUMI_EXPORT_STORAGE=directory AYUMI_EXPORT_DIR=environments/dev/export \
+  node packages/api/dist/export-worker/index.mjs --once
+```
+
+`AYUMI_SQLITE_PATH` と `AYUMI_EVENT_RETENTION_DAYS` は `.env.<env>` の値を使います。ワーカーはサーバーの起動中にも実行できます。ワーカーは `export_run_done` を記録して終了コード 0 で終わり、実行が失敗したときは 1 で終わります。ファイルは `environments/dev/export/v1/` 以下に作られ、自動では削除されません(「個人データと保存期間」を参照)。
+
 ### 読み取りを許可する
 
 読み取りは、分析を担当する利用者とロールのみに許可してください。ファイルは仮名化された個人データです(後述)。
@@ -581,7 +598,7 @@ v1/erasures/dt=2026-12-20/09-0000.ndjson.gz   同じ時間に行った消去
 ### ファイルの読み方
 
 - **重複。** 書き出しは少なくとも 1 回の保証です。同じイベントが 2 回現れることがあるため、`event_key` ごとに 1 行にします。
-- **消去。** プロフィールを消去しても(SPEC §12.4)、書き出し済みのファイルは書き換えません。消去は `v1/erasures/` に `{ "erased_at", "subject_key" }` の行として書き出されます。自社の手元のデータから、`subject_key` が一致し、かつ `received_at` が `erased_at` **より前**の行を削除します。`erased_at` 以後に受信した行は、消去の後に届いたイベントのため残します。
+- **消去。** プロフィールを消去しても(SPEC §12.4)、書き出し済みのファイルは書き換えません。消去は `v1/erasures/` に `{ "erased_at", "subject_key" }` の行として書き出されます。自社の手元のデータから、`subject_key` が一致し、かつ `received_at` が `erased_at` **と同じかそれより前**の行を削除します。ワーカーが書き出しから除く行と同じ条件です。`erased_at` より後に受信した行は、消去の後に届いたイベントのため残します。
 - **欠け。** ワーカーが 72 時間を超えて遅れると(後述の「追いつけない場合」)、書き出せなかった時間は失われ、欠けた時間として記録されます。
 
 `gzip` と `jq` のみで読む例です。ファイルを 1 つのディレクトリへコピーした後に実行します。
@@ -593,7 +610,7 @@ gzip -dc v1/events/dt=*/*.ndjson.gz | jq -s -c 'unique_by(.event_key) | group_by
 # 消去を反映する
 gzip -dc v1/erasures/dt=*/*.ndjson.gz | jq -s 'group_by(.subject_key) | map({key: .[0].subject_key, value: (map(.erased_at) | max)}) | from_entries' > erased.json
 gzip -dc v1/events/dt=*/*.ndjson.gz | jq -s -c --slurpfile erased erased.json \
-  'unique_by(.event_key) | map(select(($erased[0][.subject_key] // "") <= .received_at))'
+  'unique_by(.event_key) | map(select(($erased[0][.subject_key] // "") < .received_at))'
 ```
 
 ファイルのコピーには、クラウドの標準のコマンドを使います。`aws s3 sync s3://<export_store>/v1/ v1/`、`gcloud storage cp -r gs://<export_store>/v1 .`、`az storage blob download-batch --auth-mode login --account-name <アカウント> -s export -d .` のいずれかです。
@@ -635,12 +652,12 @@ Azure では、上記の `az storage blob download-batch` でコピーするか�
 
 ### 追いつけない場合
 
-ワーカーはデータベースを制限した速さ(`AYUMI_EXPORT_READ_BYTES_PER_SECOND`、既定は毎秒 409,600 バイト)で読み、1 回の実行は最長 220 秒です。1 時間あたり約 90 MB、0.6 KB のイベントで約 15 万件まで読めます。月に約 1 億件を超えると追いつかなくなり、72 時間を過ぎた時間のイベントは失われます。AWS では、速さは `max_read_request_units` の 4 分の 1(4 KiB 単位)なので、この変数を上げると速くなります。写しは取り込みと同じ表の書き込み上限(`max_write_request_units`)を使うため、上限の近くで運用している場合はこちらも上げてください。Google Cloud と Azure では、Firestore と Cosmos DB サーバーレスに自社で設定できる上限がないため、速さは固定です。
+ワーカーはデータベースを制限した速さ(`AYUMI_EXPORT_READ_BYTES_PER_SECOND`、既定は毎秒 409,600 バイト)で読み、1 回の実行は最長 220 秒です。1 時間あたり約 90 MB、0.6 KB のイベントで約 15 万件まで読めます。月に約 1 億件を超えると追いつかなくなり、72 時間を過ぎた時間のイベントは失われます。AWS では、速さは `max_read_request_units` の 4 分の 1(4 KiB 単位)なので、この変数を上げると速くなります。写しは取り込みと同じ表の書き込み上限(`max_write_request_units`)を使うため、上限の近くで運用している場合はこちらも上げてください。Google Cloud と Azure では、速さを `export_read_bytes_per_second`(既定は 409,600、4,096 から 100,000,000 まで)で設定します。Firestore と Cosmos DB サーバーレスには自社で設定できる上限がないため、書き出しの読み取りを抑えるのはこの速さだけです。上げると、多い時間の読み取りの料金も上がります。
 
 ### 動作の確認
 
 1. イベントを送り、次の正時の 15 分(UTC)を過ぎてから保管先を一覧します。ワーカーは、終わったばかりの時間を書き出し、そのファイルが `v1/events/dt=<日付>/` 以下に現れます。イベントを 1 件も受信しなかった時間のファイルは作られません。
-2. ワーカーは実行ごとに 1 行を記録します。成功は `export_run_done`(ファイル数と行数)、失敗は `export_run_failed` で、関数またはジョブのログに出ます。行の中身、キー、保管先の認証情報は記録しません。
+2. ワーカーは実行ごとに 1 行を記録します。成功は `export_run_done`(ファイル数と行数)、失敗は `export_run_failed` で(その前の `export_documents_unreadable` は、この版が読めない写しの数を示します。それを読める版が動くまで書き出しは止まります)、関数またはジョブのログに出ます。行の中身、キー、保管先の認証情報は記録しません。
 3. `GET /v1/admin/export/status`(権限 `settings:read`)で、書き出しの設定の有無、保存日数、最後に書き出した時間の終わり、最後の実行、欠けた時間、消去の記録が多すぎることによる停止(`erasure_backlog`、SPEC §11.7)を確認できます。管理コンソールの「設定」画面の「分析用のデータの書き出し」にも同じ内容を表示し、3 時間以上の遅れ、欠けた時間、停止を警告として示します。
 
 ## 既存の計測コードからの移行

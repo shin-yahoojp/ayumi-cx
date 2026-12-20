@@ -424,6 +424,50 @@ run "export_retention_follows_the_variable" {
   }
 }
 
+run "export_read_rate_follows_the_variable" {
+  command = plan
+
+  variables {
+    enable_export                = true
+    export_read_bytes_per_second = 100000000
+  }
+
+  assert {
+    condition     = contains([for env in azurerm_container_app_job.export[0].template[0].container[0].env : "${env.name}=${env.value}"], "AYUMI_EXPORT_READ_BYTES_PER_SECOND=100000000")
+    error_message = "The worker reads at the pace of export_read_bytes_per_second."
+  }
+}
+
+run "export_read_rate_must_be_at_least_what_the_worker_accepts" {
+  command = plan
+
+  variables {
+    export_read_bytes_per_second = 4095
+  }
+
+  expect_failures = [var.export_read_bytes_per_second]
+}
+
+run "export_read_rate_must_be_at_most_what_the_worker_accepts" {
+  command = plan
+
+  variables {
+    export_read_bytes_per_second = 100000001
+  }
+
+  expect_failures = [var.export_read_bytes_per_second]
+}
+
+run "export_read_rate_must_be_a_whole_number" {
+  command = plan
+
+  variables {
+    export_read_bytes_per_second = 4096.5
+  }
+
+  expect_failures = [var.export_read_bytes_per_second]
+}
+
 run "export_retention_must_be_a_whole_number_of_days" {
   command = plan
 

@@ -733,3 +733,14 @@ variable "export_retention_days" {
     error_message = "export_retention_days must be a whole number of at least 1, and at most event_retention_days while enable_export is true."
   }
 }
+
+variable "export_read_bytes_per_second" {
+  type        = number
+  default     = 409600
+  description = "Bytes of documents the export job reads per second on average (AYUMI_EXPORT_READ_BYTES_PER_SECOND), a whole number from 4096 to 100000000. The database has no read ceiling that the operator sets, so this pace is what bounds the reads of export."
+
+  validation {
+    condition     = var.export_read_bytes_per_second == floor(var.export_read_bytes_per_second) && var.export_read_bytes_per_second >= 4096 && var.export_read_bytes_per_second <= 100000000
+    error_message = "export_read_bytes_per_second must be a whole number from 4096 to 100000000."
+  }
+}

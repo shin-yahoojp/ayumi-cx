@@ -490,7 +490,7 @@ export const operationsMessages = defineMessages({
     exportLimits:
       'Events received before export was set up are never exported. After export is turned off, later erasures no longer reach the exported files.',
     exportDelayed:
-      'Export is {hours} hours behind. Events received more than 72 hours ago can no longer be exported. If more events arrive than the export can read, see the read rate in “Exporting data to your own analytics store” in the README.',
+      'Export is {hours} hours behind. Events received more than 72 hours ago can no longer be exported. If more events arrive than the export can read, see the read rate in “Exporting data to your own analytics store” in the README. If the export keeps failing, check the log of the export worker for the reason.',
     exportMissed:
       'Events received from {from} to {to} were not exported, because their retention ended before they could be exported.',
     exportMissedErasures:
@@ -992,7 +992,7 @@ export const operationsMessages = defineMessages({
     exportLimits:
       '設定する前に受け取ったイベントは書き出せません。書き出しを止めると、その後に行った消去は書き出し先に伝わりません。',
     exportDelayed:
-      '書き出しが {hours} 時間遅れています。受け取ってから 72 時間を過ぎたイベントは書き出せなくなります。受け取るイベントが多すぎる場合は、README の「分析用のデータの書き出し」にある読み取りの速さの設定を見てください。',
+      '書き出しが {hours} 時間遅れています。受け取ってから 72 時間を過ぎたイベントは書き出せなくなります。受け取るイベントが多すぎる場合は、README の「分析用のデータの書き出し」にある読み取りの速さの設定を見てください。書き出しが失敗し続けている場合は、書き出しのワーカーのログで理由を確かめてください。',
     exportMissed:
       '{from} から {to} までに受け取ったイベントは、書き出す前に保存期間が過ぎたため書き出せませんでした。',
     exportMissedErasures:

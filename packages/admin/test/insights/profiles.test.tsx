@@ -1,4 +1,4 @@
-import type { ProfileEraseResponse, ProfileExportPage } from '@ayumi-cx/core'
+import { permissionsOf, type ProfileEraseResponse, type ProfileExportPage } from '@ayumi-cx/core'
 import { act, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -13,6 +13,7 @@ import {
   json,
   renderWithApp,
   type FakeApi,
+  type FakeResponse,
   type RenderAppResult,
 } from '../support/index.js'
 import { HANDLE, VISITOR_ID, makeLookup, storedEvent } from './fixtures.js'
@@ -494,6 +495,46 @@ describe('Profiles', () => {
     expect(
       within(dialog).getByText(/Whether export for analytics is set up could not be checked/),
     ).toBeInTheDocument()
+  })
+
+  it('says nothing about export in the erasure dialog while the export status is still loading', async () => {
+    const result = renderWithApp('/profiles', { role: 'admin' })
+    serveLookup(result.api)
+    let answer: (response: FakeResponse) => void = () => undefined
+    result.api.on(
+      'GET',
+      '/export/status',
+      () =>
+        new Promise<FakeResponse>((resolve) => {
+          answer = resolve
+        }),
+    )
+    await lookUp(result)
+    await chooseErase(result.user)
+    const dialog = screen.getByRole('alertdialog', { name: 'Erase this profile?' })
+    await vi.waitFor(() => {
+      expect(result.api.requestsTo('GET', '/export/status')).toHaveLength(1)
+    })
+    expect(within(dialog).getByText(/point-in-time recovery/)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/could not be checked/)).not.toBeInTheDocument()
+    expect(within(dialog).queryByText(/export store/)).not.toBeInTheDocument()
+
+    answer(json({ configured: true, retentionDays: 14, missed: [], missedErasures: [] }))
+    expect(await within(dialog).findByText(/stay in the export store for 14 days/)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/could not be checked/)).not.toBeInTheDocument()
+  })
+
+  it('says that exported rows may stay when the operator may not read the export status', async () => {
+    const permissions = permissionsOf('admin').filter((permission) => permission !== 'settings:read')
+    const result = renderWithApp('/profiles', { permissions })
+    serveLookup(result.api)
+    await lookUp(result)
+    await chooseErase(result.user)
+    const dialog = screen.getByRole('alertdialog', { name: 'Erase this profile?' })
+    expect(
+      within(dialog).getByText(/Whether export for analytics is set up could not be checked/),
+    ).toBeInTheDocument()
+    expect(result.api.requestsTo('GET', '/export/status')).toHaveLength(0)
   })
 
   it('cancels the erasure dialog without calling the API', async () => {

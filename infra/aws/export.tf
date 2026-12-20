@@ -249,7 +249,7 @@ resource "aws_lambda_function" "export" {
   filename         = data.archive_file.export[0].output_path
   source_code_hash = data.archive_file.export[0].output_base64sha256
 
-  reserved_concurrent_executions = 1
+  reserved_concurrent_executions = var.export_reserved_concurrency
 
   environment {
     variables = local.export_worker_environment

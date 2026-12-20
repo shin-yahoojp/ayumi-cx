@@ -7,8 +7,6 @@ locals {
   export_schedule  = "15 * * * *"
   export_command   = ["node", "/app/dist/export-worker/index.mjs", "--once"]
 
-  export_read_bytes_per_second = 409600
-
   export_api_env = local.has_export ? {
     AYUMI_EXPORT                = "on"
     AYUMI_EXPORT_RETENTION_DAYS = tostring(var.export_retention_days)
@@ -26,7 +24,7 @@ locals {
     AYUMI_EXPORT_STORAGE               = "azure-blob"
     AYUMI_BLOB_ENDPOINT                = azurerm_storage_account.uploads.primary_blob_endpoint
     AYUMI_EXPORT_BLOB_CONTAINER        = local.export_container
-    AYUMI_EXPORT_READ_BYTES_PER_SECOND = tostring(local.export_read_bytes_per_second)
+    AYUMI_EXPORT_READ_BYTES_PER_SECOND = tostring(var.export_read_bytes_per_second)
   }
 }
 

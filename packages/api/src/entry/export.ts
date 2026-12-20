@@ -6,6 +6,7 @@ import { systemClock } from '../kernel/ports/clock.js'
 import type { Clock } from '../kernel/ports/clock.js'
 import { createLogger, describeError, standardOutputSink } from '../kernel/ports/logger.js'
 import type { LogSink, Logger } from '../kernel/ports/logger.js'
+import type { ObjectStore } from '../kernel/ports/object-store.js'
 import { systemRandom } from '../kernel/ports/random.js'
 import type { Random } from '../kernel/ports/random.js'
 import { createExportWorker } from '../modules/export/worker.js'
@@ -57,8 +58,9 @@ async function runWorker(
   const clock = options.clock ?? systemClock
   const random = options.random ?? systemRandom
   const store = await openStore(config, { clock })
+  let objects: ObjectStore | null = null
   try {
-    const objects = await openObjectStore({ objectStorage: exportStorage, region: config.region }, { random })
+    objects = await openObjectStore({ objectStorage: exportStorage, region: config.region }, { random })
     if (objects === null) throw new TypeError('the export store did not open')
     const worker = createExportWorker({
       store,
@@ -73,7 +75,7 @@ async function runWorker(
     })
     return await worker.run()
   } finally {
-    await store.close()
+    await Promise.all([store.close(), objects?.close()])
   }
 }
 

@@ -677,7 +677,7 @@ variable "push_reserved_concurrency" {
   description = "Reserved concurrency of the push worker. Unset by default because an account must keep a minimum of concurrency unreserved; the worker lease (PUSH_WORKER) lets one start send at a time either way."
 
   validation {
-    condition     = var.push_reserved_concurrency == null || (var.push_reserved_concurrency == floor(var.push_reserved_concurrency) && var.push_reserved_concurrency >= 1)
+    condition     = var.push_reserved_concurrency == null ? true : (var.push_reserved_concurrency == floor(var.push_reserved_concurrency) && var.push_reserved_concurrency >= 1)
     error_message = "push_reserved_concurrency must be unset or a whole number of at least 1."
   }
 }
@@ -739,6 +739,17 @@ variable "export_retention_days" {
   validation {
     condition     = var.export_retention_days == floor(var.export_retention_days) && var.export_retention_days >= 1 && (!var.enable_export || var.export_retention_days <= var.event_retention_days)
     error_message = "export_retention_days must be a whole number of at least 1, and at most event_retention_days while enable_export is true."
+  }
+}
+
+variable "export_reserved_concurrency" {
+  type        = number
+  default     = null
+  description = "Reserved concurrency of the export worker. Unset by default because an account must keep a minimum of concurrency unreserved; the export lease (EXPORT_STATE) lets one start export at a time either way, and a start that finds it taken ends at once."
+
+  validation {
+    condition     = var.export_reserved_concurrency == null ? true : (var.export_reserved_concurrency == floor(var.export_reserved_concurrency) && var.export_reserved_concurrency >= 1)
+    error_message = "export_reserved_concurrency must be unset or a whole number of at least 1."
   }
 }
 
