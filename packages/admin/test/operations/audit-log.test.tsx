@@ -172,6 +172,30 @@ describe('Audit log', () => {
     expect(within(details).getByRole('button', { name: 'Copy: req_3' }).querySelector('svg')).not.toBeNull()
   })
 
+  it('writes the method of a sign-in as it arrived, whichever name an entry carries', async () => {
+    const { api, user } = renderWithApp('/audit-log', { role: 'admin' })
+    api.on(
+      'GET',
+      '/audit-logs',
+      json({
+        items: [
+          auditEntry(5, { action: 'auth.sign_in', details: { method: 'recovery_code' } }),
+          auditEntry(4, { action: 'auth.sign_in', details: { method: 'recovery' } }),
+        ],
+        nextCursor: null,
+      }),
+    )
+    const table = await screen.findByRole('table', { name: 'Entries' })
+    const [newer = null, older = null] = within(table).getAllByRole('button', { name: 'auth.sign_in' })
+    if (newer === null || older === null) throw new Error('both entries are listed')
+    await user.click(newer)
+    const panel = await screen.findByRole('dialog', { name: 'auth.sign_in' })
+    expect(within(panel).getByText('method=recovery_code')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await user.click(older)
+    expect(await screen.findByText('method=recovery')).toBeInTheDocument()
+  })
+
   it('keeps only failures when asked and offers the loaded actions and actors as choices', async () => {
     const { api, user } = renderWithApp('/audit-log', { role: 'admin' })
     api.on(

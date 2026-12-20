@@ -231,6 +231,27 @@ describe('GET /audit-logs/verify (SEC-71)', () => {
     expect(checked).toBe(total)
   })
 
+  it('SEC-70: keeps verifying and listing sign-ins whichever name of the method they carry', async () => {
+    const { test, owner, session } = await tellStory()
+    for (const method of ['recovery_code', 'recovery', 'totp']) {
+      await test.deps.auditLog.append({
+        actor: { type: 'operator', id: owner.operator.id, label: owner.email },
+        action: AUDIT_ACTIONS.signIn,
+        outcome: 'success',
+        requestId: 'req_methods',
+        details: { method },
+      })
+    }
+    const total = (await allEntries(test)).length
+    const whole = auditVerificationSchema.parse(await (await test.operator(session).get(VERIFY)).json())
+    expect(whole).toEqual({ valid: true, checked: total, headSeq: total, nextSeq: null })
+    const listed = auditEntryPageSchema.parse(
+      await (await test.operator(session).get(LOGS, { query: { action: AUDIT_ACTIONS.signIn } })).json(),
+    )
+    const methods = listed.items.map((entry) => entry.details?.['method'])
+    expect(methods).toEqual(expect.arrayContaining(['recovery_code', 'recovery', 'totp']))
+  })
+
   it('names the first altered entry, whichever field was changed', async () => {
     const changes: ((entry: AuditEntry) => AuditEntry)[] = [
       (entry) => ({ ...entry, outcome: entry.outcome === 'success' ? 'failure' : 'success' }),
