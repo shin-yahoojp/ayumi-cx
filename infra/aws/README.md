@@ -51,13 +51,13 @@ Off while `push_fcm_project_id` is empty: no push resource exists and the API an
 
 | Phase | Variables | What exists |
 |---|---|---|
-| 1 | `push_fcm_project_id` | Only the IAM role `<project>-<env>-push` (output `push_worker_identity`); no `AYUMI_PUSH_*` variable; `warnings` says that push stays off. `push_google_member` gives the member to grant, with `<project-number>` and `<pool>` still to fill. |
-| 2 | and `push_wif_audience` (optionally `push_wif_service_account`) | The push worker: a second Lambda function `<project>-<env>-push` (arm64, Node.js 24, the bundle from `lambda_push_package_dir`, 512 MB, 120 seconds, reserved concurrency 1, asynchronous invocation without retry and with a maximum event age of 60 seconds), its own log group, and an EventBridge Scheduler schedule `rate(<push_tick_minutes> minutes)` without flexible window and without retry whose own role `<project>-<env>-push-tick` may only invoke that function, with the input `{"ayumi":"push-tick"}`. The `AYUMI_PUSH_*` variables reach the API and the worker, with `AYUMI_PUSH_CREDENTIALS=aws`. |
+| 1 | `push_fcm_project_id` | Only the IAM role `<project>-<env>-push` (output `push_worker_identity`); no `AYUMI_PUSH_*` variable; `warnings` says that push stays off. `push_google_member` gives the federated member that may use the service account, with `<project-number>` and `<pool>` still to fill. |
+| 2 | and `push_wif_audience` and `push_wif_service_account` | The push worker: a second Lambda function `<project>-<env>-push` (arm64, Node.js 24, the bundle from `lambda_push_package_dir`, 512 MB, 120 seconds, reserved concurrency from `push_reserved_concurrency` (unset by default), asynchronous invocation without retry and with a maximum event age of 60 seconds), its own log group, and an EventBridge Scheduler schedule `rate(<push_tick_minutes> minutes)` without flexible window and without retry whose own role `<project>-<env>-push-tick` may only invoke that function, with the input `{"ayumi":"push-tick"}`. The `AYUMI_PUSH_*` variables reach the API and the worker, with `AYUMI_PUSH_CREDENTIALS=aws`. |
 
 - **No public entry point (`SEC-85`).** The worker has no API Gateway route, no function URL and no resource policy; only the scheduler's role may invoke it.
-- **Least privilege (`SEC-43`).** The worker's role has the API's table actions on the one table, its secret parameters and its own log streams, and nothing on the image bucket. It holds no Google key (`SEC-83`): the worker signs a `GetCallerIdentity` request with its temporary credentials and Google's token exchange verifies it.
-- **Outbound (`SEC-80`).** The worker reaches `fcm.googleapis.com` and `sts.googleapis.com` (and `iamcredentials.googleapis.com` with `push_wif_service_account`) through the default outbound access of Lambda; the module adds no network resource.
-- **Spend.** The schedule bounds the starts, reserved concurrency 1 bounds compute, `push_daily_limit` bounds the reads of a day (`SEC-86`). Nothing of push is billed while idle.
+- **Least privilege (`SEC-43`).** The worker's role has the API's table actions on the one table, its secret parameters and its own log streams, and nothing on the image bucket. It holds no Google key (`SEC-83`): the worker signs a `GetCallerIdentity` request with its temporary credentials, Google's token exchange verifies it, and the worker then impersonates the keyless service account in `push_wif_service_account`, which holds the send role. FCM does not accept the federated token directly; while `push_wif_service_account` is empty, `warnings` says so and sends fail with *Google refused to send*.
+- **Outbound (`SEC-80`).** The worker reaches `fcm.googleapis.com`, `sts.googleapis.com` and, with `push_wif_service_account`, `iamcredentials.googleapis.com` through the default outbound access of Lambda; the module adds no network resource.
+- **Spend.** The schedule bounds the starts, the worker lease (`PUSH_WORKER`) lets only one start send at a time (a start that finds it taken ends at once; `push_reserved_concurrency` can also reserve capacity), `push_daily_limit` bounds the reads of a day (`SEC-86`). Nothing of push is billed while idle.
 
 ## Spend ceilings (`SEC-37`)
 
@@ -179,6 +179,7 @@ All inputs have a `description` and, where the specification restricts values, a
 | `push_daily_limit` | `number` | `50000` | Push devices examined per day (AYUMI_PUSH_DAILY_LIMIT), 0 to 1000000; 0 pauses sending. |
 | `push_tick_minutes` | `number` | `1` | Minutes between two starts of the push worker (AYUMI_PUSH_TICK_MINUTES), 1 to 15. |
 | `push_concurrency` | `number` | `20` | Requests to FCM in flight (AYUMI_PUSH_CONCURRENCY), 1 to 50. |
+| `push_reserved_concurrency` | `number` | unset | Reserved concurrency of the push worker. Unset by default because an account must keep a minimum of concurrency unreserved (new accounts often have a limit of 10 in all); the worker lease (`PUSH_WORKER`) lets one start send at a time either way. |
 | `secret_versions` | `map(number)` | `{ token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1, oidc_client_secret = 1 }` | Raising a number writes that secret again and restarts the API: token, identity, edge, admin_password, recovery_password, oidc_client_secret. Raise the edge number by one at a time. |
 | `admin_password_hash` | `string` | ephemeral and sensitive, unset | scrypt hash of the first owner's password. Supplied through TF_VAR_admin_password_hash; never stored in the state. |
 | `recovery_password_hash` | `string` | ephemeral and sensitive, unset | scrypt hash of the recovery owner's password. Supplied through TF_VAR_recovery_password_hash; never stored in the state. |
@@ -197,7 +198,7 @@ All inputs have a `description` and, where the specification restricts values, a
 | `waf_requests_per_minute` | `number` | `240` | Requests allowed per client address per minute before the web ACL blocks it, 2 to 400000000; the rate-based rule uses five times the value over five minutes. Used only when the module creates the web ACL. |
 | `waf_policy_id` | `string` | empty | ARN of an existing web ACL of scope CLOUDFRONT to attach instead of creating one. The module never changes it. Not with `enable_waf = false`. |
 | `push_wif_audience` | `string` | empty | Workload identity provider that admits the push worker's role (AYUMI_PUSH_WIF_AUDIENCE); needs `push_fcm_project_id`. Empty with a project id: phase 1. |
-| `push_wif_service_account` | `string` | empty | Service account (without a key) that the worker impersonates after the exchange (AYUMI_PUSH_WIF_SERVICE_ACCOUNT); needs `push_fcm_project_id`. |
+| `push_wif_service_account` | `string` | empty | Service account (without a key) that the worker impersonates after the exchange (AYUMI_PUSH_WIF_SERVICE_ACCOUNT); needs `push_fcm_project_id`. FCM refuses the federated token without it, so phase 2 sets it; `warnings` says so while it is empty. |
 | `lambda_push_package_dir` | `string` | `"../../build/lambda-push"` | Directory with the push worker bundle; read only while push is configured. |
 
 `secret_versions` default: `{ token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1, oidc_client_secret = 1 }`. An owner e-mail and its hash are required together: `admin_email` with `admin_password_hash`, `recovery_owner_email` with `recovery_password_hash`; so are `oidc_issuer`, `oidc_client_id` and `oidc_client_secret`.
@@ -221,7 +222,7 @@ All inputs have a `description` and, where the specification restricts values, a
 | `static_bucket` | The bucket name. |
 | `api_function_name` | The function name. |
 | `push_worker_identity` | ARN of the push worker's role; empty without push. |
-| `push_google_member` | IAM member to grant the send role on the Firebase project; empty without push. |
+| `push_google_member` | Federated IAM member to grant `roles/iam.workloadIdentityUser` on the service account to impersonate; empty without push. |
 
 ## Tests
 

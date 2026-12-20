@@ -176,8 +176,18 @@ describe('push notifications on a cloud', () => {
     expect(output).toContain('providers create-aws "ayumi-stg"')
     expect(output).toContain("attribute.aws_role == 'arn:aws:sts::$AWS_ACCOUNT:assumed-role/$ROLE'")
     expect(output).toContain('iam.disableServiceAccountKeyCreation')
+    expect(output).toContain(`  SERVICE_ACCOUNT=ayumi-push-stg@${FCM_PROJECT}.iam.gserviceaccount.com`)
     expect(output).toContain(
-      '  node packages/cli/dist/index.js init --env stg --push-wif-audience "//iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/providers/ayumi-stg"',
+      'gcloud iam service-accounts create ayumi-push-stg --project "$FIREBASE_PROJECT"',
+    )
+    expect(output).toContain('iamcredentials.googleapis.com')
+    expect(output).toContain('--member "serviceAccount:$SERVICE_ACCOUNT"')
+    expect(output).toContain(
+      'gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" --project "$FIREBASE_PROJECT" --role roles/iam.workloadIdentityUser --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/attribute.aws_role/arn:aws:sts::$AWS_ACCOUNT:assumed-role/$ROLE"',
+    )
+    expect(output).not.toMatch(/roles\/ayumiPushSender" --condition None --member "principal/)
+    expect(output).toContain(
+      `  node packages/cli/dist/index.js init --env stg --push-wif-audience "//iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/providers/ayumi-stg" --push-wif-service-account "ayumi-push-stg@${FCM_PROJECT}.iam.gserviceaccount.com"`,
     )
     const apply = output.indexOf('Deploy:')
     expect(output.indexOf('FIREBASE_PROJECT=')).toBeGreaterThan(apply)
@@ -199,7 +209,30 @@ describe('push notifications on a cloud', () => {
     expect(tfvarsValue(content, 'push_wif_audience')).toBe(`"${AUDIENCE}"`)
     expect(tfvarsValue(content, 'push_wif_service_account')).toBe(`"${SERVICE_ACCOUNT}"`)
     expect(io.output()).not.toContain('FIREBASE_PROJECT=')
+    expect(io.output()).not.toContain('SEC-83')
   })
+
+  it.each(['aws', 'azure'])(
+    'says on %s that an audience without a service account cannot send',
+    async (cloud) => {
+      const { io, code } = await start([
+        ...cloudArgs(cloud),
+        '--push-fcm-project',
+        FCM_PROJECT,
+        '--push-wif-audience',
+        AUDIENCE,
+      ])
+      expect(code, io.output()).toBe(0)
+      expect(tfvarsValue(tfvars(io, cloud), 'push_wif_service_account')).toBe('""')
+      expect(io.output()).toContain(
+        `keyless service account ayumi-push-stg@${FCM_PROJECT}.iam.gserviceaccount.com (SEC-83)`,
+      )
+      expect(io.output()).toContain(
+        `  node packages/cli/dist/index.js init --env stg --push-wif-service-account "ayumi-push-stg@${FCM_PROJECT}.iam.gserviceaccount.com"`,
+      )
+      expect(io.output()).not.toContain('FIREBASE_PROJECT=')
+    },
+  )
 
   it('keeps the project and takes the audience on a later run', async () => {
     const { io } = await start([...cloudArgs('aws'), '--push-fcm-project', FCM_PROJECT])
@@ -228,7 +261,10 @@ describe('push notifications on a cloud', () => {
     expect(output).toContain('--allowed-audiences "api://ayumi-stg-push"')
     expect(output).toContain('terraform -chdir=infra/azure output -json push_worker_identity')
     expect(output).toContain(
-      'principal://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/subject/$PRINCIPAL_ID',
+      'gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" --project "$FIREBASE_PROJECT" --role roles/iam.workloadIdentityUser --member "principal://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/subject/$PRINCIPAL_ID"',
+    )
+    expect(output).toContain(
+      `--push-wif-service-account "ayumi-push-stg@${FCM_PROJECT}.iam.gserviceaccount.com"`,
     )
     expect(output).toContain(
       'apply -var-file="$PWD/environments/stg/azure.tfvars" -var api_image_tag="$IMAGE_TAG"',

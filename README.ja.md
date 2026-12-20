@@ -336,8 +336,8 @@ Ayumi は、自社の iOS と Android のアプリへ、**Firebase Cloud Messagi
 
 - **登録:** アプリは自分の Firebase SDK からトークンを受け取り、`setPushToken` で Ayumi に渡します。クライアントはそれをクライアントキーとともに `POST /v1/push/devices` へ送ります。Ayumi はトークンを暗号化して、アプリのインストールごとに 1 つ保存し、アプリが最後に登録してから 60 日で消します(クライアントは少なくとも 30 日ごとに登録し直します)。
 - **プッシュ通知の作成と承認:** 運用者は、タイトル、本文、任意のリンクを書き、プラットフォームとセグメントを選び、すぐに送るか時刻を指定します。お知らせと同じく別の運用者の承認が必要で、送るのは承認された内容だけです。1 台の端末が 1 つのプッシュ通知で受け取るのは多くても 1 回で、既定では 24 時間に 1 回までです(プッシュ通知ごとに、168 時間に 20 回まで広げられます)。文面は書式のないテキストで、名前などの差し込みはできません。文面が Google と Apple のサーバーを通るため、メールアドレスやカード番号を含む文面は受け付けません。
-- **送信:** 外から呼び出せない **送信用のワーカー** を、クラウドのスケジューラーが 1 分ごと(Azure では 5 分ごと)に起動します。ワーカーは 500 台ずつ区切って送り、途中で止まっても同じ区切りを二度送ることはありません。Google と通信するのはこのワーカーだけで、通信先は `fcm.googleapis.com` と、AWS と Azure ではそれに加えて `sts.googleapis.com` だけです。
-- **鍵のファイルは使いません:** ワーカーは自分のクラウドの ID で認証します。Google Cloud では自分のサービスアカウント、AWS と Azure では Workload Identity Federation で、自分の AWS のロールまたは Azure のマネージド ID を使います。プッシュ通知を設定していて `GOOGLE_APPLICATION_CREDENTIALS` が設定されていると、Ayumi は起動しません。Firebase のプロジェクトでは、ワーカーの ID に、`cloudmessaging.messages.create` という 1 つの権限だけを持つカスタムロールを付けます。この ID にできるのはメッセージを送ることだけです。
+- **送信:** 外から呼び出せない **送信用のワーカー** を、クラウドのスケジューラーが 1 分ごと(Azure では 5 分ごと)に起動します。ワーカーは 500 台ずつ区切って送り、途中で止まっても同じ区切りを二度送ることはありません。Google と通信するのはこのワーカーだけで、通信先は `fcm.googleapis.com` と、AWS と Azure ではそれに加えて `sts.googleapis.com` と `iamcredentials.googleapis.com` だけです。
+- **鍵のファイルは使いません:** ワーカーは自分のクラウドの ID で認証します。Google Cloud では自分のサービスアカウント、AWS と Azure では Workload Identity Federation で自分の AWS のロールまたは Azure のマネージド ID を使い、そのうえで鍵を持たないサービスアカウントに成り代わります。プッシュ通知を設定していて `GOOGLE_APPLICATION_CREDENTIALS` が設定されていると、Ayumi は起動しません。Firebase のプロジェクトでは、送信に使う ID(Google Cloud ではワーカーのサービスアカウント、AWS と Azure では鍵を持たないサービスアカウント)に、`cloudmessaging.messages.create` という 1 つの権限だけを持つカスタムロールを付けます。この ID にできるのはメッセージを送ることだけです。
 - **開封:** メッセージには署名した開封の確認用のトークンが入っています。`pushOpened` はそれを `push_open` のイベントとして記録し、プロフィールごとに 1 回だけ数えます。レポートで開いた数を確かめられ、「通知を開いた人」をセグメントの条件にもできます。
 
 ### アプリでの組み込み
@@ -397,40 +397,50 @@ gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
 ```sh
 AWS_ACCOUNT=<12-digit account id>
 ROLE=<project>-<env>-push                       # 出力 push_worker_identity が示すロール
-gcloud services enable iam.googleapis.com sts.googleapis.com --project "$FIREBASE_PROJECT"
+SERVICE_ACCOUNT=ayumi-push-<env>@$FIREBASE_PROJECT.iam.gserviceaccount.com
+gcloud services enable iam.googleapis.com sts.googleapis.com iamcredentials.googleapis.com --project "$FIREBASE_PROJECT"
 gcloud iam workload-identity-pools create ayumi --project "$FIREBASE_PROJECT" --location global \
   --display-name "Ayumi"
 gcloud iam workload-identity-pools providers create-aws "ayumi-<env>" --project "$FIREBASE_PROJECT" \
   --location global --workload-identity-pool ayumi --account-id "$AWS_ACCOUNT" \
   --attribute-condition "attribute.aws_role == 'arn:aws:sts::$AWS_ACCOUNT:assumed-role/$ROLE'"
+gcloud iam service-accounts create ayumi-push-<env> --project "$FIREBASE_PROJECT" --display-name "Ayumi push <env>"
 gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
   --role "projects/$FIREBASE_PROJECT/roles/ayumiPushSender" --condition None \
+  --member "serviceAccount:$SERVICE_ACCOUNT"
+gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" --project "$FIREBASE_PROJECT" \
+  --role roles/iam.workloadIdentityUser \
   --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/attribute.aws_role/arn:aws:sts::$AWS_ACCOUNT:assumed-role/$ROLE"
 echo "//iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/providers/ayumi-<env>"
 ```
 
-2 段階目は、`init --env <env> --push-fcm-project "$FIREBASE_PROJECT" --push-wif-audience "<表示されたオーディエンス>"` を実行し、もう一度 apply します。属性の条件がこの環境のワーカーのロールだけを受け入れるので、オーディエンスの文字列を知っていても、アカウントのほかのロールは使えません。オーディエンスが未設定の間は、`init` がこれらのコマンドを、わかっている値を埋めて表示します。
+2 段階目は、`init --env <env> --push-fcm-project "$FIREBASE_PROJECT" --push-wif-audience "<表示されたオーディエンス>" --push-wif-service-account "$SERVICE_ACCOUNT"` を実行し、もう一度 apply します。属性の条件がこの環境のワーカーのロールだけを受け入れるので、オーディエンスの文字列を知っていても、アカウントのほかのロールは使えません。サービスアカウントを使えるのも、その連携したロールだけです。オーディエンスが未設定の間は、`init` がこれらのコマンドを、わかっている値を埋めて表示します。
 
 **2c. Azure(2 段階):** 1 段階目は、プロジェクト ID(とトークンのオーディエンス。既定は `api://<project>-<env>-push`)を付けて `init` し、apply します。作られるのはワーカーのマネージド ID だけです。次に、シークレットも証明書も持たない Entra のアプリケーションを作り、その ID だけを Google が信頼するように設定します。
 
 ```sh
 TENANT_ID=$(az account show --query tenantId -o tsv)
 PRINCIPAL_ID=<出力 push_worker_identity のプリンシパル ID>
+SERVICE_ACCOUNT=ayumi-push-<env>@$FIREBASE_PROJECT.iam.gserviceaccount.com
 az ad app create --display-name "<project>-<env>-push" --identifier-uris "api://<project>-<env>-push"
-gcloud services enable iam.googleapis.com sts.googleapis.com --project "$FIREBASE_PROJECT"
+gcloud services enable iam.googleapis.com sts.googleapis.com iamcredentials.googleapis.com --project "$FIREBASE_PROJECT"
 gcloud iam workload-identity-pools create ayumi --project "$FIREBASE_PROJECT" --location global --display-name "Ayumi"
 gcloud iam workload-identity-pools providers create-oidc "ayumi-<env>" --project "$FIREBASE_PROJECT" \
   --location global --workload-identity-pool ayumi \
   --issuer-uri "https://sts.windows.net/$TENANT_ID/" --allowed-audiences "api://<project>-<env>-push" \
   --attribute-mapping "google.subject=assertion.sub" --attribute-condition "assertion.sub == '$PRINCIPAL_ID'"
+gcloud iam service-accounts create ayumi-push-<env> --project "$FIREBASE_PROJECT" --display-name "Ayumi push <env>"
 gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
   --role "projects/$FIREBASE_PROJECT/roles/ayumiPushSender" --condition None \
+  --member "serviceAccount:$SERVICE_ACCOUNT"
+gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" --project "$FIREBASE_PROJECT" \
+  --role roles/iam.workloadIdentityUser \
   --member "principal://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/subject/$PRINCIPAL_ID"
 ```
 
-2 段階目は、`--push-wif-audience` と `--push-azure-token-audience api://<project>-<env>-push` を付けて `init` し、もう一度 apply します。
+2 段階目は、`--push-wif-audience`、`--push-azure-token-audience api://<project>-<env>-push`、`--push-wif-service-account "$SERVICE_ACCOUNT"` を付けて `init` し、もう一度 apply します。
 
-**AWS と Azure の代わりの方法: サービスアカウントに成り代わる。** 既定では、ワーカーは Google のトークン交換で受け取ったアクセストークンをそのまま FCM に送ります。FCM がこのトークンを直接受け付けるかどうかは、まだ実際のアカウントで確かめていません。FCM が断る場合(送信が「Google に送信を断られました」で失敗する場合)は、Firebase のプロジェクトに **鍵を作らずに** サービスアカウントを作り、ロール `ayumiPushSender` を付け、上のフェデレーションの主体がそれを使えるようにし(そのサービスアカウントについての `roles/iam.workloadIdentityUser`)、`init` に `--push-wif-service-account <id>@<project>.iam.gserviceaccount.com` を渡します。ワーカーは、受け取ったトークンをもう一度そのアカウントの短時間だけ有効なトークンに交換します。通信先に `iamcredentials.googleapis.com` が加わります。
+**AWS と Azure でサービスアカウントを使う理由:** FCM は、Google のトークン交換で受け取った連携のアクセストークンを受け付けず、`401 UNAUTHENTICATED` を返します。Google が公開している、連携した ID で直接使えるサービスの一覧にも FCM は含まれていません。そのためワーカーは、受け取ったトークンを `iamcredentials.googleapis.com` でもう一度、上のサービスアカウントの短時間だけ有効なトークンに交換します。このサービスアカウントは鍵を持たず、ほかのロールも持ちません。使えるのは、この環境のワーカーの連携の主体だけです(`roles/iam.workloadIdentityUser`)。`push_wif_service_account` が空の間は、Terraform の出力 `warnings` が、送信が断られることを伝えます。
 
 **ローカル:** 手元のマシンでは、`init` が `.env.local` に `AYUMI_PUSH_CREDENTIALS=gcp` を書きます。ワーカーは自分のアプリケーションの既定の資格情報を使い、受け付けるのは種類が `authorized_user` と `external_account` のものだけです(サービスアカウントの鍵は拒否します)。
 
@@ -446,7 +456,7 @@ gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
 
 | 管理画面に表示される理由 | 確かめること |
 | --- | --- |
-| Google に送信を断られました | Firebase のプロジェクトで、ワーカーの ID にロール `ayumiPushSender` が付いているか。AWS と Azure では、プロバイダーの属性の条件がこの環境のロールまたは ID を指しているか。それでも断られる場合は、上の代わりの方法を使います。 |
+| Google に送信を断られました | ワーカーのログの `push_send_not_authorized`(テスト送信では `push_test_not_sent`)の `detail`(例: `fcm 401 UNAUTHENTICATED`)を確かめます。`google …` はアクセストークンを受け取れなかったことを示します。AWS と Azure では、プロバイダーの属性の条件がこの環境のロールまたは ID を指しているか(トークン交換の短いコード付きの `google 4xx`)、連携の主体がサービスアカウントについての `roles/iam.workloadIdentityUser` を持っているか(`google 403 PERMISSION_DENIED`)を確かめます。`fcm 401` は FCM がトークンを受け付けなかったことを示します。AWS と Azure では `push_wif_service_account` を設定します。`fcm 403` は、送信に使う ID が Firebase のプロジェクトでロール `ayumiPushSender` を持っていないことを示します。 |
 | 通知の形を Google に受け付けてもらえませんでした | 文面とリンク。`AYUMI_PUSH_FCM_PROJECT_ID` がアプリの Firebase のプロジェクトか。 |
 | iOS の端末に送れませんでした | Firebase に登録されている Apple の鍵。 |
 | 予定の時刻から 24 時間たっても送り始められなかった | ワーカーが動いていません。クラウドの予定実行の設定、「設定」の最後に動いた時刻、その間にプッシュ通知の設定が外されていないか。 |
@@ -629,7 +639,7 @@ GiB で課金されるものも GB として計算しています(差は 8 % 未
 
 ### プッシュ通知
 
-プッシュ通知は設定しない限り働きません。使っていない間に費用がかかるのは、既存のデータベースに保存した登録だけです。FCM と Workload Identity Federation は無料です。下の数字は上の表の単価から計算したもので、**実測ではありません**。
+プッシュ通知は設定しない限り働きません。使っていない間に費用がかかるのは、既存のデータベースに保存した登録だけです。FCM と Workload Identity Federation は無料です。AWS と Azure では、サービスアカウントへの成り代わりで、アクセストークン 1 つにつき `iamcredentials.googleapis.com` へのリクエストが 1 回加わります(多くてもワーカーの起動 1 回につき 1 回。AWS の既定の間隔で月に約 43,200 回)。[Google の IAM の料金のページ](https://cloud.google.com/iam/pricing)は、Identity and Access Management API の利用をすべて無料としています。ただし、Service Account Credentials API(`iamcredentials.googleapis.com`)がこれに含まれるかは書かれておらず、確認できていません。下の数字は上の表の単価から計算したもので、**実測ではありません**。
 
 **前提:** 登録された端末 100,000 台。登録のリクエストは月 110,000 件(各端末が 30 日に 1 回登録し直し、さらに 10 % が新しいトークンか移動したトークン)。**1 日 3 回、すべての端末へ送る**(月 90 回。調べる量が最も多い送り先)。回数の上限の期間は 24 時間。ワーカーの起動は AWS と Google Cloud では 1 分ごと(月 43,200 回)、Azure では 5 分ごと(月 8,640 回)。1 回の送信で、端末のレコード 100,000 件(約 60 MB)、受け取りの記録約 600 件、プッシュ通知の読み直し 200 回を読み、小さな書き込み約 800 件と 1 日の上限のカウンターの増加 200 回を行い、ワーカーは約 500 秒動きます。セグメントを指定した送信では、端末 1 台あたり約 1.3 件のプロフィールを余分に読みます。保存するデータは約 110 MB です(端末のレコードと索引 80 MB、直近 8 日分の受け取りの記録 26 MB)。**この量では 1 日に 300,000 台を調べるので、`dailyLimit` を 300,000 以上に上げる必要があります。既定の 50,000 のままでは、その日の送信は 50,000 台で止まり、翌日に続きを送ります**(下の上限を参照)。
 

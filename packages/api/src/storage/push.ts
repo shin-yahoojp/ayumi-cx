@@ -102,6 +102,9 @@ export const pushRunSchema = z.strictObject({
 })
 export type PushRun = z.infer<typeof pushRunSchema>
 
+const pushWorkerSchema = z.strictObject({ leaseUntil: z.int().min(0) })
+export type PushWorkerLease = z.infer<typeof pushWorkerSchema>
+
 const receiptSchema = z.strictObject({ at: timestampSchema, hashes: z.string().max(8192) })
 export type PushReceipt = z.infer<typeof receiptSchema>
 
@@ -156,6 +159,11 @@ export interface PushRepository {
 
   run(id: string): Promise<Versioned<PushRun> | null>
   putRun(id: string, run: PushRun, condition: { ifVersion: number } | { ifAbsent: true }): Promise<number>
+  workerLease(): Promise<Versioned<PushWorkerLease> | null>
+  putWorkerLease(
+    lease: PushWorkerLease,
+    condition: { ifVersion: number } | { ifAbsent: true },
+  ): Promise<number>
   putSent(startedAtMs: number, id: string): Promise<void>
   sentSince(fromMs: number): Promise<{ id: string; startedAtMs: number }[]>
   putReceipt(id: string, shard: number, firstKey: string, receipt: PushReceipt): Promise<void>
@@ -433,6 +441,13 @@ export function createPushRepository(deps: PushRepositoryDependencies): PushRepo
     },
     async putRun(id, run, condition) {
       const doc = await store.put({ ...keys.pushRun(id), data: run }, condition)
+      return doc.version
+    },
+    async workerLease() {
+      return readDocument(store, keys.pushWorker(), pushWorkerSchema, 'push worker lease')
+    },
+    async putWorkerLease(lease, condition) {
+      const doc = await store.put({ ...keys.pushWorker(), data: lease }, condition)
       return doc.version
     },
     async putSent(startedAtMs, id) {

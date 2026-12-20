@@ -622,7 +622,7 @@ variable "push_wif_audience" {
 variable "push_wif_service_account" {
   type        = string
   default     = ""
-  description = "Optional service account that the push worker impersonates after the token exchange (AYUMI_PUSH_WIF_SERVICE_ACCOUNT). It has no key."
+  description = "Service account without a key that the push worker impersonates after the token exchange (AYUMI_PUSH_WIF_SERVICE_ACCOUNT). FCM refuses the federated token without it, so phase 2 sets it; warnings says so while it is empty."
 
   validation {
     condition     = var.push_wif_service_account == "" || (length(var.push_wif_service_account) <= 254 && can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.push_wif_service_account)))

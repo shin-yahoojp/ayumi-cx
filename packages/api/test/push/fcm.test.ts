@@ -3,7 +3,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createFcmGateway, fcmErrorCode, outcomeOf, retryAfterSeconds } from '../../src/drivers/fcm-http.js'
-import { createGoogleAccessTokens } from '../../src/drivers/google-access.js'
+import { createGoogleAccessTokens, refusalDetail } from '../../src/drivers/google-access.js'
 import type { PushConfig } from '../../src/kernel/config/config.js'
 import { GoogleAccessError } from '../../src/kernel/ports/google-access.js'
 import type { GoogleAccessTokens } from '../../src/kernel/ports/google-access.js'
@@ -129,7 +129,10 @@ describe('FCM gateway', () => {
       tokens,
       now: () => 0,
     })
-    expect(await denied.send(MESSAGE, new AbortController().signal)).toEqual({ kind: 'not_authorized' })
+    expect(await denied.send(MESSAGE, new AbortController().signal)).toEqual({
+      kind: 'not_authorized',
+      detail: 'fcm 401 UNAUTHENTICATED',
+    })
     expect(refused.received).toHaveLength(2)
     expect(tokens.invalidated).toBe(1)
   })
@@ -150,6 +153,11 @@ describe('FCM gateway', () => {
     })
     expect(outcomeOf(503, null, '9999')).toEqual({ kind: 'retry', retryAfterSeconds: null, quota: false })
     expect(outcomeOf(418, null, null)).toEqual({ kind: 'unknown' })
+    expect(outcomeOf(403, 'PERMISSION_DENIED', null)).toEqual({
+      kind: 'not_authorized',
+      detail: 'fcm 403 PERMISSION_DENIED',
+    })
+    expect(outcomeOf(403, 'not a code', null)).toEqual({ kind: 'not_authorized', detail: 'fcm 403 none' })
     expect(retryAfterSeconds('0')).toBeNull()
     expect(retryAfterSeconds('Wed, 21 Oct 2026 07:28:00 GMT')).toBeNull()
     expect(fcmErrorCode(new TextEncoder().encode('not json'))).toBeNull()
@@ -238,6 +246,148 @@ describe('Google access tokens', () => {
       environment: {},
     })
     await expect(bare.token()).rejects.toBeInstanceOf(GoogleAccessError)
+  })
+
+  it('keeps the status and the short code of a refused exchange, never the description', async () => {
+    const sts = await fakeServer((_request, response) => {
+      json(response, 403, {
+        error: 'unauthorized_client',
+        error_description: 'role arn:aws:sts::123456789012',
+      })
+    })
+    const tokens = createGoogleAccessTokens({
+      push: { ...PUSH, stsOrigin: sts.origin },
+      local: true,
+      environment: {
+        AWS_REGION: 'us-east-1',
+        AWS_ACCESS_KEY_ID: 'AKIDEXAMPLE',
+        AWS_SECRET_ACCESS_KEY: 'example-secret',
+      },
+    })
+    const refused = await tokens.token().catch((error: unknown) => error)
+    expect(refused).toBeInstanceOf(GoogleAccessError)
+    expect((refused as GoogleAccessError).detail).toBe('google 403 unauthorized_client')
+    expect(refusalDetail(new TypeError('offline'))).toBe('google none TypeError')
+    expect(refusalDetail({ response: { status: 400, data: { error: 'a b<c>' } } })).toBe('google 400 none')
+  })
+
+  const AWS_ENVIRONMENT = {
+    AWS_REGION: 'us-east-1',
+    AWS_ACCESS_KEY_ID: 'AKIDEXAMPLE',
+    AWS_SECRET_ACCESS_KEY: 'example-secret',
+  }
+  const SERVICE_ACCOUNT = 'ayumi-push@example-app-1.iam.gserviceaccount.com'
+
+  async function federatedSts(): Promise<{ origin: string; received: Received[] }> {
+    return fakeServer((_request, response) => {
+      json(response, 200, {
+        access_token: 'federated-token',
+        issued_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+        token_type: 'Bearer',
+        expires_in: 3600,
+      })
+    })
+  }
+
+  it('impersonates the keyless service account after the exchange', async () => {
+    const sts = await federatedSts()
+    const iam = await fakeServer((_request, response) => {
+      json(response, 200, { accessToken: 'impersonated-token', expireTime: '2099-01-01T00:00:00Z' })
+    })
+    const tokens = createGoogleAccessTokens({
+      push: { ...PUSH, wifServiceAccount: SERVICE_ACCOUNT, stsOrigin: sts.origin, iamOrigin: iam.origin },
+      local: true,
+      environment: AWS_ENVIRONMENT,
+    })
+    expect(await tokens.token()).toBe('impersonated-token')
+    expect(sts.received).toHaveLength(1)
+    expect(iam.received).toHaveLength(1)
+    expect(iam.received[0]?.url).toBe(`/v1/projects/-/serviceAccounts/${SERVICE_ACCOUNT}:generateAccessToken`)
+    expect(iam.received[0]?.headers.authorization).toBe('Bearer federated-token')
+    expect(iam.received[0]?.body).toContain('https://www.googleapis.com/auth/cloud-platform')
+  })
+
+  it('follows no redirect of the exchange or the impersonation', async () => {
+    const elsewhere = await fakeServer((_request, response) => {
+      json(response, 200, { accessToken: 'elsewhere-token', expireTime: '2099-01-01T00:00:00Z' })
+    })
+    const moved = (_request: Received, response: ServerResponse) => {
+      response.writeHead(307, { location: `${elsewhere.origin}/v1/token` })
+      response.end()
+    }
+    const iam = await fakeServer(moved)
+    const sts = await federatedSts()
+    const impersonating = createGoogleAccessTokens({
+      push: { ...PUSH, wifServiceAccount: SERVICE_ACCOUNT, stsOrigin: sts.origin, iamOrigin: iam.origin },
+      local: true,
+      environment: AWS_ENVIRONMENT,
+    })
+    const refused = await impersonating.token().catch((error: unknown) => error)
+    expect((refused as GoogleAccessError).detail).toMatch(/^google 307 /)
+    const movedSts = await fakeServer(moved)
+    const exchanging = createGoogleAccessTokens({
+      push: { ...PUSH, stsOrigin: movedSts.origin },
+      local: true,
+      environment: AWS_ENVIRONMENT,
+    })
+    await expect(exchanging.token()).rejects.toBeInstanceOf(GoogleAccessError)
+    expect(iam.received).toHaveLength(1)
+    expect(movedSts.received).toHaveLength(1)
+    expect(elsewhere.received).toHaveLength(0)
+  })
+
+  it('gives up on an exchange or an impersonation that does not answer', async () => {
+    const silent = await fakeServer(() => undefined)
+    const sts = await federatedSts()
+    for (const push of [
+      { ...PUSH, stsOrigin: silent.origin },
+      { ...PUSH, wifServiceAccount: SERVICE_ACCOUNT, stsOrigin: sts.origin, iamOrigin: silent.origin },
+    ]) {
+      const tokens = createGoogleAccessTokens({
+        push,
+        local: true,
+        environment: AWS_ENVIRONMENT,
+        timeoutMs: 200,
+      })
+      await expect(tokens.token()).rejects.toBeInstanceOf(GoogleAccessError)
+    }
+    expect(silent.received).toHaveLength(2)
+  })
+
+  it('reads at most 64 KiB of an answer of the exchange', async () => {
+    const sts = await fakeServer((_request, response) => {
+      json(response, 200, { access_token: 'federated-token', padding: 'x'.repeat(70_000), expires_in: 3600 })
+    })
+    const tokens = createGoogleAccessTokens({
+      push: { ...PUSH, stsOrigin: sts.origin },
+      local: true,
+      environment: AWS_ENVIRONMENT,
+    })
+    await expect(tokens.token()).rejects.toBeInstanceOf(GoogleAccessError)
+  })
+
+  it('keeps the status of a refused impersonation, never the message', async () => {
+    const sts = await federatedSts()
+    const iam = await fakeServer((_request, response) => {
+      json(response, 403, {
+        error: {
+          code: 403,
+          message: `Permission denied on ${SERVICE_ACCOUNT}`,
+          status: 'PERMISSION_DENIED',
+        },
+      })
+    })
+    const tokens = createGoogleAccessTokens({
+      push: { ...PUSH, wifServiceAccount: SERVICE_ACCOUNT, stsOrigin: sts.origin, iamOrigin: iam.origin },
+      local: true,
+      environment: AWS_ENVIRONMENT,
+    })
+    const refused = await tokens.token().catch((error: unknown) => error)
+    expect(refused).toBeInstanceOf(GoogleAccessError)
+    expect((refused as GoogleAccessError).detail).toBe('google 403 PERMISSION_DENIED')
+    expect(
+      refusalDetail({ response: { status: 403, data: { error: { status: 'not a code' } } }, name: 'Error' }),
+    ).toBe('google 403 Error')
   })
 })
 

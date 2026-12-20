@@ -6,6 +6,8 @@ import {
   IdentityPoolClient,
   UserRefreshClient,
 } from 'google-auth-library'
+import type { AwsClientOptions, IdentityPoolClientOptions } from 'google-auth-library'
+import { StsCredentials } from 'google-auth-library/build/src/auth/stscredentials.js'
 import type { PushConfig } from '../kernel/config/config.js'
 import { GoogleAccessError } from '../kernel/ports/google-access.js'
 import type { GoogleAccessTokens } from '../kernel/ports/google-access.js'
@@ -13,6 +15,30 @@ import type { GoogleAccessTokens } from '../kernel/ports/google-access.js'
 export const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/cloud-platform'
 const AWS_TOKEN_TYPE = 'urn:ietf:params:aws:token-type:aws4_request'
 const JWT_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:jwt'
+const GOOGLE_TIMEOUT_MS = 10_000
+const GOOGLE_ANSWER_BYTES = 65_536
+
+// SEC-80: the library builds the token exchange on a transporter of its own without the bounds of
+// `transporterOptions`, so the exchange is rebuilt on the client's transporter.
+class BoundedAwsClient extends AwsClient {
+  constructor(options: AwsClientOptions & { token_url: string }) {
+    super(options)
+    this.stsCredential = new StsCredentials({
+      tokenExchangeEndpoint: options.token_url,
+      transporter: this.transporter,
+    })
+  }
+}
+
+class BoundedIdentityPoolClient extends IdentityPoolClient {
+  constructor(options: IdentityPoolClientOptions & { token_url: string }) {
+    super(options)
+    this.stsCredential = new StsCredentials({
+      tokenExchangeEndpoint: options.token_url,
+      transporter: this.transporter,
+    })
+  }
+}
 
 interface TokenClient {
   getAccessToken(): Promise<{ token?: string | null }>
@@ -22,6 +48,7 @@ export interface GoogleAccessOptions {
   readonly push: PushConfig
   readonly local: boolean
   readonly environment: Readonly<Record<string, string | undefined>>
+  readonly timeoutMs?: number
 }
 
 function variable(environment: GoogleAccessOptions['environment'], name: string): string {
@@ -30,7 +57,8 @@ function variable(environment: GoogleAccessOptions['environment'], name: string)
   return value
 }
 
-function federation(push: PushConfig, subjectTokenType: string): Record<string, unknown> {
+function federation(options: GoogleAccessOptions, subjectTokenType: string) {
+  const push = options.push
   const audience = push.wifAudience
   if (audience === null) throw new GoogleAccessError('unavailable')
   const iam = new URL(push.iamOrigin).origin
@@ -40,6 +68,12 @@ function federation(push: PushConfig, subjectTokenType: string): Record<string, 
     subject_token_type: subjectTokenType,
     token_url: `${new URL(push.stsOrigin).origin}/v1/token`,
     scopes: [GOOGLE_SCOPE],
+    transporterOptions: {
+      redirect: 'manual',
+      timeout: options.timeoutMs ?? GOOGLE_TIMEOUT_MS,
+      size: GOOGLE_ANSWER_BYTES,
+      retryConfig: { noResponseRetries: 0 },
+    } as const,
     ...(push.wifServiceAccount === null
       ? {}
       : {
@@ -50,8 +84,8 @@ function federation(push: PushConfig, subjectTokenType: string): Record<string, 
 
 function awsClient(options: GoogleAccessOptions): TokenClient {
   const env = options.environment
-  return new AwsClient({
-    ...federation(options.push, AWS_TOKEN_TYPE),
+  return new BoundedAwsClient({
+    ...federation(options, AWS_TOKEN_TYPE),
     subject_token_type: AWS_TOKEN_TYPE,
     audience: options.push.wifAudience ?? '',
     aws_security_credentials_supplier: {
@@ -75,8 +109,8 @@ async function azureClient(options: GoogleAccessOptions): Promise<TokenClient> {
     clientId === undefined || clientId === ''
       ? new ManagedIdentityCredential()
       : new ManagedIdentityCredential({ clientId })
-  return new IdentityPoolClient({
-    ...federation(options.push, JWT_TOKEN_TYPE),
+  return new BoundedIdentityPoolClient({
+    ...federation(options, JWT_TOKEN_TYPE),
     subject_token_type: JWT_TOKEN_TYPE,
     audience: options.push.wifAudience ?? '',
     subject_token_supplier: {
@@ -105,6 +139,25 @@ function createClient(options: GoogleAccessOptions): Promise<TokenClient> {
   return Promise.resolve(new Compute({ scopes: [GOOGLE_SCOPE] }))
 }
 
+const SHORT_CODE = /^[A-Za-z_]{1,64}$/
+
+function shortCode(value: unknown): string {
+  return typeof value === 'string' && SHORT_CODE.test(value) ? value : 'none'
+}
+
+function fieldOf(value: unknown, name: string): unknown {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[name] : undefined
+}
+
+export function refusalDetail(error: unknown): string {
+  const response = fieldOf(error, 'response')
+  const status = fieldOf(response, 'status')
+  const answered = fieldOf(fieldOf(response, 'data'), 'error')
+  const code = shortCode(typeof answered === 'object' ? fieldOf(answered, 'status') : answered)
+  const shown = typeof status === 'number' && Number.isInteger(status) ? String(status) : 'none'
+  return `google ${shown} ${code === 'none' ? shortCode(fieldOf(error, 'name')) : code}`
+}
+
 export function createGoogleAccessTokens(options: GoogleAccessOptions): GoogleAccessTokens {
   let client: Promise<TokenClient> | null = null
   return {
@@ -116,7 +169,7 @@ export function createGoogleAccessTokens(options: GoogleAccessOptions): GoogleAc
       } catch (error) {
         client = null
         if (error instanceof GoogleAccessError) throw error
-        throw new GoogleAccessError('refused')
+        throw new GoogleAccessError('refused', refusalDetail(error))
       }
       if (typeof issued.token !== 'string' || issued.token.length === 0)
         throw new GoogleAccessError('refused')

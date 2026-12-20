@@ -548,6 +548,7 @@ function printClosing(session: Session, prepared: Prepared): void {
       publicUrl: answers.publicUrl,
       pushFcmProject: answers.pushFcmProject,
       pushWifAudience: answers.pushWifAudience,
+      pushWifServiceAccount: answers.pushWifServiceAccount,
       pushAzureTokenAudience: answers.pushAzureTokenAudience,
     },
     m,

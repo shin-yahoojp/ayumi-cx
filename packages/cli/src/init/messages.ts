@@ -184,6 +184,7 @@ export interface InitMessages {
   pushPhaseOne(project: string): string
   pushKeyPolicy: string
   pushPhaseTwo: string
+  pushServiceAccountMissing(email: string): string
   promptRecoveryEmail: string
   promptRecoveryPassword: string
   promptReview: string
@@ -337,6 +338,8 @@ const EN: InitMessages = {
     `Push notifications stay off until the Firebase project ${project} trusts the push worker. After the deployment above, someone with rights on that project runs:`,
   pushKeyPolicy: 'Recommended: forbid service-account keys in that project:',
   pushPhaseTwo: 'Then turn push on and deploy again:',
+  pushServiceAccountMissing: (email) =>
+    `Google refuses every send until the push worker impersonates the keyless service account ${email} (SEC-83). Once it exists as the README describes, set it and deploy again:`,
   promptRecoveryEmail: 'E-mail address of the owner to recover',
   promptRecoveryPassword: 'New password for that owner',
   promptReview: 'Go through every answer again?',
@@ -499,6 +502,8 @@ const JA: InitMessages = {
     `Firebase プロジェクト ${project} がプッシュのワーカーを信頼するまで、プッシュ通知は止まったままです。上のデプロイの後、そのプロジェクトの権限を持つ人が次を実行します:`,
   pushKeyPolicy: '推奨: そのプロジェクトでサービスアカウントの鍵を作れないようにします:',
   pushPhaseTwo: 'その後、プッシュを有効にしてもう一度デプロイします:',
+  pushServiceAccountMissing: (email) =>
+    `プッシュのワーカーが鍵のないサービスアカウント ${email} に成り代わるまで、Google は送信をすべて断ります(SEC-83)。README のとおりにそれを作った後、設定してもう一度デプロイします:`,
   promptRecoveryEmail: '復旧するオーナーのメールアドレス',
   promptRecoveryPassword: 'そのオーナーの新しいパスワード',
   promptReview: 'すべての回答をもう一度確認しますか?',

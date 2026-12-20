@@ -91,8 +91,9 @@ output "warnings" {
     length(var.admin_allowed_addresses) > 0 ? "" : "SEC-26: admin_allowed_addresses is empty, so the admin API, sign-in included, accepts requests from every address; list the networks the console is used from to restrict it.",
     !var.deletion_protection ? "deletion_protection is false: the data resource group and key vault have no delete lock and the vault has no purge protection; terraform destroy deletes the database and the uploaded images." : "",
     !var.deletion_protection && var.env_kind == "production" ? "A production environment runs without deletion protection." : "",
-    local.has_push_identity && !local.has_push ? "Push notifications stay off: push_fcm_project_id is set without push_wif_audience, so only the push worker's managed identity (push_worker_identity) exists. Create the Entra application, the workload identity provider and the role grant on the Firebase project (README), then set push_wif_audience and push_azure_token_audience and apply again." : "",
-    local.has_push ? "PRIV-01: push notifications are on; the push job sends device tokens, notification texts, open tokens and links to fcm.googleapis.com and exchanges its managed identity's token at sts.googleapis.com." : "",
+    local.has_push_identity && !local.has_push ? "Push notifications stay off: push_fcm_project_id is set without push_wif_audience, so only the push worker's managed identity (push_worker_identity) exists. Create the Entra application, the workload identity provider and a service account without a key that holds the send role on the Firebase project (README), then set push_wif_audience, push_azure_token_audience and push_wif_service_account and apply again." : "",
+    local.has_push ? "PRIV-01: push notifications are on; the push job sends device tokens, notification texts, open tokens and links to fcm.googleapis.com and exchanges its managed identity's token at sts.googleapis.com${var.push_wif_service_account == "" ? "" : " and iamcredentials.googleapis.com"}." : "",
+    local.has_push && var.push_wif_service_account == "" ? "SEC-83: push_wif_service_account is empty, so the push job sends the federated token to FCM, which refuses it. Create a service account without a key, grant it the send role and let push_google_member use it (README), then set push_wif_service_account and apply again." : "",
     local.has_push ? "SEC-86: the push job examines at most ${var.push_daily_limit} devices per day (push_daily_limit); every device examined is billed in Cosmos DB request units." : "",
   ])
 }
@@ -106,6 +107,6 @@ output "push_worker_identity" {
 }
 
 output "push_google_member" {
-  description = "IAM member to grant the send role on the Firebase project; <project-number> and <pool> stay to be filled while push_wif_audience is empty. Empty without push."
+  description = "Federated IAM member to grant roles/iam.workloadIdentityUser on the service account to impersonate; <project-number> and <pool> stay to be filled while push_wif_audience is empty. Empty without push."
   value       = local.has_push_identity ? "principal://iam.googleapis.com/projects/${local.push_project_number}/locations/global/workloadIdentityPools/${local.push_pool}/subject/${azurerm_user_assigned_identity.push[0].principal_id}" : ""
 }
