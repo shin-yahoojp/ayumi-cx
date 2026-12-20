@@ -88,10 +88,11 @@ interface Run {
   readonly started: number
   version: number
   state: ExportState
+  saved: ExportState
   files: number
   rows: number
   readBytes: number
-  skipped: number
+  erasures: { readonly from: number; readonly erased: ReadonlyMap<string, number> } | null
   outcome: ExportOutcome
 }
 
@@ -238,10 +239,18 @@ export function createExportWorker(deps: ExportWorkerDependencies): ExportWorker
     try {
       const written = await store.put({ ...stateKey, data: run.state }, { ifVersion: run.version })
       run.version = written.version
+      run.saved = run.state
     } catch (error) {
       if (error instanceof ConditionFailedError) throw new LeaseLostError()
       throw error
     }
+  }
+
+  // Releasing after a failure must not record anything the failed run has not already recorded.
+  async function releaseAfterFailure(run: Run): Promise<void> {
+    await store
+      .put({ ...stateKey, data: { ...run.saved, lease: null } }, { ifVersion: run.version })
+      .catch(() => undefined)
   }
 
   function readTimeLeft(run: Run): boolean {
@@ -303,12 +312,20 @@ export function createExportWorker(deps: ExportWorkerDependencies): ExportWorker
     return erased
   }
 
-  function eventLines(run: Run, item: StoredDocument<unknown>, erased: ReadonlyMap<string, number>): Item {
+  // Entries that apply to a later hour have an erasedAt at or after its start, so they are in the collection of an earlier hour.
+  async function erasuresFor(
+    run: Run,
+    hour: number,
+  ): Promise<ReadonlyMap<string, number> | 'backlog' | 'timeout'> {
+    if (run.erasures !== null && run.erasures.from <= hour) return run.erasures.erased
+    const erased = await collectErasures(run, hour)
+    if (typeof erased !== 'string') run.erasures = { from: hour, erased }
+    return erased
+  }
+
+  function eventLines(item: StoredDocument<unknown>, erased: ReadonlyMap<string, number>): Item | null {
     const parsed = bufferSchema.safeParse(item.data)
-    if (!parsed.success) {
-      run.skipped += 1
-      return { sk: item.sk, lines: [] }
-    }
+    if (!parsed.success) return null
     const lines: string[] = []
     for (const row of parsed.data.rows) {
       const erasedAt = erased.get(row.subject_key)
@@ -394,13 +411,19 @@ export function createExportWorker(deps: ExportWorkerDependencies): ExportWorker
     if (probe === null) return { done: false, position }
     if (probe.items.length === 0) return { done: true }
     // No row leaves without every erasure entry of the hour; entries that leave a whole run no room to read the hour count as a backlog.
-    const erased = await collectErasures(run, position.hour)
+    const erased = await erasuresFor(run, position.hour)
     if (erased === 'backlog') return 'backlog'
     if (erased === 'timeout' || !mayRead(run)) return fresh ? 'backlog' : { done: false, position }
     return writePhase(run, position, async (cursor) => {
       const page = await query(run, pk, options(cursor))
       if (page === null) return null
-      return { items: page.items.map((item) => eventLines(run, item, erased)), cursor: page.cursor }
+      const items = page.items.map((item) => eventLines(item, erased))
+      const unreadable = items.filter((item) => item === null).length
+      if (unreadable > 0) {
+        logger.error('export_documents_unreadable', { kind: 'buffer', count: unreadable })
+        throw new StoredDataError('export buffer')
+      }
+      return { items: items.filter((item) => item !== null), cursor: page.cursor }
     })
   }
 
@@ -465,16 +488,27 @@ export function createExportWorker(deps: ExportWorkerDependencies): ExportWorker
       const started = clock.now()
       const lease = await takeLease(started)
       if (lease === null) return { outcome: 'busy', files: 0, rows: 0 }
-      const run: Run = { started, ...lease, files: 0, rows: 0, readBytes: 0, skipped: 0, outcome: 'done' }
+      const run: Run = {
+        started,
+        ...lease,
+        saved: lease.state,
+        files: 0,
+        rows: 0,
+        readBytes: 0,
+        erasures: null,
+        outcome: 'done',
+      }
       try {
         await exportHours(run)
         run.state = { ...run.state, lease: null, lastRunAt: clock.now(), lastRunRows: run.rows }
         await save(run)
       } catch (error) {
-        if (!(error instanceof LeaseLostError)) throw error
+        if (!(error instanceof LeaseLostError)) {
+          await releaseAfterFailure(run)
+          throw error
+        }
         run.outcome = 'lease_lost'
       }
-      if (run.skipped > 0) logger.warn('export_documents_skipped', { count: run.skipped })
       logger.info('export_run_done', { outcome: run.outcome, files: run.files, rows: run.rows })
       return { outcome: run.outcome, files: run.files, rows: run.rows }
     },

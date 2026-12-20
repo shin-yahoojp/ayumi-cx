@@ -251,7 +251,7 @@ locals {
       "PRIV-07: an exported file stays up to ${var.export_retention_days} days (export_retention_days) plus the delay of the lifecycle rule; erasing a profile does not rewrite a file already written, it adds an erasure record under v1/erasures/.",
       "SEC-87: the export worker reads no secret and holds roles/storage.objectUser on the export bucket alone, which also reads, lists and deletes there; on Firestore it holds the same role as the other workers, because Firestore cannot restrict access by partition. It writes to the bucket by name without checking its project, so delete the bucket only by switching export off. The module sets no minimum TLS version for Cloud Storage.",
       "Cloud Scheduler: export adds one more scheduler job to those of push and e-mail; its cost is in the root README.",
-      "SEC-37: Firestore has no ceiling that the operator sets; the export worker reads at most ${local.export_read_bytes_per_second} bytes of documents per second.",
+      "SEC-37: Firestore has no ceiling that the operator sets; the export worker reads at most ${var.export_read_bytes_per_second} bytes of documents per second.",
     ] : [],
   )
 }

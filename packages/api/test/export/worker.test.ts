@@ -43,7 +43,10 @@ afterEach(async () => {
   await test.close()
 })
 
-function harness(onPut: (key: string) => Promise<void> = () => Promise.resolve()): Harness {
+function harness(
+  onPut: (key: string) => Promise<void> = () => Promise.resolve(),
+  store: DocumentStore = test.store,
+): Harness {
   const memory = createMemoryObjectStore()
   const written: Written[] = []
   const logs: string[] = []
@@ -65,7 +68,7 @@ function harness(onPut: (key: string) => Promise<void> = () => Promise.resolve()
     sleeps,
     run(options = {}) {
       const worker = createExportWorker({
-        store: test.store,
+        store,
         objects,
         clock: test.clock,
         random: test.random,
@@ -106,6 +109,47 @@ async function bufferedRows(hour: number): Promise<Record<string, unknown>[]> {
     limit: 1000,
   })
   return page.items.flatMap((item) => item.data.rows)
+}
+
+interface StateData {
+  readonly lease: { owner: string; until: number } | null
+  readonly position: unknown
+  readonly exportedThrough: number | null
+}
+
+async function exportState(): Promise<StateData | undefined> {
+  return (await test.store.get<StateData>('EXPORT_STATE', 'STATE'))?.data
+}
+
+function rowOf(subject: string, receivedAt: number) {
+  return { ...syntheticRow(0, receivedAt, {}), subject_key: subject }
+}
+
+async function putRows(rows: readonly ReturnType<typeof rowOf>[]): Promise<void> {
+  await test.store.batchPut(
+    rows.map((row, index) => ({
+      ...keys.exportBuffer(
+        Date.parse(row.received_at),
+        row.subject_key,
+        `ring${String(index).padStart(8, '0')}`,
+        0,
+      ),
+      data: { rows: [row] },
+    })),
+  )
+}
+
+async function putErasure(subject: string, erasedAt: number, nonce: number): Promise<void> {
+  await test.store.put({
+    ...keys.exportErasure(erasedAt, nonce.toString(16).padStart(16, '0')),
+    data: { erasedAt: formatTimestamp(erasedAt), subjectKeys: [subject] },
+  })
+}
+
+function logRecords(h: Harness, event: string): Record<string, unknown>[] {
+  return h.logs
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((record) => record.event === event)
 }
 
 async function status(operator: TestOperator): Promise<ExportStatus> {
@@ -494,6 +538,160 @@ describe('the export worker (11.7)', () => {
     ).toEqual([after.event_key])
   })
 
+  it('uses the erasure entries it collected for the first hour of a run for its later hours, with the same rows left out', async () => {
+    test = await createTestApplication({ environment: { AYUMI_EXPORT: 'on' }, startMs: H0 + 4 * HOUR })
+    const [a, b, c] = ['A', 'B', 'C'].map((letter) => letter.repeat(22)) as [string, string, string]
+    const rows = [
+      rowOf(a, H0 + 5 * MINUTE),
+      rowOf(a, H0 + HOUR + 5 * MINUTE),
+      rowOf(a, H0 + HOUR + 20 * MINUTE),
+      rowOf(a, H0 + 2 * HOUR + 10 * MINUTE),
+      rowOf(b, H0 + HOUR + 30 * MINUTE),
+      rowOf(c, H0 + 2 * HOUR + 5 * MINUTE),
+      rowOf(c, H0 + 2 * HOUR + 31 * MINUTE),
+    ]
+    await putRows(rows)
+    await putErasure(a, H0 + 30 * MINUTE, 1)
+    await putErasure(a, H0 + HOUR + 20 * MINUTE, 2)
+    await putErasure(b, H0 + 10 * MINUTE, 3)
+    await putErasure(c, H0 + 2 * HOUR + 30 * MINUTE, 4)
+    const collections: string[] = []
+    const store: DocumentStore = {
+      ...test.store,
+      query: (pk, options) => {
+        if (pk === 'EXPORT_ERASED' && options?.skTo === undefined) collections.push(options?.skFrom ?? '')
+        return test.store.query(pk, options)
+      },
+    }
+    const h = harness(undefined, store)
+
+    expect((await h.run()).outcome).toBe('done')
+
+    expect((await exportState())?.exportedThrough).toBe(H0 + 3 * HOUR)
+    expect(filesOf(h, 'events').map((file) => file.key)).toEqual([
+      'v1/events/dt=2026-12-01/01-0000.ndjson.gz',
+      'v1/events/dt=2026-12-01/02-0000.ndjson.gz',
+    ])
+    const exported = filesOf(h, 'events')
+      .flatMap(lines)
+      .map((row) => row.event_key)
+    expect(exported).toEqual([rows[4], rows[3], rows[6]].map((row) => row?.event_key))
+    expect(collections).toEqual([keys.exportErasures(H0).skFrom])
+  })
+
+  it('fails without moving on when a buffer document has a field this version does not know, and keeps the document', async () => {
+    test = await createTestApplication({ environment: { AYUMI_EXPORT: 'on' }, startMs: H0 + 2 * HOUR })
+    const known = syntheticRow(0, H0 + 5 * MINUTE, {})
+    const newer = { ...syntheticRow(1, H0 + 6 * MINUTE, {}), future_column: 'value of a newer version' }
+    await test.store.batchPut([
+      {
+        ...keys.exportBuffer(H0 + 5 * MINUTE, known.subject_key, 'ring00000000', 0),
+        data: { rows: [known] },
+      },
+      {
+        ...keys.exportBuffer(H0 + 6 * MINUTE, newer.subject_key, 'ring00000001', 0),
+        data: { rows: [newer] },
+      },
+    ])
+    const h = harness()
+
+    await expect(h.run()).rejects.toThrow('export buffer')
+
+    expect(h.written).toEqual([])
+    const state = await exportState()
+    expect(state?.position).toBeNull()
+    expect(state?.exportedThrough).toBeNull()
+    expect(state?.lease).toBeNull()
+    expect((await bufferedRows(H0)).map((row) => row.event_key)).toEqual([known.event_key, newer.event_key])
+    expect(logRecords(h, 'export_documents_unreadable')).toEqual([
+      expect.objectContaining({ level: 'error', kind: 'buffer', count: 1 }),
+    ])
+    const log = h.logs.join('\n')
+    for (const text of [newer.subject_key, newer.event_key, 'future_column', 'newer version']) {
+      expect(log).not.toContain(text)
+    }
+
+    await expect(h.run()).rejects.toThrow('export buffer')
+    expect(h.written).toEqual([])
+
+    const { future_column: _unknown, ...understood } = newer
+    await test.store.put({
+      ...keys.exportBuffer(H0 + 6 * MINUTE, newer.subject_key, 'ring00000001', 0),
+      data: { rows: [understood] },
+    })
+    expect(await h.run()).toEqual({ outcome: 'done', files: 1, rows: 2 })
+  })
+
+  it('releases its lease when a run fails, so that the next start continues at once', async () => {
+    test = await createTestApplication({ environment: { AYUMI_EXPORT: 'on' }, startMs: H0 + 5 * MINUTE })
+    const visitor = createVisitor(test)
+    await visitor.send([visitor.custom('first_hour')])
+    test.clock.set(H0 + HOUR + 5 * MINUTE)
+    const broken = rowOf('B'.repeat(22), H0 + HOUR + 6 * MINUTE)
+    await test.store.put({
+      ...keys.exportBuffer(H0 + HOUR + 6 * MINUTE, broken.subject_key, 'ring00000009', 0),
+      data: { rows: [{ ...broken, type: 'unknown_type' }] },
+    })
+    test.clock.set(H0 + 3 * HOUR)
+    const h = harness()
+
+    await expect(h.run()).rejects.toThrow('export buffer')
+
+    expect(filesOf(h, 'events').map((file) => file.key)).toEqual([
+      'v1/events/dt=2026-12-01/00-0000.ndjson.gz',
+    ])
+    const state = await exportState()
+    expect(state?.lease).toBeNull()
+    expect(state?.exportedThrough).toBe(H0)
+    expect(state?.position).toEqual({ hour: H0, phase: 'events', cursor: expect.any(String), file: 1 })
+    await expect(h.run()).rejects.toThrow('export buffer')
+    expect(logRecords(h, 'export_documents_unreadable')).toHaveLength(2)
+  })
+
+  it('keeps the lease of another run and reports the original failure when it cannot release its own', async () => {
+    test = await createTestApplication({ environment: { AYUMI_EXPORT: 'on' }, startMs: H0 + 2 * HOUR })
+    const broken = rowOf('B'.repeat(22), H0 + 6 * MINUTE)
+    await test.store.put({
+      ...keys.exportBuffer(H0 + 6 * MINUTE, broken.subject_key, 'ring00000000', 0),
+      data: { rows: [{ ...broken, type: 'unknown_type' }] },
+    })
+    const other = { owner: 'b'.repeat(32), until: H0 + 2 * HOUR + 330_000 }
+    const store: DocumentStore = {
+      ...test.store,
+      query: async (pk, options) => {
+        if (pk.startsWith('EXPORT#') && options?.limit !== 1) {
+          const current = await test.store.get<Record<string, unknown>>('EXPORT_STATE', 'STATE')
+          await test.store.put({ ...keys.exportState(), data: { ...current?.data, lease: other } })
+        }
+        return test.store.query(pk, options)
+      },
+    }
+
+    await expect(harness(undefined, store).run()).rejects.toThrow('export buffer')
+
+    expect((await exportState())?.lease).toEqual(other)
+  })
+
+  it('reports the original failure when releasing the lease fails', async () => {
+    test = await createTestApplication({ environment: { AYUMI_EXPORT: 'on' }, startMs: H0 + 2 * HOUR })
+    const broken = rowOf('B'.repeat(22), H0 + 6 * MINUTE)
+    await test.store.put({
+      ...keys.exportBuffer(H0 + 6 * MINUTE, broken.subject_key, 'ring00000000', 0),
+      data: { rows: [{ ...broken, type: 'unknown_type' }] },
+    })
+    const store: DocumentStore = {
+      ...test.store,
+      put: (document, condition) =>
+        (document.data as { lease?: unknown }).lease === null
+          ? Promise.reject(new Error('the database is unavailable'))
+          : test.store.put(document, condition),
+    }
+
+    await expect(harness(undefined, store).run()).rejects.toThrow('export buffer')
+
+    expect((await exportState())?.lease).not.toBeNull()
+  })
+
   it('closes a file before it would pass 3.5 MiB compressed', async () => {
     test = await createTestApplication({ environment: { AYUMI_EXPORT: 'on' }, startMs: H0 + 2 * HOUR })
     await putSyntheticBuffer(H0 + 5 * MINUTE, 30, 8, 31)
@@ -503,7 +701,7 @@ describe('the export worker (11.7)', () => {
     expect(files.length).toBeGreaterThan(1)
     for (const file of files) expect(file.bytes.byteLength).toBeLessThanOrEqual(3_670_016)
     expect(files.flatMap(lines)).toHaveLength(240)
-    expect(h.logs.join('\n')).not.toContain('export_documents_skipped')
+    expect(h.logs.join('\n')).not.toContain('export_documents_unreadable')
   })
 
   it('exports nothing and records the problem when more than 100,000 keys were erased', async () => {

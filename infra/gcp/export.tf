@@ -8,8 +8,7 @@ locals {
     scheduler = length("${local.prefix}-export-tick") <= 30 ? "${local.prefix}-export-tick" : "${substr(local.prefix, 0, 13)}-${substr(local.suffix, 0, 4)}-export-tick"
   }
 
-  export_schedule              = "15 * * * *"
-  export_read_bytes_per_second = 409600
+  export_schedule = "15 * * * *"
 
   export_api_env = local.has_export ? {
     AYUMI_EXPORT                = "on"
@@ -27,7 +26,7 @@ locals {
     AYUMI_EXPORT                       = "on"
     AYUMI_EXPORT_STORAGE               = "gcs"
     AYUMI_EXPORT_GCS_BUCKET            = local.export_names.bucket
-    AYUMI_EXPORT_READ_BYTES_PER_SECOND = tostring(local.export_read_bytes_per_second)
+    AYUMI_EXPORT_READ_BYTES_PER_SECOND = tostring(var.export_read_bytes_per_second)
   }
 }
 

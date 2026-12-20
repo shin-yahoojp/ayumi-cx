@@ -536,6 +536,23 @@ Run `pnpm build` first on AWS so that `build/lambda-export` exists (Google Cloud
 
 Files are deleted `export_retention_days` days after they were written (a lifecycle rule, up to about a day late; on Google Cloud and Azure it covers every file of the store). The API's identity has no access to the store. Only the principals you grant, and on Google Cloud the worker, can read the files.
 
+**On your own machine (`local`).** `init` does not turn export on. Start the server from the repository root with `AYUMI_EXPORT=on` in front of the command of "Quick start on your own machine", so that it keeps the copies (a variable set on the command line takes precedence over the file):
+
+```sh
+AYUMI_EXPORT=on node --env-file=environments/dev/.env.dev packages/api/dist/server/index.mjs
+```
+
+Run the worker by hand once an hour has ended and 10 more minutes have passed. Do not give it `.env.<env>`: that file holds the secrets, and the worker refuses to start while any secret is in its environment. Give it only the variables it reads; `env -i` keeps the rest of your shell's environment away from it:
+
+```sh
+env -i PATH="$PATH" AYUMI_CLOUD=local AYUMI_STORAGE=sqlite \
+  AYUMI_SQLITE_PATH=environments/dev/ayumi.sqlite AYUMI_EVENT_RETENTION_DAYS=180 \
+  AYUMI_EXPORT=on AYUMI_EXPORT_STORAGE=directory AYUMI_EXPORT_DIR=environments/dev/export \
+  node packages/api/dist/export-worker/index.mjs --once
+```
+
+Take `AYUMI_SQLITE_PATH` and `AYUMI_EVENT_RETENTION_DAYS` from `.env.<env>`. The worker can run while the server is running. It logs `export_run_done` and exits with 0, or with 1 when the run failed. The files appear under `environments/dev/export/v1/`, and nothing deletes them (see "Personal data and retention").
+
 ### Granting read access
 
 Grant read access only to the people and roles that analyse the data. The files are pseudonymous personal data (see below).
@@ -581,7 +598,7 @@ A column without a value is left out of the row. The keyed values are the first 
 ### Reading the files
 
 - **Duplicates.** Export is at least once. The same event can appear twice, so keep one row per `event_key`.
-- **Erasures.** When a profile is erased (SPEC §12.4), the files already written are not rewritten. The erasure is written as a row `{ "erased_at", "subject_key" }` under `v1/erasures/`. Remove from your own copy the rows whose `subject_key` matches and whose `received_at` is **before** `erased_at`; rows received later belong to events that arrived after the erasure and stay.
+- **Erasures.** When a profile is erased (SPEC §12.4), the files already written are not rewritten. The erasure is written as a row `{ "erased_at", "subject_key" }` under `v1/erasures/`. Remove from your own copy the rows whose `subject_key` matches and whose `received_at` is **at or before** `erased_at`, as the worker does; rows received later belong to events that arrived after the erasure and stay.
 - **Gaps.** If the worker falls behind by more than 72 hours (see "Keeping up"), the hours it could not write are lost and recorded as missed.
 
 With only `gzip` and `jq`, after copying the files to a directory:
@@ -593,7 +610,7 @@ gzip -dc v1/events/dt=*/*.ndjson.gz | jq -s -c 'unique_by(.event_key) | group_by
 # apply the erasures
 gzip -dc v1/erasures/dt=*/*.ndjson.gz | jq -s 'group_by(.subject_key) | map({key: .[0].subject_key, value: (map(.erased_at) | max)}) | from_entries' > erased.json
 gzip -dc v1/events/dt=*/*.ndjson.gz | jq -s -c --slurpfile erased erased.json \
-  'unique_by(.event_key) | map(select(($erased[0][.subject_key] // "") <= .received_at))'
+  'unique_by(.event_key) | map(select(($erased[0][.subject_key] // "") < .received_at))'
 ```
 
 Copy the files with the cloud's own tool: `aws s3 sync s3://<export_store>/v1/ v1/`, `gcloud storage cp -r gs://<export_store>/v1 .` or `az storage blob download-batch --auth-mode login --account-name <account> -s export -d .`.
@@ -635,12 +652,12 @@ On Azure, copy the files with `az storage blob download-batch` as above, or load
 
 ### Keeping up
 
-The worker reads the database at a limited pace (`AYUMI_EXPORT_READ_BYTES_PER_SECOND`, 409,600 bytes per second by default), for at most 220 seconds per run: about 90 MB, or about 150,000 stored events of 0.6 KB, per hour. At about 100 million events a month or more it falls behind, and hours older than 72 hours are lost. On AWS the pace is a quarter of `max_read_request_units` in 4 KiB units, so raise that variable to raise the pace; the copies also use the table's write ceiling (`max_write_request_units`) together with ingestion, so raise it as well when you run close to it. On Google Cloud and Azure the pace is fixed because Firestore and Cosmos DB serverless have no ceiling you set.
+The worker reads the database at a limited pace (`AYUMI_EXPORT_READ_BYTES_PER_SECOND`, 409,600 bytes per second by default), for at most 220 seconds per run: about 90 MB, or about 150,000 stored events of 0.6 KB, per hour. At about 100 million events a month or more it falls behind, and hours older than 72 hours are lost. On AWS the pace is a quarter of `max_read_request_units` in 4 KiB units, so raise that variable to raise the pace; the copies also use the table's write ceiling (`max_write_request_units`) together with ingestion, so raise it as well when you run close to it. On Google Cloud and Azure set the pace with `export_read_bytes_per_second` (409,600 by default, 4,096 to 100,000,000). Firestore and Cosmos DB serverless have no ceiling you set, so this pace is the only bound on the reads of export: raising it raises what a busy hour can cost in reads.
 
 ### Checking that it works
 
 1. Send some events and, after 15 minutes past the next full hour (UTC), list the store: the worker exports the hour that has just ended, and its files appear under `v1/events/dt=<date>/`. An hour in which no event was received produces no file.
-2. The worker logs one line per run, `export_run_done` with the numbers of files and rows (and `export_run_failed` when a run fails), in the log group of the function or job. It logs no row, key or location credential.
+2. The worker logs one line per run, `export_run_done` with the numbers of files and rows (and `export_run_failed` when a run fails; `export_documents_unreadable` before it gives the number of stored copies this version cannot read, which stop the export until a version that reads them runs), in the log group of the function or job. It logs no row, key or location credential.
 3. `GET /v1/admin/export/status` (permission `settings:read`) answers whether export is configured, the retention, the end of the last exported hour, the last run, the hours that were missed and a stop caused by too many erasures (`erasure_backlog`, SPEC §11.7). The Settings page of the admin console shows the same status in its section “Export for analytics”, with warnings for a delay of three hours or more, missed hours and a stop.
 
 ## Migrating existing instrumentation

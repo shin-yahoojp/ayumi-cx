@@ -145,7 +145,7 @@ function ExportAction({ handle }: { handle: string }) {
   )
 }
 
-function useExportRetentionDays(enabled: boolean): number | 'unknown' | null {
+function useExportRetentionDays(enabled: boolean): number | 'loading' | 'unknown' | null {
   const client = useApiClient()
   const { can } = usePermissions()
   const readable = can('settings:read')
@@ -154,7 +154,8 @@ function useExportRetentionDays(enabled: boolean): number | 'unknown' | null {
     queryFn: ({ signal }) => readExportStatus(client, signal),
     enabled: enabled && readable,
   })
-  if (!readable || query.data === undefined) return 'unknown'
+  if (!readable) return 'unknown'
+  if (query.data === undefined) return query.isError ? 'unknown' : 'loading'
   if (!query.data.configured) return null
   return query.data.retentionDays ?? 'unknown'
 }
@@ -257,7 +258,7 @@ function EraseAction({ handle, onErased }: { handle: string; onErased: (erased: 
             <span>{messages.profileEraseConsequence}</span>
             <span>{messages.profileEraseKept}</span>
             <span>{messages.profileEraseBackups}</span>
-            {exportDays === null ? null : exportDays === 'unknown' ? (
+            {exportDays === null || exportDays === 'loading' ? null : exportDays === 'unknown' ? (
               <span>{messages.profileEraseExportUnknown}</span>
             ) : (
               <span>{interpolate(messages.profileEraseExported, { days: format.number(exportDays) })}</span>

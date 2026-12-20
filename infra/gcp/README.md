@@ -107,6 +107,7 @@ Google Cloud variables:
 | `push_wif_audience`, `push_wif_service_account` | string | `""` | Refused on GCP: the worker uses its own service account |
 | `enable_export` | bool | `false` | Writes the received events, hour by hour, as files into a private bucket of this project (`AYUMI_EXPORT`); off creates no export resource |
 | `export_retention_days` | number | `30` | Days an exported file stays in the bucket (`AYUMI_EXPORT_RETENTION_DAYS`), at least 1, and at most `event_retention_days` while `enable_export` is true |
+| `export_read_bytes_per_second` | number | `409600` | Bytes of documents the export job reads per second on average (`AYUMI_EXPORT_READ_BYTES_PER_SECOND`), a whole number from 4096 to 100000000 |
 | `max_request_concurrency` | number | `40` | Spend ceiling, 1 to 40. The specification fixes the value at most 40 and names it a ceiling variable in `SEC-37`, but lists no variable for it. |
 
 ## Outputs
@@ -159,7 +160,7 @@ Off while `enable_export` is `false`: no export resource exists, the Cloud Sched
 - the service account `<project>-<env>-export-tick`, which holds `roles/run.invoker` on that job alone (`SEC-85`), and a Cloud Scheduler job `15 * * * *` (UTC) that starts it with an OAuth token of that account, without retry;
 - on the API, `AYUMI_EXPORT=on` and `AYUMI_EXPORT_RETENTION_DAYS`.
 
-Limits to know. The worker holds the predefined role `roles/storage.objectUser` on the export bucket, which also reads, lists and deletes there; it touches no other bucket. A custom role with only `storage.objects.create` and `storage.objects.delete` would also let it overwrite files, but is not used. Firestore cannot restrict access by partition, so the worker has the same database role as the API and the push worker. The worker writes to the bucket by its name and does not check the owning project: do not delete the bucket by hand while export is on, because a bucket of the same name created elsewhere could then receive the files; switch export off instead. The module sets no minimum TLS version for Cloud Storage. The export job is one more Cloud Scheduler job; its cost is in the root README. The worker reads at most 409,600 bytes per second. The files and the way to read them are described in the README at the repository root.
+Limits to know. The worker holds the predefined role `roles/storage.objectUser` on the export bucket, which also reads, lists and deletes there; it touches no other bucket. A custom role with only `storage.objects.create` and `storage.objects.delete` would also let it overwrite files, but is not used. Firestore cannot restrict access by partition, so the worker has the same database role as the API and the push worker. The worker writes to the bucket by its name and does not check the owning project: do not delete the bucket by hand while export is on, because a bucket of the same name created elsewhere could then receive the files; switch export off instead. The module sets no minimum TLS version for Cloud Storage. The export job is one more Cloud Scheduler job; its cost is in the root README. The worker reads at most `export_read_bytes_per_second` bytes of documents per second on average (409,600 by default). The files and the way to read them are described in the README at the repository root.
 
 ## Spend ceilings (SEC-37)
 

@@ -98,7 +98,7 @@ output "warnings" {
     local.has_export ? "PRIV-16: the exported files are personal data under a pseudonym; whoever can read the container export of ${local.names.uploads_account} can follow one person across the files. Grant read access only to the people and roles that analyse the data." : "",
     local.has_export ? "PRIV-07: an exported file stays up to ${var.export_retention_days} days (export_retention_days) plus the delay of the lifecycle policy; erasing a profile does not rewrite a file already written, it adds an erasure record under v1/erasures/." : "",
     local.has_export ? "SEC-87: the export job reads no secret and may only write blobs of the container export; on Cosmos DB it holds the data role of the other workers, because the database cannot restrict access by partition." : "",
-    local.has_export ? "SEC-37: Cosmos DB serverless has no ceiling that the operator sets; the export job reads at most ${local.export_read_bytes_per_second} bytes of documents per second." : "",
+    local.has_export ? "SEC-37: Cosmos DB serverless has no ceiling that the operator sets; the export job reads at most ${var.export_read_bytes_per_second} bytes of documents per second." : "",
     local.has_push ? "SEC-86: the push job examines at most ${var.push_daily_limit} devices per day (push_daily_limit); every device examined is billed in Cosmos DB request units." : "",
   ])
 }

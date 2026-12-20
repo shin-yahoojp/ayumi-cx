@@ -70,6 +70,7 @@ Types and defaults are those of `variables.tf`; every variable has a validation 
 | `push_max_devices`, `push_daily_limit`, `push_tick_minutes`, `push_concurrency` | number | 200000, 50000, 5, 20 | 1–1000000, 0–1000000 (0 pauses sending), 1–15, 1–50 |
 | `enable_export` | bool | `false` | Writes the received events, hour by hour, as files into a private container of the storage account of this environment (`AYUMI_EXPORT`); off creates no export resource |
 | `export_retention_days` | number | `30` | Days an exported file stays in the container (`AYUMI_EXPORT_RETENTION_DAYS`), at least 1, and at most `event_retention_days` while `enable_export` is true |
+| `export_read_bytes_per_second` | number | `409600` | Bytes of documents the export job reads per second on average (`AYUMI_EXPORT_READ_BYTES_PER_SECOND`), a whole number from 4096 to 100000000 |
 | `secret_versions` | map(number) | 1 each | `token`, `identity`, `edge`, `admin_password`, `recovery_password`, `oidc_client_secret` |
 
 ## Outputs
@@ -158,7 +159,7 @@ Off while `enable_export` is `false`: no export resource exists and the API gets
 - the Container Apps job `<project>-<env>-export` (name shortened to fit 32 characters) from the API image with the command `node /app/dist/export-worker/index.mjs --once`, a schedule trigger `15 * * * *` (UTC), parallelism 1, no replica retry, a replica timeout of 300 seconds, 0.25 vCPU and 0.5 GiB, that identity and its `AZURE_CLIENT_ID`, with only the variables the worker reads and no secret;
 - on the API, `AYUMI_EXPORT=on` and `AYUMI_EXPORT_RETENTION_DAYS`.
 
-The job has no ingress (`SEC-85`) and reads at most 409,600 bytes per second. The output `export_store` is the address of the container. Nothing of export is charged while idle except the files and the copies in Cosmos DB (`always_billed`). The files and the way to read them are described in the README at the repository root.
+The job has no ingress (`SEC-85`) and reads at most `export_read_bytes_per_second` bytes of documents per second on average (409,600 by default). The output `export_store` is the address of the container. Nothing of export is charged while idle except the files and the copies in Cosmos DB (`always_billed`). The files and the way to read them are described in the README at the repository root.
 
 ## Spend ceilings (SEC-37)
 

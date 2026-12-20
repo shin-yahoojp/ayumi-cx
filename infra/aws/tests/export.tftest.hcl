@@ -387,11 +387,11 @@ run "export_worker_runs_privately_on_an_hourly_schedule" {
   assert {
     condition = (
       aws_lambda_function.export[0].architectures == tolist(["arm64"]) && aws_lambda_function.export[0].memory_size == 512 &&
-      aws_lambda_function.export[0].timeout == 300 && aws_lambda_function.export[0].reserved_concurrent_executions == 1 &&
+      aws_lambda_function.export[0].timeout == 300 && aws_lambda_function.export[0].reserved_concurrent_executions == null &&
       aws_lambda_function.export[0].handler == "index.handler" && aws_lambda_function.export[0].runtime == "nodejs24.x" &&
       aws_lambda_function.export[0].role == "arn:aws:iam::123456789012:role/ayumi-prod-export"
     )
-    error_message = "The worker is an arm64 function with 512 MB, 300 seconds, one instance and its own role."
+    error_message = "The worker is an arm64 function with 512 MB, 300 seconds, no reserved concurrency by default and its own role."
   }
 
   assert {
@@ -581,6 +581,42 @@ run "export_needs_a_read_ceiling_the_worker_can_use" {
   }
 
   expect_failures = [var.enable_export]
+}
+
+run "export_reserved_concurrency_is_optional" {
+  command = plan
+
+  variables {
+    enable_export               = true
+    export_reserved_concurrency = 1
+  }
+
+  assert {
+    condition     = aws_lambda_function.export[0].reserved_concurrent_executions == 1
+    error_message = "export_reserved_concurrency becomes the reserved concurrency of the worker."
+  }
+}
+
+run "export_reserved_concurrency_is_a_whole_number_of_at_least_one" {
+  command = plan
+
+  variables {
+    enable_export               = true
+    export_reserved_concurrency = 0
+  }
+
+  expect_failures = [var.export_reserved_concurrency]
+}
+
+run "export_reserved_concurrency_rejects_a_fraction" {
+  command = plan
+
+  variables {
+    enable_export               = true
+    export_reserved_concurrency = 1.5
+  }
+
+  expect_failures = [var.export_reserved_concurrency]
 }
 
 run "export_package_dir_must_not_be_empty" {
