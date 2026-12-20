@@ -282,11 +282,11 @@ run "phase_two_runs_a_private_worker_on_a_schedule" {
   assert {
     condition = (
       aws_lambda_function.push[0].architectures == tolist(["arm64"]) && aws_lambda_function.push[0].memory_size == 512 &&
-      aws_lambda_function.push[0].timeout == 120 && aws_lambda_function.push[0].reserved_concurrent_executions == 1 &&
+      aws_lambda_function.push[0].timeout == 120 && aws_lambda_function.push[0].reserved_concurrent_executions == null &&
       aws_lambda_function.push[0].handler == "index.handler" && aws_lambda_function.push[0].runtime == "nodejs24.x" &&
       aws_lambda_function.push[0].role == "arn:aws:iam::123456789012:role/ayumi-prod-push"
     )
-    error_message = "The worker is an arm64 function with 512 MB, 120 seconds, one instance and its own role."
+    error_message = "The worker is an arm64 function with 512 MB, 120 seconds, no reserved concurrency by default and its own role."
   }
 
   assert {
@@ -403,6 +403,11 @@ run "phase_two_runs_a_private_worker_on_a_schedule" {
     condition     = length([for line in output.warnings : line if strcontains(line, "PRIV-01: push")]) == 1
     error_message = "warnings names the outbound requests of push."
   }
+
+  assert {
+    condition     = length([for line in output.warnings : line if strcontains(line, "SEC-83: push_wif_service_account is empty")]) == 1
+    error_message = "warnings says that FCM refuses the federated token without a service account to impersonate."
+  }
 }
 
 run "phase_two_has_no_public_entry_point" {
@@ -451,6 +456,21 @@ run "push_tuning_reaches_the_api_and_the_schedule" {
       aws_lambda_function.push[0].environment[0].variables["AYUMI_PUSH_WIF_SERVICE_ACCOUNT"] == "ayumi-push@example-app-1.iam.gserviceaccount.com"
     )
     error_message = "The tuning values and the impersonated account reach the worker."
+  }
+
+  assert {
+    condition     = length([for line in output.warnings : line if strcontains(line, "SEC-83")]) == 0
+    error_message = "No warning about impersonation once the service account is set."
+  }
+
+  assert {
+    condition     = length([for line in output.warnings : line if strcontains(line, "PRIV-01: push") && strcontains(line, "iamcredentials.googleapis.com")]) == 1
+    error_message = "warnings names the credentials service among the outbound requests."
+  }
+
+  assert {
+    condition     = output.push_google_member == "principalSet://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/ayumi/attribute.aws_role/arn:aws:sts::123456789012:assumed-role/ayumi-prod-push"
+    error_message = "push_google_member stays the federated principal that may use the service account."
   }
 }
 
@@ -533,4 +553,31 @@ run "push_max_devices_has_bounds" {
   }
 
   expect_failures = [var.push_max_devices]
+}
+
+run "reserved_concurrency_of_the_worker_is_optional" {
+  command = plan
+
+  variables {
+    push_fcm_project_id       = "example-app-1"
+    push_wif_audience         = "//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/ayumi/providers/ayumi-prod"
+    push_reserved_concurrency = 1
+  }
+
+  assert {
+    condition     = aws_lambda_function.push[0].reserved_concurrent_executions == 1
+    error_message = "push_reserved_concurrency becomes the reserved concurrency of the worker."
+  }
+}
+
+run "reserved_concurrency_of_the_worker_is_a_whole_number" {
+  command = plan
+
+  variables {
+    push_fcm_project_id       = "example-app-1"
+    push_wif_audience         = "//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/ayumi/providers/ayumi-prod"
+    push_reserved_concurrency = 0
+  }
+
+  expect_failures = [var.push_reserved_concurrency]
 }

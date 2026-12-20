@@ -1,5 +1,6 @@
 import type { PushCampaign, PushReport, PushTest } from '@ayumi-cx/core'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { LogFields, Logger } from '../../src/kernel/ports/logger.js'
 import type { PushGateway, PushMessage, PushOutcome } from '../../src/kernel/ports/push-gateway.js'
 import { createPushWorker } from '../../src/modules/push/worker.js'
 import { createTestApplication } from '../support/index.js'
@@ -43,14 +44,27 @@ function fakeGateway(answer: (message: PushMessage) => PushOutcome = () => ({ ki
   }
 }
 
-function worker(test: TestApplication, gateway: PushGateway) {
+interface LogLine {
+  event: string
+  fields: LogFields
+}
+
+function recordingLogger(lines: LogLine[]): Logger {
+  const write = (event: string, fields: LogFields = {}) => {
+    lines.push({ event, fields })
+  }
+  const logger: Logger = { debug: write, info: write, warn: write, error: write, child: () => logger }
+  return logger
+}
+
+function worker(test: TestApplication, gateway: PushGateway, logger: Logger = test.deps.logger) {
   const tokenKey = test.secrets.tokenKeys[0]
   if (tokenKey === undefined) throw new Error('no token key')
   return createPushWorker({
     config: test.config,
     clock: test.clock,
     random: test.random,
-    logger: test.deps.logger,
+    logger,
     push: test.deps.repositories.push,
     profiles: test.deps.repositories.profiles,
     auditLog: test.deps.auditLog,
@@ -276,6 +290,65 @@ describe('push campaigns', () => {
     expect(stored?.campaign.send?.failureReason).toBe('invalid_message')
   })
 
+  it('fails a refused send and logs where the refusal came from', async () => {
+    const test = await pushApplication()
+    const visitor = await registeredVisitor(test, TOKEN_A)
+    const campaign = await published(test, { platforms: ['ios'] })
+    const lines: LogLine[] = []
+    await worker(
+      test,
+      fakeGateway(() => ({ kind: 'not_authorized', detail: 'fcm 403 PERMISSION_DENIED' })),
+      recordingLogger(lines),
+    ).tick()
+    const stored = await test.deps.repositories.push.getCampaign(campaign.id)
+    expect(stored?.campaign.status).toBe('failed')
+    expect(stored?.campaign.send?.failureReason).toBe('not_authorized')
+    expect(lines.filter((line) => line.event === 'push_send_not_authorized')).toEqual([
+      {
+        event: 'push_send_not_authorized',
+        fields: { pushCampaignId: campaign.id, detail: 'fcm 403 PERMISSION_DENIED' },
+      },
+    ])
+    expect(JSON.stringify(lines)).not.toContain(visitor.visitorId)
+  })
+
+  it('lets one tick work at a time, so an overlapping tick sends nothing', async () => {
+    const test = await pushApplication()
+    await registeredVisitor(test, TOKEN_A)
+    const first = await published(test, { platforms: ['ios'], frequency: { maxMessages: 5, windowHours: 1 } })
+    const second = await published(test, {
+      platforms: ['ios'],
+      frequency: { maxMessages: 5, windowHours: 1 },
+    })
+    const titles: string[] = []
+    let release = (): void => undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const gateway: PushGateway = {
+      async send(message) {
+        titles.push(message.title)
+        await held
+        return { kind: 'sent' }
+      },
+    }
+    const running = worker(test, gateway).tick()
+    await vi.waitFor(() => {
+      expect(titles).toHaveLength(1)
+    })
+    expect(await worker(test, gateway).tick()).toEqual({ tests: 0, sends: 0 })
+    expect(titles).toHaveLength(1)
+    release()
+    await running
+    expect(titles).toHaveLength(2)
+    const sent = await Promise.all(
+      [first.id, second.id].map((id) => test.deps.repositories.push.getCampaign(id)),
+    )
+    expect(sent.map((stored) => stored?.campaign.status)).toEqual(['sent', 'sent'])
+    expect((await test.deps.repositories.push.workerLease())?.value.leaseUntil).toBe(0)
+    expect(await worker(test, fakeGateway()).tick()).toEqual({ tests: 0, sends: 0 })
+  })
+
   it('stops a send between slices', async () => {
     const test = await pushApplication()
     await registeredVisitor(test, TOKEN_A)
@@ -328,6 +401,46 @@ describe('push campaigns', () => {
       (await requests.post(`/v1/admin/push-campaigns/${campaign.id}/test`, { visitorId: visitor.visitorId }))
         .status,
     ).toBe(429)
+  })
+
+  it('logs why a test send was not sent without the visitor or the token', async () => {
+    const test = await pushApplication()
+    const visitor = await registeredVisitor(test, TOKEN_A)
+    const campaign = await created(test)
+    const requests = await owner(test)
+    await requests.post(`/v1/admin/push-campaigns/${campaign.id}/test`, { visitorId: visitor.visitorId })
+    const lines: LogLine[] = []
+    const refused = fakeGateway(() => ({ kind: 'not_authorized', detail: 'google 403 unauthorized_client' }))
+    await worker(test, refused, recordingLogger(lines)).tick()
+    const listed = (await (await requests.get(`/v1/admin/push-campaigns/${campaign.id}/tests`)).json()) as {
+      tests: PushTest[]
+    }
+    expect(listed.tests[0]?.status).toBe('not_sent')
+    const logged = lines.filter((line) => line.event === 'push_test_not_sent')
+    expect(logged).toEqual([
+      {
+        event: 'push_test_not_sent',
+        fields: { reason: 'not_authorized', detail: 'google 403 unauthorized_client' },
+      },
+    ])
+    expect(JSON.stringify(lines)).not.toContain(visitor.visitorId)
+    expect(JSON.stringify(lines)).not.toContain(TOKEN_A)
+  })
+
+  it('logs a test send that waited too long', async () => {
+    const test = await pushApplication()
+    const visitor = await registeredVisitor(test, TOKEN_A)
+    const campaign = await created(test)
+    const requests = await owner(test)
+    await requests.post(`/v1/admin/push-campaigns/${campaign.id}/test`, { visitorId: visitor.visitorId })
+    test.clock.advance(2 * 60 * 60 * 1000)
+    const lines: LogLine[] = []
+    const gateway = fakeGateway()
+    await worker(test, gateway, recordingLogger(lines)).tick()
+    expect(gateway.messages).toHaveLength(0)
+    expect(lines.filter((line) => line.event === 'push_test_not_sent')).toEqual([
+      { event: 'push_test_not_sent', fields: { reason: 'too_late', detail: undefined } },
+    ])
   })
 
   it('reports the device counts and the heartbeat', async () => {

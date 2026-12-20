@@ -798,9 +798,9 @@
 1. アプリのチームの Firebase のプロジェクトで、送信の権限 `cloudmessaging.messages.create` だけを持つカスタムロールを作ります。あわせて、サービスアカウントの鍵の作成を禁止する組織のポリシーを有効にすることを勧めます。Ayumi は鍵のファイルを一切使いません。
 2. クラウドごとに次を行います。
    - **Google Cloud(1 段階):** `ayumi-cx init` に `--push-fcm-project` を付けて実行し、apply します。出力 `push_worker_identity` のサービスアカウントに、1 のロールを付けます。
-   - **AWS(2 段階):** まず `--push-fcm-project` だけを付けて `init` し、apply します。送信用のワーカーのロールだけが作られます。Firebase のプロジェクトで、そのロールだけを受け入れるワークロード ID のプールとプロバイダーを作り、ロールを付けます。表示されたオーディエンスを `--push-wif-audience` に付けてもう一度 `init` し、apply します。
-   - **Azure(2 段階):** まず `--push-fcm-project`(と、トークンのオーディエンス `--push-azure-token-audience`)を付けて `init` し、apply します。送信用のワーカーのマネージド ID だけが作られます。シークレットのない Entra のアプリケーションを作り、Firebase のプロジェクトでその ID だけを受け入れるプロバイダーを作り、ロールを付けます。`--push-wif-audience` を付けてもう一度 `init` し、apply します。
-3. 既定では、ワーカーは Google のトークン交換で受け取ったトークンをそのまま FCM に使います。AWS と Azure で FCM がこれを断るときは、鍵のないサービスアカウントに成り代わる方法(`--push-wif-service-account`)に切り替えます(README を参照)。
+   - **AWS(2 段階):** まず `--push-fcm-project` だけを付けて `init` し、apply します。送信用のワーカーのロールだけが作られます。Firebase のプロジェクトで、そのロールだけを受け入れるワークロード ID のプールとプロバイダーを作ります。鍵を持たないサービスアカウントを作って 1 のロールを付け、そのロールだけがこのサービスアカウントを使えるようにします。表示されたオーディエンスを `--push-wif-audience` に、サービスアカウントのメールアドレスを `--push-wif-service-account` に付けてもう一度 `init` し、apply します。
+   - **Azure(2 段階):** まず `--push-fcm-project`(と、トークンのオーディエンス `--push-azure-token-audience`)を付けて `init` し、apply します。送信用のワーカーのマネージド ID だけが作られます。シークレットのない Entra のアプリケーションを作り、Firebase のプロジェクトでその ID だけを受け入れるプロバイダーを作ります。鍵を持たないサービスアカウントを作って 1 のロールを付け、その ID だけがこのサービスアカウントを使えるようにします。`--push-wif-audience` と `--push-wif-service-account` を付けてもう一度 `init` し、apply します。
+3. AWS と Azure では、FCM が Google のトークン交換で受け取ったトークンをそのままでは受け付けないため、ワーカーは鍵を持たないサービスアカウントに成り代わって送ります。`--push-wif-service-account` を付けないと、送信は「Google に送信を断られました」で失敗します(README を参照)。
 4. アプリに、`setPushToken` と `pushOpened` の呼び出しを組み込みます。コード片は [README のアプリでの組み込み](../README.ja.md#アプリでの組み込み) にあります。管理コンソールの「設定」には出ません。
 5. 管理コンソールの「設定」で、プッシュ通知が使えること、送信の仕組みが最後に動いた時刻が出ることを確かめます。そのうえで、テスト送信([9.4](#94-テスト送信で自分の端末に送る))で自分の端末に届くことを確かめます。
 

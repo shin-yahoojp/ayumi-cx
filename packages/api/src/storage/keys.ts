@@ -331,6 +331,7 @@ export const keys = Object.freeze({
   pushHeartbeat: (): DocumentKey => ({ pk: 'PUSH_DUE', sk: PUSH_HEARTBEAT_SK }),
   pushDueUntil: (nowMs: number): KeyRange => ({ pk: 'PUSH_DUE', skTo: epochPart(nowMs + 1, 'due time') }),
   pushRun: (id: string): DocumentKey => ({ pk: 'PUSH_RUN', sk: pushCampaignId(id) }),
+  pushWorker: (): DocumentKey => ({ pk: 'PUSH_WORKER', sk: 'W' }),
   pushSent: (startedAtMs: number, id: string): DocumentKey => ({
     pk: 'PUSH_SENT',
     sk: `${epochPart(startedAtMs, 'start time')}#${pushCampaignId(id)}`,

@@ -336,8 +336,8 @@ How it fits together:
 
 - **Registration.** Your app gets its token from its own Firebase SDK and hands it to Ayumi with `setPushToken`; the client sends it to `POST /v1/push/devices` with its client key. Ayumi stores the token encrypted, one per app installation, and forgets it 60 days after the app last registered it (the client registers again at least every 30 days).
 - **Push campaigns.** Operators write a title, a text and an optional link, choose platforms and segments, and send at once or at a time. A push campaign needs the same two-person approval as a campaign, and only the approved snapshot is sent. A device receives at most one message per push campaign and, by default, at most one push campaign every 24 hours (raise it per push campaign up to 20 in 168 hours). The text is plain, has no template variables, and is refused when it contains an e-mail address or a card number, because it travels through Google's and Apple's servers.
-- **Sending.** A private **push worker**, started every minute (every 5 minutes on Azure) by the cloud's own scheduler, sends in slices of 500 devices and never sends a slice twice, whatever is interrupted. It has no public address. It is the only component that talks to Google, and only to `fcm.googleapis.com`, plus `sts.googleapis.com` on AWS and Azure.
-- **No key file, ever.** The worker authenticates with its own cloud identity: its service account on Google Cloud, or Workload Identity Federation from its AWS role or Azure managed identity. Ayumi refuses to start with push configured while `GOOGLE_APPLICATION_CREDENTIALS` is set. In the Firebase project, the worker's identity gets one custom role with the single permission `cloudmessaging.messages.create`: it can send messages and do nothing else.
+- **Sending.** A private **push worker**, started every minute (every 5 minutes on Azure) by the cloud's own scheduler, sends in slices of 500 devices and never sends a slice twice, whatever is interrupted. It has no public address. It is the only component that talks to Google, and only to `fcm.googleapis.com`, plus `sts.googleapis.com` and `iamcredentials.googleapis.com` on AWS and Azure.
+- **No key file, ever.** The worker authenticates with its own cloud identity: its service account on Google Cloud, or Workload Identity Federation from its AWS role or Azure managed identity followed by impersonation of a service account that has no key. Ayumi refuses to start with push configured while `GOOGLE_APPLICATION_CREDENTIALS` is set. In the Firebase project, the identity that sends (the worker's service account on Google Cloud, the keyless service account on AWS and Azure) gets one custom role with the single permission `cloudmessaging.messages.create`: it can send messages and do nothing else.
 - **Opens.** Each message carries a signed open token; `pushOpened` records it as a `push_open` event, counted once per profile, so the report shows opens and a segment can name people who opened a notification.
 
 ### In the app
@@ -397,40 +397,50 @@ gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
 ```sh
 AWS_ACCOUNT=<12-digit account id>
 ROLE=<project>-<env>-push                       # the push_worker_identity output names it
-gcloud services enable iam.googleapis.com sts.googleapis.com --project "$FIREBASE_PROJECT"
+SERVICE_ACCOUNT=ayumi-push-<env>@$FIREBASE_PROJECT.iam.gserviceaccount.com
+gcloud services enable iam.googleapis.com sts.googleapis.com iamcredentials.googleapis.com --project "$FIREBASE_PROJECT"
 gcloud iam workload-identity-pools create ayumi --project "$FIREBASE_PROJECT" --location global \
   --display-name "Ayumi"
 gcloud iam workload-identity-pools providers create-aws "ayumi-<env>" --project "$FIREBASE_PROJECT" \
   --location global --workload-identity-pool ayumi --account-id "$AWS_ACCOUNT" \
   --attribute-condition "attribute.aws_role == 'arn:aws:sts::$AWS_ACCOUNT:assumed-role/$ROLE'"
+gcloud iam service-accounts create ayumi-push-<env> --project "$FIREBASE_PROJECT" --display-name "Ayumi push <env>"
 gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
   --role "projects/$FIREBASE_PROJECT/roles/ayumiPushSender" --condition None \
+  --member "serviceAccount:$SERVICE_ACCOUNT"
+gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" --project "$FIREBASE_PROJECT" \
+  --role roles/iam.workloadIdentityUser \
   --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/attribute.aws_role/arn:aws:sts::$AWS_ACCOUNT:assumed-role/$ROLE"
 echo "//iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/providers/ayumi-<env>"
 ```
 
-Phase 2: `init --env <env> --push-fcm-project "$FIREBASE_PROJECT" --push-wif-audience "<the printed audience>"` and apply again. The attribute condition admits only the worker role of this environment, so no other role of the account can federate, even with the audience string in hand. `init` prints these commands with every value it already knows while the audience is missing.
+Phase 2: `init --env <env> --push-fcm-project "$FIREBASE_PROJECT" --push-wif-audience "<the printed audience>" --push-wif-service-account "$SERVICE_ACCOUNT"` and apply again. The attribute condition admits only the worker role of this environment, so no other role of the account can federate, even with the audience string in hand, and only that federated role may use the service account. `init` prints these commands with every value it already knows while the audience is missing.
 
 **2c. Azure (two phases).** Phase 1: `init` with the project id (and the token audience, default `api://<project>-<env>-push`) and apply. This creates only the worker's managed identity. Then create the Entra application without any secret or certificate, and let Google trust exactly that identity:
 
 ```sh
 TENANT_ID=$(az account show --query tenantId -o tsv)
 PRINCIPAL_ID=<the principal id in the push_worker_identity output>
+SERVICE_ACCOUNT=ayumi-push-<env>@$FIREBASE_PROJECT.iam.gserviceaccount.com
 az ad app create --display-name "<project>-<env>-push" --identifier-uris "api://<project>-<env>-push"
-gcloud services enable iam.googleapis.com sts.googleapis.com --project "$FIREBASE_PROJECT"
+gcloud services enable iam.googleapis.com sts.googleapis.com iamcredentials.googleapis.com --project "$FIREBASE_PROJECT"
 gcloud iam workload-identity-pools create ayumi --project "$FIREBASE_PROJECT" --location global --display-name "Ayumi"
 gcloud iam workload-identity-pools providers create-oidc "ayumi-<env>" --project "$FIREBASE_PROJECT" \
   --location global --workload-identity-pool ayumi \
   --issuer-uri "https://sts.windows.net/$TENANT_ID/" --allowed-audiences "api://<project>-<env>-push" \
   --attribute-mapping "google.subject=assertion.sub" --attribute-condition "assertion.sub == '$PRINCIPAL_ID'"
+gcloud iam service-accounts create ayumi-push-<env> --project "$FIREBASE_PROJECT" --display-name "Ayumi push <env>"
 gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" \
   --role "projects/$FIREBASE_PROJECT/roles/ayumiPushSender" --condition None \
+  --member "serviceAccount:$SERVICE_ACCOUNT"
+gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" --project "$FIREBASE_PROJECT" \
+  --role roles/iam.workloadIdentityUser \
   --member "principal://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/ayumi/subject/$PRINCIPAL_ID"
 ```
 
-Phase 2: `init` with `--push-wif-audience` and `--push-azure-token-audience api://<project>-<env>-push`, then apply again.
+Phase 2: `init` with `--push-wif-audience`, `--push-azure-token-audience api://<project>-<env>-push` and `--push-wif-service-account "$SERVICE_ACCOUNT"`, then apply again.
 
-**Fallback on AWS and Azure: impersonating a service account.** By default the worker sends the federated access token from Google's token exchange straight to FCM. Whether FCM accepts a federated token directly has not been verified on a real account yet. If FCM refuses it (the send fails with *Google refused to send*), create a service account in the Firebase project **without any key**, grant it the `ayumiPushSender` role, allow the federated principal above to use it (`roles/iam.workloadIdentityUser` on that service account) and pass `--push-wif-service-account <id>@<project>.iam.gserviceaccount.com` to `init`. The worker then exchanges the federated token once more for a short-lived token of that account, which adds the host `iamcredentials.googleapis.com`.
+**Why a service account on AWS and Azure.** FCM does not accept the federated access token from Google's token exchange; it answers it with `401 UNAUTHENTICATED`, and FCM is not among the services that Google lists for direct access with a federated identity. The worker therefore exchanges the federated token once more, at `iamcredentials.googleapis.com`, for a short-lived token of the service account above. That service account has no key and no other role; only the federated principal of this environment's worker may use it (`roles/iam.workloadIdentityUser`). While `push_wif_service_account` is empty, the Terraform `warnings` output says that sends will be refused.
 
 **Local.** On your own machine `init` sets `AYUMI_PUSH_CREDENTIALS=gcp` in `.env.local`; the worker uses your own application default credentials, accepted only of the types `authorized_user` and `external_account` (a service-account key is refused).
 
@@ -446,7 +456,7 @@ Phase 2: `init` with `--push-wif-audience` and `--push-azure-token-audience api:
 
 | Reason in the console | What to check |
 | --- | --- |
-| Google refused to send | The `ayumiPushSender` role is granted to the worker's identity on the Firebase project; on AWS and Azure, the provider's attribute condition names this environment's role or identity; otherwise use the fallback above. |
+| Google refused to send | The worker's log has `push_send_not_authorized` (or `push_test_not_sent` for a test) with a `detail` such as `fcm 401 UNAUTHENTICATED`. `google …` means that no access token was issued: on AWS and Azure, the provider's attribute condition names this environment's role or identity (`google 4xx` with a short code from the token exchange) and the federated principal holds `roles/iam.workloadIdentityUser` on the service account (`google 403 PERMISSION_DENIED`). `fcm 401` means that FCM did not accept the token: on AWS and Azure, set `push_wif_service_account`. `fcm 403` means that the identity that sends lacks the `ayumiPushSender` role on the Firebase project. |
 | Google did not accept the notification | The text and the link; that `AYUMI_PUSH_FCM_PROJECT_ID` is the Firebase project of the apps. |
 | iOS devices could not be reached | The Apple key registered in Firebase. |
 | Not sent within 24 hours of the scheduled time | The worker did not run: the scheduled run in the cloud, the heartbeat on the Settings page, and whether push was switched off meanwhile. |
@@ -629,7 +639,7 @@ Arithmetic, 1 M column: 2,628,000 s × 0.5 vCPU × $0.000024; 2,628,000 s × 1 G
 
 ### Push notifications
 
-Push notifications are off unless you configure them, and nothing they create is charged while idle except the stored registrations in the existing database. FCM and Workload Identity Federation have no charge. The figures below come from the unit prices of the tables above and are **not measured**.
+Push notifications are off unless you configure them, and nothing they create is charged while idle except the stored registrations in the existing database. FCM and Workload Identity Federation have no charge. On AWS and Azure the impersonation of the service account adds one request to `iamcredentials.googleapis.com` per access token (at most one per start of the worker, about 43,200 a month on AWS at the default interval). [Google's IAM pricing page](https://cloud.google.com/iam/pricing) states that all use of the Identity and Access Management API is free of charge; it does not say whether this covers the Service Account Credentials API (`iamcredentials.googleapis.com`), and that was not confirmed. The figures below come from the unit prices of the tables above and are **not measured**.
 
 **Assumptions:** 100,000 registered devices; 110,000 registration requests a month (each device refreshes once in 30 days, plus 10 % new or moved tokens); **3 sends a day to every device** (90 a month, the most expensive audience to examine); a 24-hour frequency window; the worker started every minute on AWS and Google Cloud (43,200 starts a month) and every 5 minutes on Azure (8,640). Per send: 100,000 device records read (about 60 MB), about 600 receipt reads, 200 campaign re-reads, 800 small writes and 200 daily-limit increments, about 500 seconds of worker time. A send to segments reads about 1.3 profiles more per device. Stored data: about 110 MB (device records and index 80 MB, receipts of the last 8 days 26 MB). **This traffic examines 300,000 devices a day, so it needs `dailyLimit` raised to at least 300,000; with the default of 50,000 the sends of the day stop at 50,000 devices and continue the next day** (see the ceiling below).
 

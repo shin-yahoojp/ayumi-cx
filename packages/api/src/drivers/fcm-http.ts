@@ -89,7 +89,10 @@ export function outcomeOf(status: number, code: ErrorCode, retryAfter: string | 
   if (code === 'SENDER_ID_MISMATCH') return { kind: 'sender_mismatch' }
   if (code === 'INVALID_ARGUMENT') return { kind: 'invalid_argument' }
   if (code === 'THIRD_PARTY_AUTH_ERROR') return { kind: 'third_party_auth' }
-  if (status === 401 || status === 403) return { kind: 'not_authorized' }
+  if (status === 401 || status === 403) {
+    const shown = code !== null && /^[A-Z_]{1,64}$/.test(code) ? code : 'none'
+    return { kind: 'not_authorized', detail: `fcm ${String(status)} ${shown}` }
+  }
   if (status === 429 || status === 500 || status === 503) {
     return { kind: 'retry', retryAfterSeconds: retryAfterSeconds(retryAfter), quota: status === 429 }
   }
@@ -134,7 +137,7 @@ export function createFcmGateway(options: FcmGatewayOptions): PushGateway {
         signal: AbortSignal.any([signal, timeout]),
       })
     } catch (error) {
-      if (error instanceof GoogleAccessError) return { kind: 'not_authorized' }
+      if (error instanceof GoogleAccessError) return { kind: 'not_authorized', detail: error.detail }
       return { kind: 'unknown' }
     }
     if (response.status >= 300 && response.status < 400) {

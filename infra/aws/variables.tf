@@ -614,7 +614,7 @@ variable "push_wif_audience" {
 variable "push_wif_service_account" {
   type        = string
   default     = ""
-  description = "Optional service account that the push worker impersonates after the token exchange (AYUMI_PUSH_WIF_SERVICE_ACCOUNT). It has no key."
+  description = "Service account without a key that the push worker impersonates after the token exchange (AYUMI_PUSH_WIF_SERVICE_ACCOUNT). FCM refuses the federated token without it, so phase 2 sets it; warnings says so while it is empty."
 
   validation {
     condition     = var.push_wif_service_account == "" || (length(var.push_wif_service_account) <= 254 && can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.push_wif_service_account)))
@@ -668,6 +668,17 @@ variable "push_concurrency" {
   validation {
     condition     = var.push_concurrency == floor(var.push_concurrency) && var.push_concurrency >= 1 && var.push_concurrency <= 50
     error_message = "push_concurrency must be a whole number from 1 to 50."
+  }
+}
+
+variable "push_reserved_concurrency" {
+  type        = number
+  default     = null
+  description = "Reserved concurrency of the push worker. Unset by default because an account must keep a minimum of concurrency unreserved; the worker lease (PUSH_WORKER) lets one start send at a time either way."
+
+  validation {
+    condition     = var.push_reserved_concurrency == null || (var.push_reserved_concurrency == floor(var.push_reserved_concurrency) && var.push_reserved_concurrency >= 1)
+    error_message = "push_reserved_concurrency must be unset or a whole number of at least 1."
   }
 }
 

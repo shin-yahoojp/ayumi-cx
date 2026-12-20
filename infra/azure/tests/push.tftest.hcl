@@ -322,6 +322,11 @@ run "phase_two_runs_a_scheduled_job_without_ingress" {
     condition     = length([for line in output.warnings : line if strcontains(line, "PRIV-01: push")]) == 1
     error_message = "warnings names the outbound requests of push."
   }
+
+  assert {
+    condition     = length([for line in output.warnings : line if strcontains(line, "SEC-83: push_wif_service_account is empty")]) == 1
+    error_message = "warnings says that FCM refuses the federated token without a service account to impersonate."
+  }
 }
 
 run "push_tuning_reaches_the_job" {
@@ -348,6 +353,16 @@ run "push_tuning_reaches_the_job" {
       contains([for env in azurerm_container_app_job.push[0].template[0].container[0].env : "${env.name}=${coalesce(env.value, "-")}"], "AYUMI_PUSH_WIF_SERVICE_ACCOUNT=ayumi-push@example-app-1.iam.gserviceaccount.com")
     )
     error_message = "The tuning values and the impersonated account reach the job."
+  }
+
+  assert {
+    condition     = length([for line in output.warnings : line if strcontains(line, "SEC-83")]) == 0
+    error_message = "No warning about impersonation once the service account is set."
+  }
+
+  assert {
+    condition     = length([for line in output.warnings : line if strcontains(line, "PRIV-01: push") && strcontains(line, "iamcredentials.googleapis.com")]) == 1
+    error_message = "warnings names the credentials service among the outbound requests."
   }
 }
 

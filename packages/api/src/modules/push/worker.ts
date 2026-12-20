@@ -346,6 +346,12 @@ export function createPushWorker(deps: PushWorkerDependencies): { tick(): Promis
           return
         case 'not_authorized':
           counters.failed += 1
+          if (result.fatal === null) {
+            deps.logger.warn('push_send_not_authorized', {
+              pushCampaignId: pushCampaign.id,
+              detail: outcome.detail,
+            })
+          }
           result.fatal ??= 'not_authorized'
           return
         case 'unknown':
@@ -654,6 +660,7 @@ export function createPushWorker(deps: PushWorkerDependencies): { tick(): Promis
     if (now - entry.dueAtMs > TEST_TIMEOUT_MS) {
       if (await push.deleteDue(entry.dueAtMs, entry.id, entry.version)) {
         await push.finishTest(test.pushCampaignId, test.id, 'not_sent', now)
+        testNotSent('too_late')
       }
       return
     }
@@ -663,6 +670,13 @@ export function createPushWorker(deps: PushWorkerDependencies): { tick(): Promis
       device === null ? null : await openPushToken(deps.keys.pushField, device.value.t, test.visitorId)
     if (device === null || device.value.p !== test.platform || token === null) {
       await push.finishTest(test.pushCampaignId, test.id, 'not_sent', clock.now())
+      testNotSent(
+        device === null
+          ? 'no_device'
+          : device.value.p !== test.platform
+            ? 'platform_mismatch'
+            : 'token_unreadable',
+      )
       return
     }
     const outcome = await deps.gateway.send(
@@ -678,24 +692,65 @@ export function createPushWorker(deps: PushWorkerDependencies): { tick(): Promis
     )
     const status = outcome.kind === 'sent' ? 'sent' : outcome.kind === 'unknown' ? 'unknown' : 'not_sent'
     await push.finishTest(test.pushCampaignId, test.id, status, clock.now())
+    if (outcome.kind !== 'sent') {
+      testNotSent(outcome.kind, outcome.kind === 'not_authorized' ? outcome.detail : undefined)
+    }
+  }
+
+  function testNotSent(reason: string, detail?: string): void {
+    deps.logger.warn('push_test_not_sent', { reason, detail })
+  }
+
+  async function claimWorker(settings: PushConfig, now: number): Promise<number | null> {
+    const found = await push.workerLease()
+    if (found !== null && found.value.leaseUntil > now) return null
+    const lease = { leaseUntil: now + budgetMs(settings) + LEASE_MARGIN_MS }
+    try {
+      return await push.putWorkerLease(
+        lease,
+        found === null ? { ifAbsent: true } : { ifVersion: found.version },
+      )
+    } catch (error) {
+      if (error instanceof ConditionFailedError) return null
+      throw error
+    }
+  }
+
+  async function releaseWorker(version: number): Promise<void> {
+    try {
+      await push.putWorkerLease({ leaseUntil: 0 }, { ifVersion: version })
+    } catch (error) {
+      if (!(error instanceof ConditionFailedError)) throw error
+    }
   }
 
   async function tick(): Promise<TickSummary> {
     const settings = config.push
     if (settings === null) return { tests: 0, sends: 0 }
     const started = clock.now()
-    const deadline = started + budgetMs(settings)
     const due = await push.dueList(started, DUE_LIMIT)
     const beat = due.heartbeat === null ? null : parseTimestamp(due.heartbeat.value.at)
     if (beat === null || started - beat >= HEARTBEAT_MS) await push.putHeartbeat(started)
+    if (due.entries.length === 0) return { tests: 0, sends: 0 }
+    const version = await claimWorker(settings, started)
+    if (version === null) return { tests: 0, sends: 0 }
+    try {
+      return await work(due.entries, settings, started)
+    } finally {
+      await releaseWorker(version)
+    }
+  }
+
+  async function work(entries: PushDueEntry[], settings: PushConfig, started: number): Promise<TickSummary> {
+    const deadline = started + budgetMs(settings)
     let tests = 0
     let sends = 0
-    for (const entry of due.entries) {
+    for (const entry of entries) {
       if (entry.test === undefined) continue
       await runTest(entry, entry.test)
       tests += 1
     }
-    for (const entry of due.entries) {
+    for (const entry of entries) {
       if (entry.test !== undefined || clock.now() >= deadline) continue
       try {
         await runSend(entry, settings, deadline)

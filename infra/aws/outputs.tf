@@ -40,11 +40,14 @@ locals {
     var.mfa == "optional" ? ["mfa is optional: operators may sign in without a second factor."] : [],
     var.publish_approval == "off" ? ["publish_approval is off: one operator can publish without review."] : [],
     local.has_push_identity && !local.has_push ? [
-      "Push notifications stay off: push_fcm_project_id is set without push_wif_audience, so only the push worker's role (push_worker_identity) exists. Grant it the send role on the Firebase project through a workload identity provider (README), then set push_wif_audience and apply again.",
+      "Push notifications stay off: push_fcm_project_id is set without push_wif_audience, so only the push worker's role (push_worker_identity) exists. Admit it through a workload identity provider and let it use a service account without a key that holds the send role on the Firebase project (README), then set push_wif_audience and push_wif_service_account and apply again.",
     ] : [],
     local.has_push ? [
-      "PRIV-01: push notifications are on; the push worker sends device tokens, notification texts, open tokens and links to fcm.googleapis.com and exchanges its role's identity at sts.googleapis.com.",
+      "PRIV-01: push notifications are on; the push worker sends device tokens, notification texts, open tokens and links to fcm.googleapis.com and exchanges its role's identity at sts.googleapis.com${var.push_wif_service_account == "" ? "" : " and iamcredentials.googleapis.com"}.",
       "SEC-86: the push worker examines at most ${var.push_daily_limit} devices per day (push_daily_limit); every device examined is a read of the table.",
+    ] : [],
+    local.has_push && var.push_wif_service_account == "" ? [
+      "SEC-83: push_wif_service_account is empty, so the push worker sends the federated token to FCM, which refuses it. Create a service account without a key, grant it the send role and let push_google_member use it (README), then set push_wif_service_account and apply again.",
     ] : [],
     ["A billing budget alert on the account is recommended; the ceilings above bound the request rate, not the monthly total."],
   )
@@ -142,6 +145,6 @@ output "push_worker_identity" {
 }
 
 output "push_google_member" {
-  description = "IAM member to grant the send role on the Firebase project; <project-number> and <pool> stay to be filled while push_wif_audience is empty. Empty without push."
+  description = "Federated IAM member to grant roles/iam.workloadIdentityUser on the service account to impersonate; <project-number> and <pool> stay to be filled while push_wif_audience is empty. Empty without push."
   value       = local.has_push_identity ? local.push_google_member : ""
 }

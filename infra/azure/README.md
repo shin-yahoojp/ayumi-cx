@@ -65,13 +65,13 @@ Types and defaults are those of `variables.tf`; every variable has a validation 
 | `push_fcm_project_id` | string | empty | Firebase project of the apps (`AYUMI_PUSH_FCM_PROJECT_ID`); empty means no push resource |
 | `push_wif_audience` | string | empty | Workload identity provider that admits the push identity; needs `push_fcm_project_id` and `push_azure_token_audience`; empty with a project id is phase 1 |
 | `push_azure_token_audience` | string | empty | `api://` application ID URI for which the managed identity requests its token, for example `api://<project>-<env>-push` |
-| `push_wif_service_account` | string | empty | Service account (without a key) to impersonate after the exchange |
+| `push_wif_service_account` | string | empty | Service account (without a key) to impersonate after the exchange; FCM refuses the federated token without it, so phase 2 sets it, and `warnings` says so while it is empty |
 | `push_max_devices`, `push_daily_limit`, `push_tick_minutes`, `push_concurrency` | number | 200000, 50000, 5, 20 | 1–1000000, 0–1000000 (0 pauses sending), 1–15, 1–50 |
 | `secret_versions` | map(number) | 1 each | `token`, `identity`, `edge`, `admin_password`, `recovery_password`, `oidc_client_secret` |
 
 ## Outputs
 
-`public_url`, `admin_url`, `snippet_url`, `snippet_integrity`, `client_keys`, `database_name`, `identity_secret_ref` (the Key Vault secret URL, without version), `dns_records`, `always_billed`, `warnings`, `uploaded_image_store` (`<storage account>/uploads`), and `image_repository` (push the API image to `<image_repository>:<tag>`; empty when `create_registry` is false). `push_worker_identity` is the principal id and client id of the push identity (null without push) and `push_google_member` the IAM member to grant the send role on the Firebase project (empty without push).
+`public_url`, `admin_url`, `snippet_url`, `snippet_integrity`, `client_keys`, `database_name`, `identity_secret_ref` (the Key Vault secret URL, without version), `dns_records`, `always_billed`, `warnings`, `uploaded_image_store` (`<storage account>/uploads`), and `image_repository` (push the API image to `<image_repository>:<tag>`; empty when `create_registry` is false). `push_worker_identity` is the principal id and client id of the push identity (null without push) and `push_google_member` the federated IAM member to grant `roles/iam.workloadIdentityUser` on the service account to impersonate (empty without push).
 
 ## Names
 
@@ -142,9 +142,9 @@ Off while `push_fcm_project_id` is empty: no push resource exists. Push is set u
 | Phase | Variables | What exists |
 |---|---|---|
 | 1 | `push_fcm_project_id` | Only the user-assigned managed identity `<project>-<env>-push-id` (output `push_worker_identity`: principal id and client id); no `AYUMI_PUSH_*` variable; `warnings` says that push stays off. |
-| 2 | and `push_wif_audience`, `push_azure_token_audience` (optionally `push_wif_service_account`) | The custom Cosmos DB data role and `Key Vault Secrets User` on the environment's secrets assigned to that identity (and `AcrPull` with `create_registry`), and the Container Apps job `<project>-<env>-push` from the API image with the command `node dist/push-worker/index.mjs --once`, a schedule trigger `*/<push_tick_minutes> * * * *` (default every 5 minutes, because every run starts a container), parallelism 1, no replica retry, a replica timeout of 300 seconds, 0.25 vCPU and 0.5 GiB, that identity and its `AZURE_CLIENT_ID`. The `AYUMI_PUSH_*` variables reach the API and the job, with `AYUMI_PUSH_CREDENTIALS=azure`. |
+| 2 | and `push_wif_audience`, `push_azure_token_audience` and `push_wif_service_account` | The custom Cosmos DB data role and `Key Vault Secrets User` on the environment's secrets assigned to that identity (and `AcrPull` with `create_registry`), and the Container Apps job `<project>-<env>-push` from the API image with the command `node dist/push-worker/index.mjs --once`, a schedule trigger `*/<push_tick_minutes> * * * *` (default every 5 minutes, because every run starts a container), parallelism 1, no replica retry, a replica timeout of 300 seconds, 0.25 vCPU and 0.5 GiB, that identity and its `AZURE_CLIENT_ID`. The `AYUMI_PUSH_*` variables reach the API and the job, with `AYUMI_PUSH_CREDENTIALS=azure`. |
 
-A job has no ingress (`SEC-85`); the identity has no access to the image store (`SEC-43`) and no Google key (`SEC-83`): the job requests a token of its managed identity for `push_azure_token_audience` and exchanges it at Google's token exchange. The module never creates the Entra application, because that needs directory rights the deploying identity should not have. Nothing of push is billed while idle; `push_daily_limit` bounds the Cosmos DB request units of a day (`SEC-86`).
+A job has no ingress (`SEC-85`); the identity has no access to the image store (`SEC-43`) and no Google key (`SEC-83`): the job requests a token of its managed identity for `push_azure_token_audience`, exchanges it at Google's token exchange (`sts.googleapis.com`) and then impersonates the keyless service account in `push_wif_service_account` (`iamcredentials.googleapis.com`), which holds the send role, because FCM does not accept the federated token directly. The module never creates the Entra application, because that needs directory rights the deploying identity should not have. Nothing of push is billed while idle; `push_daily_limit` bounds the Cosmos DB request units of a day (`SEC-86`).
 
 ## Spend ceilings (SEC-37)
 

@@ -15,6 +15,7 @@ export interface NextStepsInput {
   readonly publicUrl: string | null
   readonly pushFcmProject: string | null
   readonly pushWifAudience: string | null
+  readonly pushWifServiceAccount: string | null
   readonly pushAzureTokenAudience: string | null
 }
 
@@ -26,17 +27,30 @@ function firebaseSetup(fcmProject: string): string[] {
   return [
     `  FIREBASE_PROJECT=${fcmProject}`,
     `  PROJECT_NUMBER="$(gcloud projects describe "$FIREBASE_PROJECT" --format='value(projectNumber)')"`,
-    '  gcloud services enable fcm.googleapis.com iam.googleapis.com sts.googleapis.com --project "$FIREBASE_PROJECT"',
+    '  gcloud services enable fcm.googleapis.com iam.googleapis.com sts.googleapis.com iamcredentials.googleapis.com --project "$FIREBASE_PROJECT"',
     `  gcloud iam roles create ${SENDER_ROLE} --project "$FIREBASE_PROJECT" --title "Ayumi push sender" --permissions cloudmessaging.messages.create --stage GA`,
     `  gcloud iam workload-identity-pools create ${POOL} --project "$FIREBASE_PROJECT" --location global --display-name "Ayumi"`,
   ]
 }
 
-function grantSender(member: string): string {
-  return `  gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" --role "projects/$FIREBASE_PROJECT/roles/${SENDER_ROLE}" --condition None --member "${member}"`
+function serviceAccountId(env: string): string {
+  return `ayumi-push-${env}`
 }
 
-function awsTrust(input: NextStepsInput, chdir: string): string[] {
+function serviceAccountEmail(env: string, fcmProject: string): string {
+  return `${serviceAccountId(env)}@${fcmProject}.iam.gserviceaccount.com`
+}
+
+function impersonation(input: NextStepsInput, fcmProject: string, member: string): string[] {
+  return [
+    `  SERVICE_ACCOUNT=${serviceAccountEmail(input.env, fcmProject)}`,
+    `  gcloud iam service-accounts create ${serviceAccountId(input.env)} --project "$FIREBASE_PROJECT" --display-name "Ayumi push ${input.env}"`,
+    `  gcloud projects add-iam-policy-binding "$FIREBASE_PROJECT" --role "projects/$FIREBASE_PROJECT/roles/${SENDER_ROLE}" --condition None --member "serviceAccount:$SERVICE_ACCOUNT"`,
+    `  gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" --project "$FIREBASE_PROJECT" --role roles/iam.workloadIdentityUser --member "${member}"`,
+  ]
+}
+
+function awsTrust(input: NextStepsInput, fcmProject: string, chdir: string): string[] {
   const provider = `${POOL}-${input.env}`
   const role = `${input.project}-${input.env}-push`
   const assumed = `arn:aws:sts::$AWS_ACCOUNT:assumed-role/$ROLE`
@@ -44,11 +58,11 @@ function awsTrust(input: NextStepsInput, chdir: string): string[] {
     `  ROLE=${role}`,
     `  AWS_ACCOUNT="$(${chdir} output -raw push_worker_identity | cut -d: -f5)"`,
     `  gcloud iam workload-identity-pools providers create-aws "${provider}" --project "$FIREBASE_PROJECT" --location global --workload-identity-pool ${POOL} --account-id "$AWS_ACCOUNT" --attribute-condition "attribute.aws_role == '${assumed}'"`,
-    grantSender(`principalSet://${POOL_PATH}/attribute.aws_role/${assumed}`),
+    ...impersonation(input, fcmProject, `principalSet://${POOL_PATH}/attribute.aws_role/${assumed}`),
   ]
 }
 
-function azureTrust(input: NextStepsInput, chdir: string): string[] {
+function azureTrust(input: NextStepsInput, fcmProject: string, chdir: string): string[] {
   const provider = `${POOL}-${input.env}`
   const audience = input.pushAzureTokenAudience ?? ''
   return [
@@ -56,7 +70,7 @@ function azureTrust(input: NextStepsInput, chdir: string): string[] {
     `  PRINCIPAL_ID="$(${chdir} output -json push_worker_identity | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).principal_id')"`,
     `  az ad app create --display-name "${input.project}-${input.env}-push" --identifier-uris "${audience}"`,
     `  gcloud iam workload-identity-pools providers create-oidc "${provider}" --project "$FIREBASE_PROJECT" --location global --workload-identity-pool ${POOL} --issuer-uri "https://sts.windows.net/$TENANT_ID/" --allowed-audiences "${audience}" --attribute-mapping "google.subject=assertion.sub" --attribute-condition "assertion.sub == '$PRINCIPAL_ID'"`,
-    grantSender(`principal://${POOL_PATH}/subject/$PRINCIPAL_ID`),
+    ...impersonation(input, fcmProject, `principal://${POOL_PATH}/subject/$PRINCIPAL_ID`),
   ]
 }
 
@@ -73,11 +87,22 @@ function pushPhaseOneSteps(
   return [
     messages.pushPhaseOne(fcmProject),
     ...firebaseSetup(fcmProject),
-    ...(cloud === 'aws' ? awsTrust(input, chdir) : azureTrust(input, chdir)),
+    ...(cloud === 'aws' ? awsTrust(input, fcmProject, chdir) : azureTrust(input, fcmProject, chdir)),
     messages.pushKeyPolicy,
     '  gcloud resource-manager org-policies enable-enforce iam.disableServiceAccountKeyCreation --project "$FIREBASE_PROJECT"',
     messages.pushPhaseTwo,
-    `  node packages/cli/dist/index.js init --env ${input.env} --push-wif-audience "${audience}"`,
+    `  node packages/cli/dist/index.js init --env ${input.env} --push-wif-audience "${audience}" --push-wif-service-account "${serviceAccountEmail(input.env, fcmProject)}"`,
+    `  ${apply}`,
+  ]
+}
+
+function pushServiceAccountSteps(input: NextStepsInput, apply: string, messages: InitMessages): string[] {
+  const fcmProject = input.pushFcmProject
+  if (fcmProject === null || input.pushWifAudience === null || input.pushWifServiceAccount !== null) return []
+  const email = serviceAccountEmail(input.env, fcmProject)
+  return [
+    messages.pushServiceAccountMissing(email),
+    `  node packages/cli/dist/index.js init --env ${input.env} --push-wif-service-account "${email}"`,
     `  ${apply}`,
   ]
 }
@@ -124,7 +149,10 @@ function cloudSteps(cloud: 'aws' | 'gcp' | 'azure', input: NextStepsInput, messa
       `  ${apply}`,
     )
   }
-  if (cloud !== 'gcp') lines.push(...pushPhaseOneSteps(cloud, input, chdir, apply, messages))
+  if (cloud !== 'gcp') {
+    lines.push(...pushPhaseOneSteps(cloud, input, chdir, apply, messages))
+    lines.push(...pushServiceAccountSteps(input, apply, messages))
+  }
   if (input.domain !== null) lines.push(messages.nextDns, `  ${chdir} output dns_records`)
   lines.push(
     messages.nextSnippets,

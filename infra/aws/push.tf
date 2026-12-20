@@ -98,7 +98,7 @@ resource "aws_lambda_function" "push" {
   filename         = data.archive_file.push[0].output_path
   source_code_hash = data.archive_file.push[0].output_base64sha256
 
-  reserved_concurrent_executions = 1
+  reserved_concurrent_executions = var.push_reserved_concurrency
 
   environment {
     variables = local.push_worker_environment
