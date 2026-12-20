@@ -64,6 +64,10 @@ const FUNCTIONS = [
   'applyEvents',
   'mergeProfiles',
   'ringKey',
+  'exportRows',
+  'splitExportRows',
+  'exportFileLine',
+  'exportSubjectKey',
   'decide',
   'sanitizeContent',
   'findTemplateProblems',
@@ -230,6 +234,7 @@ const SPEC_TYPES = [
   'PushCampaignSummary',
   'PushStatus',
   'PushTest',
+  'ExportStatus',
 ] as const
 
 const TYPES_WITHOUT_SCHEMA = [
@@ -260,6 +265,7 @@ const DIRECTORIES = [
   'stats',
   'profiles',
   'decision',
+  'export',
 ]
 
 function appendixRows(): string[] {

@@ -10,6 +10,7 @@ const webDist = join(root, 'packages', 'clients', 'web', 'dist')
 const releases = join(root, 'packages', 'clients', 'web', 'releases')
 const lambdaDist = join(root, 'packages', 'api', 'dist', 'lambda')
 const pushLambdaDist = join(root, 'packages', 'api', 'dist', 'lambda-push')
+const exportLambdaDist = join(root, 'packages', 'api', 'dist', 'lambda-export')
 const manifestPath = join(releases, 'manifest.json')
 
 function fail(message) {
@@ -32,6 +33,7 @@ const required = [
   [manifestPath, 'packages/clients/web/releases/manifest.json'],
   [join(lambdaDist, 'index.mjs'), 'packages/api/dist/lambda/index.mjs'],
   [join(pushLambdaDist, 'index.mjs'), 'packages/api/dist/lambda-push/index.mjs'],
+  [join(exportLambdaDist, 'index.mjs'), 'packages/api/dist/lambda-export/index.mjs'],
 ]
 const missing = []
 for (const [path, label] of required) {
@@ -56,9 +58,11 @@ for (const [version, entry] of entries) {
 const staticDir = join(target, 'static')
 const lambdaDir = join(target, 'lambda')
 const pushLambdaDir = join(target, 'lambda-push')
+const exportLambdaDir = join(target, 'lambda-export')
 await rm(staticDir, { recursive: true, force: true })
 await rm(lambdaDir, { recursive: true, force: true })
 await rm(pushLambdaDir, { recursive: true, force: true })
+await rm(exportLambdaDir, { recursive: true, force: true })
 await mkdir(join(staticDir, 'admin'), { recursive: true })
 
 await cp(adminDist, join(staticDir, 'admin'), { recursive: true })
@@ -73,5 +77,8 @@ await cp(join(lambdaDist, '..', 'lambda-email', 'index.mjs'), join(target, 'lamb
 await cp(lambdaDist, lambdaDir, { recursive: true })
 await cp(manifestPath, join(lambdaDir, 'ayumi-manifest.json'))
 await cp(pushLambdaDist, pushLambdaDir, { recursive: true })
+await cp(exportLambdaDist, exportLambdaDir, { recursive: true })
 
-process.stdout.write(`assemble-build: wrote ${staticDir}, ${lambdaDir} and ${pushLambdaDir}\n`)
+process.stdout.write(
+  `assemble-build: wrote ${staticDir}, ${lambdaDir}, ${pushLambdaDir} and ${exportLambdaDir}\n`,
+)

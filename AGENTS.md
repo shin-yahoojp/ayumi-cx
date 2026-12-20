@@ -15,7 +15,7 @@ packages/
                    password hashing is the separate entry point @ayumi-cx/core/node)
   api/             HTTP API: kernel/ (config, http, ports, security), modules/ (use cases), storage/ and drivers/
                    (one driver per database behind the shared storage port, one per object store behind the
-                   object-store port), entry/ (Node.js server, function adapter, push worker)
+                   object-store port), entry/ (Node.js server, function adapter, push worker, export worker)
   admin/           admin console (React)
   cli/             ayumi-cx: init and migrate
   clients/

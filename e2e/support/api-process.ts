@@ -10,6 +10,10 @@ const SERVER_BUNDLE = fileURLToPath(import.meta.resolve('@ayumi-cx/api/server'))
 const PUSH_WORKER_BUNDLE = fileURLToPath(
   new URL('../../packages/api/dist/push-worker/index.mjs', import.meta.url),
 )
+const EXPORT_WORKER_BUNDLE = fileURLToPath(
+  new URL('../../packages/api/dist/export-worker/index.mjs', import.meta.url),
+)
+const FAKE_CLOCK = new URL('./fake-clock.mjs', import.meta.url).href
 export const STATIC_DIR = fileURLToPath(new URL('../../build/static/', import.meta.url))
 const START_TIMEOUT_MS = 30_000
 const STOP_TIMEOUT_MS = 15_000
@@ -175,10 +179,18 @@ export async function startApi(options: ApiOptions): Promise<ApiProcess> {
   return { origin, clientKey, owner, logs, environment, stop: () => stopChild(child) }
 }
 
-export function runPushWorkerOnce(api: ApiProcess): Promise<{ code: number | null; output: string }> {
+export interface WorkerRun {
+  readonly code: number | null
+  readonly output: string
+}
+
+function runWorkerOnce(
+  args: readonly string[],
+  environment: Readonly<Record<string, string>>,
+): Promise<WorkerRun> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--no-warnings', PUSH_WORKER_BUNDLE], {
-      env: api.environment,
+    const child = spawn(process.execPath, ['--no-warnings', ...args], {
+      env: environment,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let output = ''
@@ -194,5 +206,18 @@ export function runPushWorkerOnce(api: ApiProcess): Promise<{ code: number | nul
       clearTimeout(timer)
       resolve({ code, output })
     })
+  })
+}
+
+export function runPushWorkerOnce(api: ApiProcess): Promise<WorkerRun> {
+  return runWorkerOnce([PUSH_WORKER_BUNDLE], api.environment)
+}
+
+// The export worker reads no secret, so it gets only its own variables, and a clock two hours ahead
+// so that the hour in which the test sent its events has ended for it.
+export function runExportWorkerOnce(environment: Readonly<Record<string, string>>): Promise<WorkerRun> {
+  return runWorkerOnce(['--import', FAKE_CLOCK, EXPORT_WORKER_BUNDLE, '--once'], {
+    PATH: process.env.PATH ?? '',
+    ...environment,
   })
 }

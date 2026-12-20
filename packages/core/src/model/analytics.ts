@@ -216,6 +216,29 @@ export const storedEventSchema = z
   })
 export type StoredEvent = z.infer<typeof storedEventSchema>
 
+export const MAX_EXPORT_MISSED_RANGES = 10
+export const MAX_EXPORT_LOCATION_UNITS = 1024
+
+export const exportRangeSchema = z.strictObject({ from: timestampSchema, to: timestampSchema })
+export type ExportRange = z.infer<typeof exportRangeSchema>
+
+export const exportProblemSchema = z.enum(['erasure_backlog'])
+export type ExportProblem = z.infer<typeof exportProblemSchema>
+
+export const exportStatusSchema = z.strictObject({
+  configured: z.boolean(),
+  retentionDays: z.int().min(1).max(3650).optional(),
+  location: z.string().min(1).max(MAX_EXPORT_LOCATION_UNITS).optional(),
+  startedAt: timestampSchema.optional(),
+  exportedThrough: timestampSchema.optional(),
+  lastRunAt: timestampSchema.optional(),
+  lastRunRows: countSchema.optional(),
+  missed: z.array(exportRangeSchema).max(MAX_EXPORT_MISSED_RANGES),
+  missedErasures: z.array(exportRangeSchema).max(MAX_EXPORT_MISSED_RANGES),
+  problem: exportProblemSchema.optional(),
+})
+export type ExportStatus = z.infer<typeof exportStatusSchema>
+
 export const eventNameSourceSchema = z.enum(['referenced', 'server', 'observed'])
 export type EventNameSource = z.infer<typeof eventNameSourceSchema>
 

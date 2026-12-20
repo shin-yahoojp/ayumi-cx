@@ -13,6 +13,7 @@ One self-contained Terraform root module for one Ayumi environment in one AWS ac
 | Uploaded images | A second private S3 bucket (not versioned, encrypted, all public access blocked, TLS-only policy) for the images operators upload (see "Uploaded images") |
 | Secrets | SSM Parameter Store `SecureString` parameters under `/<project>/<env>/` |
 | Identity | One IAM role for the function (see below) |
+| Optional, `enable_export` | Export bucket, export worker function and schedule (see "Export to your own analytics store") |
 | Logs | One CloudWatch log group with retention; no platform access logs anywhere |
 | Optional, on by default for the kind `production` | WAF web ACL with a rate-based rule per client address (`enable_waf`), or an existing web ACL (`waf_policy_id`) |
 
@@ -59,6 +60,16 @@ Off while `push_fcm_project_id` is empty: no push resource exists and the API an
 - **Outbound (`SEC-80`).** The worker reaches `fcm.googleapis.com`, `sts.googleapis.com` and, with `push_wif_service_account`, `iamcredentials.googleapis.com` through the default outbound access of Lambda; the module adds no network resource.
 - **Spend.** The schedule bounds the starts, the worker lease (`PUSH_WORKER`) lets only one start send at a time (a start that finds it taken ends at once; `push_reserved_concurrency` can also reserve capacity), `push_daily_limit` bounds the reads of a day (`SEC-86`). Nothing of push is billed while idle.
 
+## Export to your own analytics store
+
+Off while `enable_export` is `false`: no export resource exists and the API gets no `AYUMI_EXPORT*` variable (SPEC §11.7, §19.1). With `enable_export = true` the module creates, next to the image bucket and separate from it:
+
+- a private S3 bucket `<project>-<env>-export-<hash>` (not versioned, encrypted, all public access blocked, a policy that only denies plain transport and TLS older than 1.2, no grant to the edge) with a lifecycle rule that deletes objects under `v1/` `export_retention_days` days after they were written, and `abort_incomplete_multipart_upload` after 1 day. The bucket has `force_destroy` whatever `deletion_protection` says: switching export off deletes it with its files, because nothing else would delete them once the lifecycle rule is gone (`PRIV-07`);
+- the export worker, a third Lambda function `<project>-<env>-export` (arm64, Node.js 24, the bundle from `lambda_export_package_dir`, 512 MB, 300 seconds, reserved concurrency 1, asynchronous invocation without retry and with a maximum event age of 60 seconds), its own role and log group, and an EventBridge Scheduler schedule `cron(15 * * * ? *)` in UTC without flexible window and without retry, whose own role `<project>-<env>-export-tick` may only invoke that function, with the input `{"ayumi":"export-tick"}`;
+- on the API, `AYUMI_EXPORT=on` and `AYUMI_EXPORT_RETENTION_DAYS`; on the worker only the variables it reads: the cloud, region, table, event retention, `AYUMI_EXPORT=on`, the export bucket and `AYUMI_EXPORT_READ_BYTES_PER_SECOND` = ⌊`max_read_request_units` / 4⌋ × 4,096 (at most 99,999,744). No secret setting reaches the worker, and it refuses to start when one is given.
+
+The worker's role holds nothing else (`SEC-43`, `SEC-87`): on the table `GetItem`, `PutItem`, `UpdateItem` and `Query` with the condition `dynamodb:LeadingKeys` limited to `EXPORT#*`, `EXPORT_ERASED` and `EXPORT_STATE`; `s3:PutObject` on `v1/*` of the export bucket only when `s3:ResourceAccount` is this account, so that a bucket of the same name created by someone else after a deletion cannot receive the files; its own log group. It has no read of the parameter store and no access to the image bucket; the API's role has no access to the export bucket. Nothing of export is charged while idle except the files in the bucket and the copies in the table (`always_billed`). `enable_export` needs `max_read_request_units` of at least 4. The files and the way to read them are described in the README at the repository root.
+
 ## Spend ceilings (`SEC-37`)
 
 | Ceiling | Variable | Default | What it bounds |
@@ -77,6 +88,7 @@ The `always_billed` output lists these for the planned configuration:
 - the table's stored data and its continuous backup, by size;
 - the bucket's stored files and retained earlier versions, by size;
 - the uploaded images in the image bucket, by size;
+- with `enable_export`, the exported files in the export bucket, by size, until they expire;
 - stored log data, by size, until it expires;
 - the web ACL and its rule, which carry a fixed charge, only when the module creates them: with `enable_waf` on (by default for the kind `production`) and no `waf_policy_id`.
 
@@ -84,7 +96,7 @@ Everything else (edge, API Gateway, function, parameters of the standard tier) i
 
 ## Build artifacts
 
-`pnpm build` must have produced `build/static` (`static_dir`) and `build/lambda` (`lambda_package_dir`) before `terraform plan`. Relative paths are relative to `infra/aws`, because the commands below use `-chdir`. `static_dir` must contain `ayumi-manifest.json`; the module reads `snippet_url` and `snippet_integrity` from it and computes nothing itself. The function package is zipped into `infra/aws/.build/`, which Git ignores.
+`pnpm build` must have produced `build/static` (`static_dir`) and `build/lambda` (`lambda_package_dir`), and with `enable_export` also `build/lambda-export` (`lambda_export_package_dir`), before `terraform plan`. Relative paths are relative to `infra/aws`, because the commands below use `-chdir`. `static_dir` must contain `ayumi-manifest.json`; the module reads `snippet_url` and `snippet_integrity` from it and computes nothing itself. The function package is zipped into `infra/aws/.build/`, which Git ignores.
 
 ## Deployment
 
@@ -180,6 +192,8 @@ All inputs have a `description` and, where the specification restricts values, a
 | `push_tick_minutes` | `number` | `1` | Minutes between two starts of the push worker (AYUMI_PUSH_TICK_MINUTES), 1 to 15. |
 | `push_concurrency` | `number` | `20` | Requests to FCM in flight (AYUMI_PUSH_CONCURRENCY), 1 to 50. |
 | `push_reserved_concurrency` | `number` | unset | Reserved concurrency of the push worker. Unset by default because an account must keep a minimum of concurrency unreserved (new accounts often have a limit of 10 in all); the worker lease (`PUSH_WORKER`) lets one start send at a time either way. |
+| `enable_export` | `bool` | `false` | Writes the received events, hour by hour, as files into a private bucket of this account (AYUMI_EXPORT). Off creates no export resource. Needs `max_read_request_units` of at least 4. |
+| `export_retention_days` | `number` | `30` | Days an exported file stays in the bucket (AYUMI_EXPORT_RETENTION_DAYS), at least 1, and at most `event_retention_days` while `enable_export` is true. |
 | `secret_versions` | `map(number)` | `{ token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1, oidc_client_secret = 1 }` | Raising a number writes that secret again and restarts the API: token, identity, edge, admin_password, recovery_password, oidc_client_secret. Raise the edge number by one at a time. |
 | `admin_password_hash` | `string` | ephemeral and sensitive, unset | scrypt hash of the first owner's password. Supplied through TF_VAR_admin_password_hash; never stored in the state. |
 | `recovery_password_hash` | `string` | ephemeral and sensitive, unset | scrypt hash of the recovery owner's password. Supplied through TF_VAR_recovery_password_hash; never stored in the state. |
@@ -200,6 +214,7 @@ All inputs have a `description` and, where the specification restricts values, a
 | `push_wif_audience` | `string` | empty | Workload identity provider that admits the push worker's role (AYUMI_PUSH_WIF_AUDIENCE); needs `push_fcm_project_id`. Empty with a project id: phase 1. |
 | `push_wif_service_account` | `string` | empty | Service account (without a key) that the worker impersonates after the exchange (AYUMI_PUSH_WIF_SERVICE_ACCOUNT); needs `push_fcm_project_id`. FCM refuses the federated token without it, so phase 2 sets it; `warnings` says so while it is empty. |
 | `lambda_push_package_dir` | `string` | `"../../build/lambda-push"` | Directory with the push worker bundle; read only while push is configured. |
+| `lambda_export_package_dir` | `string` | `"../../build/lambda-export"` | Directory with the export worker bundle; read only while `enable_export` is true. |
 
 `secret_versions` default: `{ token = 1, identity = 1, edge = 1, admin_password = 1, recovery_password = 1, oidc_client_secret = 1 }`. An owner e-mail and its hash are required together: `admin_email` with `admin_password_hash`, `recovery_owner_email` with `recovery_password_hash`; so are `oidc_issuer`, `oidc_client_id` and `oidc_client_secret`.
 
@@ -223,6 +238,7 @@ All inputs have a `description` and, where the specification restricts values, a
 | `api_function_name` | The function name. |
 | `push_worker_identity` | ARN of the push worker's role; empty without push. |
 | `push_google_member` | Federated IAM member to grant `roles/iam.workloadIdentityUser` on the service account to impersonate; empty without push. |
+| `export_store` | Name of the private bucket that holds the exported analytics files; empty without `enable_export`. |
 
 ## Tests
 

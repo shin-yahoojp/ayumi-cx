@@ -66,6 +66,7 @@ export const SPEC_ENDPOINTS: readonly SpecEndpoint[] = [
   { method: 'GET', path: '/push-campaigns/:id/tests', access: p('campaign:read') },
   { method: 'GET', path: '/analytics/push-campaigns/:id', access: p('analytics:read') },
   { method: 'GET', path: '/push/status', access: p('settings:read') },
+  { method: 'GET', path: '/export/status', access: p('settings:read') },
   { method: 'GET', path: '/email', access: p('campaign:read') },
   { method: 'POST', path: '/email', access: p('campaign:write') },
   { method: 'POST', path: '/email/:id/approve', access: p('campaign:publish') },

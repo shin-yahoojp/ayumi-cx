@@ -470,6 +470,36 @@ export const operationsMessages = defineMessages({
     settingsSections: 'Settings sections',
     installPlatform: 'Platform',
     installUnsetCaption: 'Platforms without a client key',
+    exportTitle: 'Export for analytics',
+    exportIntro:
+      'Hourly files of the events this environment receives, written to a store in your own cloud account.',
+    exportOff:
+      'Export is not set up. When it is set up, events are written every hour as files to a store in your own cloud account. See “Exporting data to your own analytics store” in the README for how to set it up.',
+    exportTarget: 'Every hour, events are written as files to {location}.',
+    exportTargetUnknown: 'Every hour, events are written as files to the store in your own cloud account.',
+    exportedThrough: 'Events received up to {time} have been exported.',
+    exportNever:
+      'Nothing has been exported yet. The first export runs within two hours after export was set up.',
+    exportNeverDelayed:
+      'The export worker first ran {hours} hours ago and has not exported anything yet. Events received more than 72 hours ago can no longer be exported. Check the log of the export worker.',
+    exportLastRun: 'The last run finished at {time} and wrote {rows} rows.',
+    exportRetention:
+      'Exported files are deleted automatically {days} days after they were written; the deletion can take up to about one more day.',
+    exportPrivacy:
+      'The files have no column for visitor IDs, user IDs, e-mail addresses or IP addresses: each person is replaced by a value that only this environment can produce. Event properties, page URLs, screen names and the labels sent with clicks on campaigns are written as they were recorded, so a membership number or a name recorded there is written too. Treat the files as personal data and let only the people who need them read them.',
+    exportLimits:
+      'Events received before export was set up are never exported. After export is turned off, later erasures no longer reach the exported files.',
+    exportDelayed:
+      'Export is {hours} hours behind. Events received more than 72 hours ago can no longer be exported. If more events arrive than the export can read, see the read rate in “Exporting data to your own analytics store” in the README.',
+    exportMissed:
+      'Events received from {from} to {to} were not exported, because their retention ended before they could be exported.',
+    exportMissedErasures:
+      'Erasures made from {from} to {to} were not exported, because their retention ended before they could be exported. Data of the profiles erased then may remain in your own analytics store.',
+    exportBacklogTitle: 'Export is paused',
+    exportBacklog:
+      'There are too many erasure records, so events are not being exported. This keeps the data of erased profiles out of the files.',
+    exportBacklogFrom:
+      'There are too many erasure records, so events received from {time} are not being exported. This keeps the data of erased profiles out of the files.',
   },
   ja: {
     navTeam: 'チーム',
@@ -943,5 +973,34 @@ export const operationsMessages = defineMessages({
     settingsSections: '設定の区分',
     installPlatform: 'プラットフォーム',
     installUnsetCaption: 'クライアントキーのないプラットフォーム',
+    exportTitle: '分析用のデータの書き出し',
+    exportIntro:
+      'この環境が受け取ったイベントを、1 時間ごとに自社のクラウドの置き場所へファイルで書き出します。',
+    exportOff:
+      '書き出しは設定されていません。設定すると、1 時間ごとにイベントを自社のクラウドの置き場所へファイルで書き出します。設定の方法は README の「分析用のデータの書き出し」を見てください。',
+    exportTarget: '1 時間ごとに、イベントを {location} へ書き出しています。',
+    exportTargetUnknown: '1 時間ごとに、イベントを自社のクラウドの置き場所へ書き出しています。',
+    exportedThrough: '{time} までに受け取ったイベントを書き出しました。',
+    exportNever: 'まだ 1 度も書き出していません。最初の書き出しは、設定してから 2 時間以内に行われます。',
+    exportNeverDelayed:
+      '書き出しのワーカーが最初に動いてから {hours} 時間たちましたが、まだ 1 度も書き出せていません。受け取ってから 72 時間を過ぎたイベントは書き出せなくなります。書き出しのワーカーのログを確かめてください。',
+    exportLastRun: '最後の書き出しは {time} に終わり、{rows} 行を書き出しました。',
+    exportRetention:
+      '書き出したファイルは、書き出してから {days} 日たつと自動で削除されます。削除までに、さらに 1 日ほどかかることがあります。',
+    exportPrivacy:
+      '訪問者 ID・ユーザー ID・メールアドレス・IP アドレスを入れる列はありません。利用者ごとの値は、この環境の中だけで使える別の値に置き換えています。ただし、イベントのプロパティ・ページの URL・画面の名前・お知らせのクリックに付けて送られたラベルは記録した値をそのまま書き出すので、そこに会員番号や名前などを入れていれば、それも書き出されます。書き出したファイルは個人のデータとして扱い、読める人を絞ってください。',
+    exportLimits:
+      '設定する前に受け取ったイベントは書き出せません。書き出しを止めると、その後に行った消去は書き出し先に伝わりません。',
+    exportDelayed:
+      '書き出しが {hours} 時間遅れています。受け取ってから 72 時間を過ぎたイベントは書き出せなくなります。受け取るイベントが多すぎる場合は、README の「分析用のデータの書き出し」にある読み取りの速さの設定を見てください。',
+    exportMissed:
+      '{from} から {to} までに受け取ったイベントは、書き出す前に保存期間が過ぎたため書き出せませんでした。',
+    exportMissedErasures:
+      '{from} から {to} までに行った消去の記録は、書き出す前に保存期間が過ぎたため書き出せませんでした。その間に消去した利用者のデータが、自社の分析基盤に残っている可能性があります。',
+    exportBacklogTitle: '書き出しを止めています',
+    exportBacklog:
+      '消去の記録が多すぎるため、イベントの書き出しを止めています。消去した利用者のデータを書き出さないための措置です。',
+    exportBacklogFrom:
+      '消去の記録が多すぎるため、{time} 以降に受け取ったイベントの書き出しを止めています。消去した利用者のデータを書き出さないための措置です。',
   },
 })

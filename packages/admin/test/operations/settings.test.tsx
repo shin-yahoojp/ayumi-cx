@@ -1,6 +1,7 @@
 import { installationSnippet } from '@ayumi-cx/core'
 import { screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { ExportSection, exportDelayHours } from '../../src/features/operations/export-status.js'
 import { checkWebClientIntegrity, sha384Integrity } from '../../src/features/operations/integrity.js'
 import { snippetFor } from '../../src/features/operations/settings.js'
 import { apiError, json, noContent, renderWithApp } from '../support/index.js'
@@ -119,7 +120,7 @@ describe('Settings', () => {
       within(sections)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Safety', 'Configuration', 'Installation', 'Event-name registry'])
+    ).toEqual(['Safety', 'Configuration', 'Installation', 'Export for analytics', 'Event-name registry'])
   })
 
   it('shows single-approver mode, not a required approval, while the session says solo', async () => {
@@ -346,5 +347,147 @@ describe('Settings', () => {
     renderWithApp('/settings', { role: 'analyst' })
     expect(await screen.findByRole('heading', { name: 'No access' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Export status', () => {
+  const NOW = Date.parse('2026-12-20T10:20:00.000Z')
+  const exported = {
+    configured: true,
+    retentionDays: 30,
+    location: 's3://example-export',
+    exportedThrough: '2026-12-20T10:00:00.000Z',
+    lastRunAt: '2026-12-20T10:15:42.000Z',
+    lastRunRows: 1234,
+    missed: [],
+    missedErasures: [],
+  }
+
+  it('says that export is not set up', async () => {
+    renderWithApp(<ExportSection now={() => NOW} />, { role: 'admin' })
+    expect(await screen.findByText(/Export is not set up/)).toBeInTheDocument()
+    expect(screen.queryByText(/have been exported/)).not.toBeInTheDocument()
+  })
+
+  it('shows the store, the hour exported through, the last run and the retention', async () => {
+    const { api } = renderWithApp(<ExportSection now={() => NOW} />, { role: 'admin' })
+    api.on('GET', '/export/status', json(exported))
+    const section = await screen.findByRole('region', { name: 'Export for analytics' })
+    expect(
+      await within(section).findByText('Every hour, events are written as files to s3://example-export.'),
+    ).toBeInTheDocument()
+    expect(within(section).getByText(/^Events received up to .+ have been exported\.$/)).toBeInTheDocument()
+    expect(within(section).getByText(/wrote 1,234 rows/)).toBeInTheDocument()
+    expect(
+      within(section).getByText(
+        'Exported files are deleted automatically 30 days after they were written; the deletion can take up to about one more day.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(section).getByText(
+        /Event properties, page URLs, screen names and the labels sent with clicks on campaigns are written/,
+      ),
+    ).toBeInTheDocument()
+    expect(within(section).getByText(/Events received before export was set up/)).toBeInTheDocument()
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(section).queryByText(/behind/)).not.toBeInTheDocument()
+  })
+
+  it('says when nothing was exported yet and the store is not recorded', async () => {
+    const { api } = renderWithApp(<ExportSection now={() => NOW} />, { role: 'admin' })
+    api.on(
+      'GET',
+      '/export/status',
+      json({ configured: true, retentionDays: 7, missed: [], missedErasures: [] }),
+    )
+    expect(await screen.findByText(/Nothing has been exported yet/)).toBeInTheDocument()
+    expect(
+      screen.getByText('Every hour, events are written as files to the store in your own cloud account.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/The last run finished/)).not.toBeInTheDocument()
+  })
+
+  it('warns when the worker has run for three hours without exporting anything', async () => {
+    const { api } = renderWithApp(<ExportSection now={() => NOW} />, { role: 'admin' })
+    api.on(
+      'GET',
+      '/export/status',
+      json({
+        configured: true,
+        retentionDays: 30,
+        location: 's3://example-export',
+        startedAt: '2026-12-20T05:15:00.000Z',
+        missed: [],
+        missedErasures: [],
+      }),
+    )
+    expect(await screen.findByText(/Nothing has been exported yet/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/^The export worker first ran 5 hours ago and has not exported anything yet\./),
+    ).toBeInTheDocument()
+  })
+
+  it('does not warn about the first run before three hours have passed', async () => {
+    const { api } = renderWithApp(<ExportSection now={() => NOW} />, { role: 'admin' })
+    api.on(
+      'GET',
+      '/export/status',
+      json({ configured: true, startedAt: '2026-12-20T07:21:00.000Z', missed: [], missedErasures: [] }),
+    )
+    expect(await screen.findByText(/Nothing has been exported yet/)).toBeInTheDocument()
+    expect(screen.queryByText(/has not exported anything yet/)).not.toBeInTheDocument()
+  })
+
+  it('warns about a delay, missed hours, missed erasures and a stop for too many erasures', async () => {
+    const { api } = renderWithApp(<ExportSection now={() => NOW} />, { role: 'admin' })
+    api.on(
+      'GET',
+      '/export/status',
+      json({
+        ...exported,
+        exportedThrough: '2026-12-20T05:00:00.000Z',
+        missed: [{ from: '2026-12-15T01:00:00.000Z', to: '2026-12-15T03:00:00.000Z' }],
+        missedErasures: [{ from: '2026-12-14T01:00:00.000Z', to: '2026-12-14T02:00:00.000Z' }],
+        problem: 'erasure_backlog',
+      }),
+    )
+    expect(await screen.findByText('Export is paused')).toBeInTheDocument()
+    expect(
+      screen.getByText(/too many erasure records, so events received from .+ are not being exported/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/^Events received from .+ to .+ were not exported/)).toBeInTheDocument()
+    expect(screen.getByText(/^Erasures made from .+ to .+ were not exported/)).toBeInTheDocument()
+    expect(screen.getByText(/^Export is 5 hours behind\./)).toBeInTheDocument()
+  })
+
+  it('warns from three hours behind', () => {
+    const through = '2026-12-20T07:20:00.000Z'
+    expect(exportDelayHours(through, Date.parse(through) + 3 * 60 * 60 * 1000 - 1)).toBeNull()
+    expect(exportDelayHours(through, Date.parse(through) + 3 * 60 * 60 * 1000)).toBe(3)
+    expect(exportDelayHours(undefined, NOW)).toBeNull()
+  })
+
+  it('writes Japanese text', async () => {
+    const { api } = renderWithApp(<ExportSection now={() => NOW} />, { role: 'admin', language: 'ja' })
+    api.on('GET', '/export/status', json(exported))
+    expect(await screen.findByRole('heading', { name: '分析用のデータの書き出し' })).toBeInTheDocument()
+    expect(
+      await screen.findByText('1 時間ごとに、イベントを s3://example-export へ書き出しています。'),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/^.+ までに受け取ったイベントを書き出しました。$/)).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        '書き出したファイルは、書き出してから 30 日たつと自動で削除されます。削除までに、さらに 1 日ほどかかることがあります。',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the error state and retries', async () => {
+    const { api, user } = renderWithApp(<ExportSection now={() => NOW} />, { role: 'admin' })
+    api.once('GET', '/export/status', apiError(503, 'unavailable'))
+    api.on('GET', '/export/status', json(exported))
+    expect(await screen.findByText('The service is temporarily unavailable.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText(/have been exported/)).toBeInTheDocument()
   })
 })

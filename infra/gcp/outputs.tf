@@ -83,3 +83,8 @@ output "push_google_member" {
   description = "IAM member to grant the send role on the Firebase project; empty without push."
   value       = local.has_push ? "serviceAccount:${google_service_account.push[0].email}" : ""
 }
+
+output "export_store" {
+  description = "Name of the private bucket that holds the exported analytics files; empty without enable_export."
+  value       = local.has_export ? google_storage_bucket.export[0].name : ""
+}

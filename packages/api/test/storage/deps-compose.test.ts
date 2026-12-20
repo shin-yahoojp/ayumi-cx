@@ -40,6 +40,7 @@ describe('module dependencies', () => {
       'environment',
       'eventNames',
       'events',
+      'exports',
       'feed',
       'installation',
       'operators',

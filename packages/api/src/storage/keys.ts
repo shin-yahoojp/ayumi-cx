@@ -46,6 +46,9 @@ export const PUSH_BUDGET_TTL_MS = 3 * DAY_MS
 export const PUSH_TEST_TTL_MS = DAY_MS
 export const PUSH_TEST_COUNT_TTL_MS = 2 * 60 * 60 * 1000
 export const PUSH_HEARTBEAT_SK = '0000000000000#TICK'
+export const EXPORT_BUFFER_TTL_MS = 72 * 60 * 60 * 1000
+export const EXPORT_ERASURE_MIN_TTL_MS = 4 * DAY_MS
+export const MAX_EXPORT_PARTS = 100
 
 const HOUR_MS = 60 * 60 * 1000
 const ULID_PATTERN = new RegExp(`^${ULID_SOURCE}$`)
@@ -54,6 +57,9 @@ const THROTTLE_KIND_PATTERN = /^[a-z][a-z0-9_]{0,31}$/
 const MONTH_PATTERN = /^[0-9]{6}$/
 const HOUR_KEY_PATTERN = /^[0-9]{10}$/
 const TOKEN_INDEX_PATTERN = /^[0-9a-f]{64}$/
+const EXPORT_KEY_PATTERN = /^[A-Za-z0-9_-]{22}$/
+const RING_KEY_PATTERN = /^[A-Za-z0-9_-]{12}$/
+const ERASURE_NONCE_PATTERN = /^[0-9a-f]{16}$/
 const PREFIXED_ULID_PATTERNS = {
   cmp: new RegExp(`^cmp_${ULID_SOURCE}$`),
   var: new RegExp(`^var_${ULID_SOURCE}$`),
@@ -137,6 +143,11 @@ function feedHour(epochMs: unknown): string {
     padded(date.getUTCDate(), 2) +
     padded(date.getUTCHours(), 2)
   )
+}
+
+function exportHourStart(epochMs: unknown): number {
+  const ms = requireInteger(epochMs, 0, MAX_EVENT_TIMESTAMP_MS, 'export hour')
+  return ms - (ms % HOUR_MS)
 }
 
 function pushCampaignId(value: unknown): string {
@@ -362,6 +373,27 @@ export const keys = Object.freeze({
     sk: `O#${dayKey(day)}#${shardPart(shard)}`,
   }),
   pushOpensRange: (id: string): KeyRange => prefixRange(`PSTAT#${pushCampaignId(id)}`, 'O#'),
+
+  exportBuffer: (receivedAtMs: number, subjectKey: string, ringKey: string, part: number): DocumentKey => ({
+    pk: `EXPORT#${feedHour(receivedAtMs)}`,
+    sk: [
+      epochPart(receivedAtMs, 'export time'),
+      requireMatch(subjectKey, EXPORT_KEY_PATTERN, 'subject key'),
+      requireMatch(ringKey, RING_KEY_PATTERN, 'ring key'),
+      padded(requireInteger(part, 0, MAX_EXPORT_PARTS - 1, 'export part'), 2),
+    ].join('#'),
+  }),
+  exportHour: (epochMs: number): KeyRange => ({ pk: `EXPORT#${feedHour(exportHourStart(epochMs))}` }),
+  exportErasure: (erasedAtMs: number, nonce: string): DocumentKey => ({
+    pk: 'EXPORT_ERASED',
+    sk: `${epochPart(erasedAtMs, 'erasure time')}#${requireMatch(nonce, ERASURE_NONCE_PATTERN, 'erasure nonce')}`,
+  }),
+  exportErasures: (fromMs: number, toMs?: number): KeyRange => ({
+    pk: 'EXPORT_ERASED',
+    skFrom: epochPart(fromMs, 'erasure time'),
+    ...(toMs === undefined ? {} : { skTo: epochPart(toMs, 'erasure time') }),
+  }),
+  exportState: (): DocumentKey => ({ pk: 'EXPORT_STATE', sk: 'STATE' }),
 })
 
 export type StorageKeys = typeof keys
@@ -399,6 +431,10 @@ export const expiry = Object.freeze({
   event: (occurredAtMs: number, retention: RetentionConfig): number =>
     seconds(occurredAtMs + retention.eventRetentionDays * DAY_MS),
   feedEntry: (receivedAtMs: number): number => seconds(receivedAtMs + FEED_TTL_MS),
+  exportBuffer: (receivedAtMs: number): number =>
+    seconds(exportHourStart(receivedAtMs) + HOUR_MS + EXPORT_BUFFER_TTL_MS),
+  exportErasure: (erasedAtMs: number, retention: RetentionConfig): number =>
+    seconds(erasedAtMs + Math.max(retention.eventRetentionDays * DAY_MS, EXPORT_ERASURE_MIN_TTL_MS)),
   session: (expiresAtMs: number): number => seconds(expiresAtMs),
   credentialToken: (issuedAtMs: number): number => seconds(issuedAtMs + CREDENTIAL_TOKEN_TTL_MS),
   pushDevice: (nowMs: number): number => seconds(nowMs + PUSH_DEVICE_TTL_MS),

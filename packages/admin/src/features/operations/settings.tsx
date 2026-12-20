@@ -33,6 +33,7 @@ import {
   useToast,
 } from '../../ui/index.js'
 import { PushSettingsCard } from '../push/push-settings.js'
+import { ExportSection } from './export-status.js'
 import { checkWebClientIntegrity, type IntegrityResult } from './integrity.js'
 import { operationsMessages } from './messages.js'
 import { Section, StateMark, type MarkTone } from './shared.js'
@@ -561,6 +562,7 @@ export function SettingsScreen() {
     { id: 'settings-safety', label: m.settingsSafety },
     { id: 'settings-configuration', label: m.settingsConfiguration },
     { id: 'settings-installation', label: m.installTitle },
+    { id: 'settings-export', label: m.exportTitle },
     ...(showEventNames ? [{ id: 'settings-event-names', label: m.eventNamesTitle }] : []),
   ]
   let body
@@ -581,6 +583,7 @@ export function SettingsScreen() {
         <ConfigurationSection settings={query.data} />
         <InstallationSection settings={query.data} />
         <PushSettingsCard settings={query.data.push} />
+        <ExportSection />
       </>
     )
   }

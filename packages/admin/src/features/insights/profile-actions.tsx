@@ -4,11 +4,13 @@ import {
   profileExportPageSchema,
   profileExportRequestSchema,
 } from '@ayumi-cx/core'
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { isAbortError, isApiError, useApiClient } from '../../api/index.js'
 import { usePermissions } from '../../app/index.js'
 import { interpolate, useFormatters, useMessages } from '../../i18n/index.js'
 import { Button, Card, ConfirmDialog, Menu, Notice, describeError, uiMessages } from '../../ui/index.js'
+import { EXPORT_STATUS_QUERY_KEY, readExportStatus } from '../operations/export-status.js'
 import { saveTextFile } from './download.js'
 import { insightMessages, type InsightText } from './messages.js'
 import {
@@ -143,6 +145,20 @@ function ExportAction({ handle }: { handle: string }) {
   )
 }
 
+function useExportRetentionDays(enabled: boolean): number | 'unknown' | null {
+  const client = useApiClient()
+  const { can } = usePermissions()
+  const readable = can('settings:read')
+  const query = useQuery({
+    queryKey: EXPORT_STATUS_QUERY_KEY,
+    queryFn: ({ signal }) => readExportStatus(client, signal),
+    enabled: enabled && readable,
+  })
+  if (!readable || query.data === undefined) return 'unknown'
+  if (!query.data.configured) return null
+  return query.data.retentionDays ?? 'unknown'
+}
+
 function EraseAction({ handle, onErased }: { handle: string; onErased: (erased: number) => void }) {
   const messages = useMessages(insightMessages)
   const ui = useMessages(uiMessages)
@@ -151,6 +167,7 @@ function EraseAction({ handle, onErased }: { handle: string; onErased: (erased: 
   const track = useAbortOnUnmount()
   const [confirming, setConfirming] = useState(false)
   const [state, setState] = useState<EraseState>({ status: 'idle' })
+  const exportDays = useExportRetentionDays(confirming)
 
   const run = async (from: ErasureProgress) => {
     const { signal, release } = track()
@@ -240,6 +257,11 @@ function EraseAction({ handle, onErased }: { handle: string; onErased: (erased: 
             <span>{messages.profileEraseConsequence}</span>
             <span>{messages.profileEraseKept}</span>
             <span>{messages.profileEraseBackups}</span>
+            {exportDays === null ? null : exportDays === 'unknown' ? (
+              <span>{messages.profileEraseExportUnknown}</span>
+            ) : (
+              <span>{interpolate(messages.profileEraseExported, { days: format.number(exportDays) })}</span>
+            )}
           </span>
         }
         confirmLabel={messages.profileEraseConfirm}

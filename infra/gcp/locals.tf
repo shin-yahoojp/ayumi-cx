@@ -126,6 +126,7 @@ locals {
 
   plain_env = merge(
     local.email_env,
+    local.export_api_env,
     {
       AYUMI_ENV                     = var.env
       AYUMI_ENV_KIND                = var.env_kind
@@ -206,6 +207,7 @@ locals {
       "Cloud Logging bucket ${local.names.log_bucket}: stored logs beyond the free allotment are billed by size until the retention period ends.",
       "Cloud Storage bucket ${local.names.uploads}: stored uploaded images are billed by size while they exist.",
     ],
+    local.has_export ? ["Cloud Storage bucket ${local.export_names.bucket}: exported files are billed by size until they expire after ${var.export_retention_days} days, and the database keeps the copies of the last three days."] : [],
     var.create_registry ? ["Artifact Registry repository ${local.names.registry}: stored image layers are billed by size."] : [],
     var.enable_edge ? [
       "Global external Application Load Balancer (forwarding rules ${local.names.edge_https_fr} and ${local.names.edge_http_fr}): charged by the hour while it exists, with or without traffic.",
@@ -243,6 +245,13 @@ locals {
     local.has_push ? [
       "PRIV-01: push notifications are on; the push worker sends device tokens, notification texts, open tokens and links to fcm.googleapis.com. Grant its service account (push_worker_identity) the send role on the Firebase project (README).",
       "SEC-86: the push worker examines at most ${var.push_daily_limit} devices per day (push_daily_limit); every device examined is a Firestore read.",
+    ] : [],
+    local.has_export ? [
+      "PRIV-16: the exported files are personal data under a pseudonym; whoever can read ${local.export_names.bucket} can follow one person across the files. Grant read access only to the people and roles that analyse the data.",
+      "PRIV-07: an exported file stays up to ${var.export_retention_days} days (export_retention_days) plus the delay of the lifecycle rule; erasing a profile does not rewrite a file already written, it adds an erasure record under v1/erasures/.",
+      "SEC-87: the export worker reads no secret and holds roles/storage.objectUser on the export bucket alone, which also reads, lists and deletes there; on Firestore it holds the same role as the other workers, because Firestore cannot restrict access by partition. It writes to the bucket by name without checking its project, so delete the bucket only by switching export off. The module sets no minimum TLS version for Cloud Storage.",
+      "Cloud Scheduler: export adds one more scheduler job to those of push and e-mail; its cost is in the root README.",
+      "SEC-37: Firestore has no ceiling that the operator sets; the export worker reads at most ${local.export_read_bytes_per_second} bytes of documents per second.",
     ] : [],
   )
 }

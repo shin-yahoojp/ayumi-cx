@@ -25,7 +25,10 @@ function missingDriver(): ConfigError {
   ])
 }
 
-export async function openStore(config: Config, options: OpenStoreOptions = {}): Promise<DocumentStore> {
+export async function openStore(
+  config: Pick<Config, 'storage' | 'region'>,
+  options: OpenStoreOptions = {},
+): Promise<DocumentStore> {
   const clock = options.clock ?? systemClock
   const storage = config.storage
   switch (storage.kind) {
@@ -60,7 +63,7 @@ export interface OpenObjectStoreOptions {
 }
 
 export async function openObjectStore(
-  config: Config,
+  config: Pick<Config, 'objectStorage' | 'region'>,
   options: OpenObjectStoreOptions = {},
 ): Promise<ObjectStore | null> {
   const storage = config.objectStorage
